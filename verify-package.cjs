@@ -1,0 +1,21 @@
+const fs=require('fs'),path=require('path'),crypto=require('crypto'),Zip=require('adm-zip'),{spawn}=require('child_process'),net=require('net'),jwt=require('jsonwebtoken');
+const root=path.resolve(__dirname,'..'),zip=new Zip(path.join(root,'HOUSETECH_OPS_V5.0.zip'));
+const manifest=JSON.parse(zip.getEntry('V5-MANIFEST.json').getData());
+for(const e of zip.getEntries())if(e.entryName.startsWith('/')||e.entryName.split('/').includes('..')||/^(?:podatki|server\/data|node_modules|tmp)\//.test(e.entryName)||e.entryName==='.env')throw new Error('Zasebna ali nevarna pot: '+e.entryName);
+for(const item of manifest.records)if(crypto.createHash('sha256').update(zip.getEntry(item.path).getData()).digest('hex')!==item.sha256)throw new Error('Kontrolna vsota: '+item.path);
+const tests=path.join(root,'tests'),dir=fs.mkdtempSync(path.join(tests,'v5-package-test-'));if(!dir.startsWith(tests+path.sep))throw new Error('Neveljavna pot');
+zip.extractAllTo(dir);const data=path.join(dir,'isolated-data');fs.mkdirSync(data);
+fs.writeFileSync(path.join(data,'users.json'),JSON.stringify({'package@test.local':{name:'Package Test',roles:['Owner']}}));
+for(const name of ['jobs','projects','materials'])fs.writeFileSync(path.join(data,name+'.json'),'[]');
+let child,logs='';
+(async()=>{
+ const port=await new Promise(resolve=>{const server=net.createServer();server.listen(0,'127.0.0.1',()=>{const port=server.address().port;server.close(()=>resolve(port));});});
+ const secret='isolated-v5-package-test-secret',base='http://127.0.0.1:'+port;
+ child=spawn(process.execPath,['server/start.cjs'],{cwd:dir,windowsHide:true,env:{...process.env,NODE_ENV:'test',FINANCE_REQUIRE_2FA:'false',NODE_PATH:path.join(root,'node_modules'),PORT:String(port),JWT_SECRET:secret,DATA_DIR:data,WEB_DIR:path.join(dir,'web'),DATA_BACKEND:'local',ONEDRIVE_CLIENT_ID:'',LOCAL_AI_URL:'',LOCAL_SPEECH_URL:''}});
+ child.stdout.on('data',b=>logs+=b);child.stderr.on('data',b=>logs+=b);
+ let ready=false;for(let i=0;i<200;i++){if(child.exitCode!==null)throw new Error(logs);try{ready=(await fetch(base+'/health')).ok;}catch{}if(ready)break;await new Promise(r=>setTimeout(r,100));}if(!ready)throw new Error('Zagon ni uspel: '+logs);
+ for(const file of ['/Finance.html','/v5.js','/settlements.js','/vendor/fonts/DejaVuSans.ttf','/docflow/document-preview.html','/index.html'])if(!(await fetch(base+file)).ok)throw new Error('Manjka '+file);
+ const token=jwt.sign({sub:'package@test.local',ver:0,scope:'access'},secret,{expiresIn:'10m'});
+ const status=await(await fetch(base+'/finance/v5/status',{headers:{Authorization:'Bearer '+token}})).json();if(status.version!=='5.0.0')throw new Error('Napačna različica');
+ console.log(JSON.stringify({archive:'HOUSETECH_OPS_V5.0.zip',verifiedFiles:manifest.records.length,started:true,version:status.version,privateDataIncluded:false}));
+})().catch(e=>{console.error(e.message);process.exitCode=1;}).finally(async()=>{if(child){const ended=new Promise(r=>child.once('exit',r));child.kill();await Promise.race([ended,new Promise(r=>setTimeout(r,3000))]);}fs.rmSync(dir,{recursive:true,force:true});});
