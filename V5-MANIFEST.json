@@ -1,0 +1,499 @@
+{
+  "version": "5.0.0",
+  "createdAt": "2026-10-31T22:27:50.959Z",
+  "excluded": [
+    ".env",
+    "server/data",
+    "podatki",
+    "tmp",
+    "node_modules",
+    "old archives"
+  ],
+  "records": [
+    {
+      "path": ".env.example",
+      "size": 2355,
+      "sha256": "b9f56c726efb0d5f5f54cbd7bf268748db65d57c8c9cc3a1ffa0a4c6daf5b75c"
+    },
+    {
+      "path": ".gitignore",
+      "size": 141,
+      "sha256": "74d3b2b3f7db6235a21429ab081a38539c2678ec7e45aeb8b2c019a3cc5020ce"
+    },
+    {
+      "path": "HOUSETECH_OPS_V5.md",
+      "size": 21011,
+      "sha256": "a86996a072b62d6ae1fec2fd184d55541c7b69c11bd3858732d4aa17af069fb4"
+    },
+    {
+      "path": "NAMESTITEV-V5.md",
+      "size": 8715,
+      "sha256": "d491e8c48303011afa0edee57febbc27c64ab9a174c4e8917505c198b0b09287"
+    },
+    {
+      "path": "NAVODILA-FINANCE-OBRACUNI.md",
+      "size": 3692,
+      "sha256": "0c84d32e0b1e47cb38ab08748fd731e4214939348f4d240c61923fd94f9c2484"
+    },
+    {
+      "path": "README.md",
+      "size": 2143,
+      "sha256": "9cf17584669122631f48b9b87a889a96b319396de920cb368ff6c732b21f311b"
+    },
+    {
+      "path": "db/schema_roles.sql",
+      "size": 832,
+      "sha256": "4966f682a8dcd7ca6011fddb80095e13d7890380cf21f2e53e37c9acdc52ac12"
+    },
+    {
+      "path": "package-lock.json",
+      "size": 153806,
+      "sha256": "84b61c2854086866cad5afbd660a76a9c03ab686f067918bf3a84bdd0dcab9e6"
+    },
+    {
+      "path": "package.json",
+      "size": 1316,
+      "sha256": "cf9aa975779a022ce956272222d524b462376e3fd35828e2ff310984df393757"
+    },
+    {
+      "path": "render.yaml",
+      "size": 1007,
+      "sha256": "056eb21032fcc6e1510ed7801d82e33a871e5a4fb0631dad15f6d59645337663"
+    },
+    {
+      "path": "scripts/build-finance-update.cjs",
+      "size": 111,
+      "sha256": "af33f0e592fc12f67e028adcfacab74f6b42b4858089b113a991ea929e5d7621"
+    },
+    {
+      "path": "scripts/build-package.cjs",
+      "size": 95,
+      "sha256": "db3cb75e8913d21d689f3208e015590e626440b2336f2cc77f592156980499e7"
+    },
+    {
+      "path": "scripts/build-v5.cjs",
+      "size": 1851,
+      "sha256": "ceb9226e3d5aa35ad1f5f0019564f0c27464864c4d4fc9a2de01502d7de7ad30"
+    },
+    {
+      "path": "scripts/build-vendor.cjs",
+      "size": 1017,
+      "sha256": "bf7dcb10e28b70be2f126c52438fd65637872073d4d3a190adf99eb4f3a7756f"
+    },
+    {
+      "path": "scripts/check-settlements.cjs",
+      "size": 30004,
+      "sha256": "8265288671a998d739e58027b2c351effdba1021244fc3280c40177d3701616b"
+    },
+    {
+      "path": "scripts/migrate-journals.cjs",
+      "size": 754,
+      "sha256": "0ecd588caeeddab309f7ffdba42326f1b8129770e3a386a009668eb77160786e"
+    },
+    {
+      "path": "scripts/prepare-v5-catalog.cjs",
+      "size": 2302,
+      "sha256": "3cda3c82f5069b4db1abe3a3c14e985b59944a9c199f8ce344adbcf5e6ef5e68"
+    },
+    {
+      "path": "scripts/verify-package.cjs",
+      "size": 3125,
+      "sha256": "a5b90bf8cc5f4160e87e6951d499a5922a0b5078e3196c4b711203a6618958a6"
+    },
+    {
+      "path": "server/address-lookup.js",
+      "size": 1482,
+      "sha256": "af491980d536e0c756730f50d985e50b301bb09d3ac07d1a0eeadfa7c344ac37"
+    },
+    {
+      "path": "server/customer-import.js",
+      "size": 4305,
+      "sha256": "f3bd60476aedd5fe585e43fefaa2abd490dd8c1e7f8db8b4225ead35d02eb3e6"
+    },
+    {
+      "path": "server/customer-register.js",
+      "size": 3614,
+      "sha256": "9beaf0fa2c13e23f8703fe340499b22e4342fa406d6787e80c115040544db773"
+    },
+    {
+      "path": "server/import-core.js",
+      "size": 10007,
+      "sha256": "0679c1afb1da6bb7dd27d339002e4223e7eeddfa28d03346e460a07a75950a23"
+    },
+    {
+      "path": "server/journal-core.js",
+      "size": 1710,
+      "sha256": "becf9c0845873a15b0c8339e6ba0a954e42a6a75562bf08f252f5cc6e5b41f88"
+    },
+    {
+      "path": "server/journal-date.js",
+      "size": 856,
+      "sha256": "d1c874dc2f43990e08231aacb4b141ee8b64428cc241d7fcdcdafd143c1410d7"
+    },
+    {
+      "path": "server/journal-migration.js",
+      "size": 5494,
+      "sha256": "1a2a118feb7488dd4bbb7a7d56356c99b11c802b3c58c66b3ab3e31d155f157f"
+    },
+    {
+      "path": "server/material-review.js",
+      "size": 5658,
+      "sha256": "62c0a13f3b90d70b6e9880d3b861b972ce5ae1e2866993e91d36def078808d45"
+    },
+    {
+      "path": "server/onedrive-inbound.js",
+      "size": 3299,
+      "sha256": "dd51505c6de20743510923f7c5b3f4f4edceddf6d6c2684df16f928f4724d91f"
+    },
+    {
+      "path": "server/onedrive-personal.js",
+      "size": 5237,
+      "sha256": "59deeea1d346e5ec1c89f2a57e50bbc95dacfc410110d823129c96875f93ebd8"
+    },
+    {
+      "path": "server/payroll-benefits.js",
+      "size": 526,
+      "sha256": "ffa7dfc56ad2566f327f00f5f69150eb380e2370068e1c416b450a89c15d53a8"
+    },
+    {
+      "path": "server/planning-tools.js",
+      "size": 2037,
+      "sha256": "b5fc98d28782fbd1ccf0216965f1688eae213df0f2f29ea0e2a31123e9df71c0"
+    },
+    {
+      "path": "server/seeds/catalog-review-v5.json",
+      "size": 513335,
+      "sha256": "086d5fdf830df79306d91a97ea5962d98c1caa8588d60e8baff519e4527ee66e"
+    },
+    {
+      "path": "server/seeds/catalog-v5.json",
+      "size": 38522,
+      "sha256": "668d4f41410d159d1c126cc49d4d6815d76dde87577b5b2770313a0df61b9ecd"
+    },
+    {
+      "path": "server/server.js",
+      "size": 158305,
+      "sha256": "501b25ddbc903445306ad22fbe0a8aac76d1e98c1622b9a101542a37042967ed"
+    },
+    {
+      "path": "server/settlement-core.js",
+      "size": 10303,
+      "sha256": "4ff344d00141fb617f3031bbd683022852b71cd66a93a8d491a3668c0804c5bb"
+    },
+    {
+      "path": "server/settlement-export.js",
+      "size": 5413,
+      "sha256": "f12b7500741d849cf808491d84035c3017cd02fbee87078030239ff286150358"
+    },
+    {
+      "path": "server/start.cjs",
+      "size": 472,
+      "sha256": "20de90a4b7c9b8c2691c0766cfc21c20023d62823fc038d97a5674083f93de9d"
+    },
+    {
+      "path": "server/team-planner.js",
+      "size": 4557,
+      "sha256": "e088c04cc15b4a19924f5aa9aa28932b21a8672422c8e3248a8fc45b1d8f9591"
+    },
+    {
+      "path": "server/v5-ai.js",
+      "size": 5034,
+      "sha256": "aa07f793df60578e755c09541a97abb72fc14f3fa2debcc3e93df494085e9e5e"
+    },
+    {
+      "path": "server/v5-core.js",
+      "size": 11176,
+      "sha256": "03062e9fee1cfc6b9debcc78da6f829c286eb8f698a5e9600dd4108561313268"
+    },
+    {
+      "path": "server/v5-documents.js",
+      "size": 4557,
+      "sha256": "f1f0e3197978fd94586ca70b2cc07c97ec3fbb257e63dc681eef3a7c90bafd0a"
+    },
+    {
+      "path": "server/v5-inbound-routes.js",
+      "size": 10864,
+      "sha256": "a45fb8d19cc12e445347bd8dbf63cf91d4b86a0134ce62956a14ad2815cac0e5"
+    },
+    {
+      "path": "server/v5-onedrive.js",
+      "size": 6629,
+      "sha256": "656abcc3339077cc100703c84df8aa0a5c39d832c4aaa224c1827e18f0293100"
+    },
+    {
+      "path": "server/v5-routes.js",
+      "size": 25326,
+      "sha256": "b90ab31b91a9b56bc968d85d186390efcf2bcb464b5a68961b96a10d0b7b737e"
+    },
+    {
+      "path": "server/v5-storage.js",
+      "size": 8202,
+      "sha256": "2b520347349f3ba26536548bcf7c4fb4dbd426f76a2906eae153b66dd23db632"
+    },
+    {
+      "path": "server/worker-policy.js",
+      "size": 1751,
+      "sha256": "f942c4916a01be813f14e914354dae848a874dc87a16866df7b68418a3dcbefc"
+    },
+    {
+      "path": "tailwind.config.cjs",
+      "size": 76,
+      "sha256": "f2b4309dd2096699f0549afe07170d01184c08d98daf5e8d871d4597d35f9cde"
+    },
+    {
+      "path": "tests/inbound-planning.test.cjs",
+      "size": 7767,
+      "sha256": "da5ee33ed2cf8c914a84095be93e3e5a4d73afe41ad20374f2f526f370d0837a"
+    },
+    {
+      "path": "tests/journal-migration.test.cjs",
+      "size": 5987,
+      "sha256": "aa86d114e473c2484c08422e1f010d433dea5fc57adb8a8c95d05f2d9a417799"
+    },
+    {
+      "path": "tests/journal.test.cjs",
+      "size": 6963,
+      "sha256": "e746d854527bf561ab0ad956f640e1c6c40c2599fe35fda2dd45747e829a1df2"
+    },
+    {
+      "path": "tests/material-review.test.cjs",
+      "size": 3107,
+      "sha256": "658840612a64dc632fca961792801fd8e2c7fff49086896e5ffbc0865d5577ce"
+    },
+    {
+      "path": "tests/payroll-month.test.cjs",
+      "size": 1499,
+      "sha256": "5df558ea56d5188b06d0f6290818c5701979a3fa5f89276cfe8b6c3cbe4a744e"
+    },
+    {
+      "path": "tests/settlements.test.cjs",
+      "size": 6230,
+      "sha256": "d495ac41600daa70e104465f722cae86fb812dedc019c21ade11c61f5da2d60f"
+    },
+    {
+      "path": "tests/v5-operations.test.cjs",
+      "size": 8341,
+      "sha256": "d1fabfa44631f2f24e2a1d125e8f44bb367a9c0bbe271e38b66e8e03751f6693"
+    },
+    {
+      "path": "tests/v5-providers.test.cjs",
+      "size": 4907,
+      "sha256": "938a6311479a337d92e1255ac11db7c77f5871cc51d4e42224da98813c066eee"
+    },
+    {
+      "path": "tests/v5-storage.test.cjs",
+      "size": 2425,
+      "sha256": "30df6fbebf70574ff66511a5a500b88db3da36eabef595bde5db874562fd92db"
+    },
+    {
+      "path": "tests/v5.test.cjs",
+      "size": 7615,
+      "sha256": "eb571a59b7c5a2f92d8ea822f7d595186cf9d8c559d77469b18def1c334bec63"
+    },
+    {
+      "path": "web/Finance.html",
+      "size": 38645,
+      "sha256": "2c19c5da00a83221259ec7d25ea5c8d368aaa70036df16d2b51a8c3d899a3f21"
+    },
+    {
+      "path": "web/day-theme.css",
+      "size": 2036,
+      "sha256": "c8d7b7eda7b122e493c75130d41170dfd95f226ec7e273c3c8e9edf1ca421718"
+    },
+    {
+      "path": "web/day-theme.js",
+      "size": 2193,
+      "sha256": "41603c4bd1c71dbd10891dbe9e281a897667f36ede7b89392a34e6cbf4adbf9a"
+    },
+    {
+      "path": "web/docflow/document-preview.css",
+      "size": 3869,
+      "sha256": "12018cc310c1d20418f106954d09df621d98cb9c01683565f51a18ce1f400f59"
+    },
+    {
+      "path": "web/docflow/document-preview.html",
+      "size": 5267,
+      "sha256": "e27a941afa86536c14aae587e95099cc2e45677df38d45a3eb11a497b95136ef"
+    },
+    {
+      "path": "web/docflow/document-preview.js",
+      "size": 8357,
+      "sha256": "a6f1c9882933d70b578dc925a5b17c32b70c6509dfb575366d96762b7b09c61a"
+    },
+    {
+      "path": "web/finance.css",
+      "size": 20430,
+      "sha256": "e5c85d62b2e8a25c5a3776fb5886e589748afa05a86c2249c3fa816446634a39"
+    },
+    {
+      "path": "web/finance.js",
+      "size": 82637,
+      "sha256": "8ef48b383cca697d2b8ab4b5995c92ddb9d03e4947d7f06f065453ce24fb01c8"
+    },
+    {
+      "path": "web/img/housetech-dark.png",
+      "size": 375925,
+      "sha256": "96a5df2663aff554379b04fb449b52246e87b76b5cee5d90107a441052728efe"
+    },
+    {
+      "path": "web/img/logo.png",
+      "size": 10843,
+      "sha256": "8d4ca46301cc638d02ecee8abac7211a4aadecb31c311f588b248b0a746490f8"
+    },
+    {
+      "path": "web/img/vezjebela.png",
+      "size": 105491,
+      "sha256": "144c0c0a8bb6ccfc616a471ebbf9598050f1538174de25473198adf49d2a88fd"
+    },
+    {
+      "path": "web/inbound.js",
+      "size": 7265,
+      "sha256": "ffb86a0c8203a590a52b2bdfe3438492377231311896d47560fe77096d224fd3"
+    },
+    {
+      "path": "web/index.html",
+      "size": 253469,
+      "sha256": "44e86c0741eb4e482e5788fa019f2b804d2209bdfd5b1fb8b80b1dac12e496aa"
+    },
+    {
+      "path": "web/payroll-core.js",
+      "size": 866,
+      "sha256": "73b5e0f27698d1997336c8af6407fd3d1b6d1775d5fe8353d1b9c0e58be7fe47"
+    },
+    {
+      "path": "web/settlement-layout.js",
+      "size": 627,
+      "sha256": "053b8389c0ee1aadad92f269a4375a96b2aa6bb8778aae768963ff6c30ce69a5"
+    },
+    {
+      "path": "web/settlement-pdf.js",
+      "size": 5262,
+      "sha256": "b5c58555a616e21137dc515ede1c30d121e492b2510fd91c4284667e24ed238d"
+    },
+    {
+      "path": "web/settlements.js",
+      "size": 11582,
+      "sha256": "9d2d693adbbf53297a248da03e8a134ba35381357c7b0b066dd920ba3d1af427"
+    },
+    {
+      "path": "web/sky-palette.svg",
+      "size": 1743,
+      "sha256": "eca0c3738cfdab3b4419a758a5e24adc28bdd1afbe76f3f9a0a05046ce7cf42b"
+    },
+    {
+      "path": "web/tailwind-input.css",
+      "size": 59,
+      "sha256": "cc1a7ad0d019ddb1d32d0ecb588ba0ac26ce41d8625dd6c366348b25f83a28ec"
+    },
+    {
+      "path": "web/task-priority.js",
+      "size": 596,
+      "sha256": "b22aa9980382c0e2cfb7680da985750773e72a540c62d35008d1f7a4d3658148"
+    },
+    {
+      "path": "web/v5.js",
+      "size": 22723,
+      "sha256": "3821dc27764e8d97c5b73cb307bff4e1682530c2caba023d66527c2444e78106"
+    },
+    {
+      "path": "web/vendor/AutoTable-LICENSE.txt",
+      "size": 1133,
+      "sha256": "99a374e0385cf714d2faae5f6e02ec79217c6bcecec39bdb9e102091471b960a"
+    },
+    {
+      "path": "web/vendor/Tailwind-LICENSE.txt",
+      "size": 1071,
+      "sha256": "60e0b68c0f35c078eef3a5d29419d0b03ff84ec1df9c3f9d6e39a519a5ae7985"
+    },
+    {
+      "path": "web/vendor/XLSX-LICENSE.txt",
+      "size": 11355,
+      "sha256": "4d2a38ac35cda06a555c84074a819d413339cd3691b822cae50f8f322fe01f64"
+    },
+    {
+      "path": "web/vendor/fontawesome/LICENSE.txt",
+      "size": 7427,
+      "sha256": "9b914eae88817d63b576eab5aafde7068c7a1abae125d7cdfb034f1da43a9afc"
+    },
+    {
+      "path": "web/vendor/fontawesome/css/all.min.css",
+      "size": 73891,
+      "sha256": "dc718aa073dbe1d81312a4d7ece01e54e4a9130b350c958cdef7ef581e7a7e7e"
+    },
+    {
+      "path": "web/vendor/fontawesome/webfonts/fa-brands-400.ttf",
+      "size": 210792,
+      "sha256": "808443ae6c8204395add8543da8a90a60b9376fb0f87ed8e8ea37d109596d805"
+    },
+    {
+      "path": "web/vendor/fontawesome/webfonts/fa-brands-400.woff2",
+      "size": 118684,
+      "sha256": "d7236a19bf23cbb2027280e8f51dc99d6c45976a2ed60de73382b034b18a2b68"
+    },
+    {
+      "path": "web/vendor/fontawesome/webfonts/fa-regular-400.ttf",
+      "size": 68064,
+      "sha256": "54cf6086f7bb21f9d072ad494a19b4681fa516dd0a14cee52da01d3651a913a3"
+    },
+    {
+      "path": "web/vendor/fontawesome/webfonts/fa-regular-400.woff2",
+      "size": 25472,
+      "sha256": "e3456d1283b9d75337a773dfd147bf908fd02c01b4bf48576d8603a69b13cbe5"
+    },
+    {
+      "path": "web/vendor/fontawesome/webfonts/fa-solid-900.ttf",
+      "size": 426112,
+      "sha256": "d2f0593540b0e33ba6de255a54f272d466e31144806956bea8cfdbf7edffc9bd"
+    },
+    {
+      "path": "web/vendor/fontawesome/webfonts/fa-solid-900.woff2",
+      "size": 158220,
+      "sha256": "aa75998623a391e61c6901794ace832e3ecdd288b56d608f21bea0411acc0b8e"
+    },
+    {
+      "path": "web/vendor/fontawesome/webfonts/fa-v4compatibility.ttf",
+      "size": 10836,
+      "sha256": "30f6abf6baa425825828793d6dfad1fb63765d0e5abaa7af6feafb9bfcece5a0"
+    },
+    {
+      "path": "web/vendor/fontawesome/webfonts/fa-v4compatibility.woff2",
+      "size": 4796,
+      "sha256": "0ce9033c69dc714f5f45ef9bf17d55e4c46bcdfad6799a4e92b38e7781bf86bd"
+    },
+    {
+      "path": "web/vendor/fonts/DejaVu-LICENSE.txt",
+      "size": 4690,
+      "sha256": "c3fdfa22e283a36ad37aaceb031da89f5661e48e318f196d3e6b7aad8391875d"
+    },
+    {
+      "path": "web/vendor/fonts/DejaVuSans.ttf",
+      "size": 757076,
+      "sha256": "7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954"
+    },
+    {
+      "path": "web/vendor/jsPDF-LICENSE.txt",
+      "size": 1142,
+      "sha256": "dc388ec35ff463288cdde3588a36fd4ed12a45deff053243b37309acc9ef583b"
+    },
+    {
+      "path": "web/vendor/jspdf.plugin.autotable.min.js",
+      "size": 32389,
+      "sha256": "a65dff2c6a8296b16aff24e69f7683cd7dbaed4a4ec26b507d6840ee27d54649"
+    },
+    {
+      "path": "web/vendor/jspdf.umd.min.js",
+      "size": 420165,
+      "sha256": "e6551fcdc32f09d6853b2c5126d18d01d9447e0da618a41a11ebeee0f6c20d54"
+    },
+    {
+      "path": "web/vendor/tailwind.css",
+      "size": 16924,
+      "sha256": "d75ccda202c11ebf0d90f7584bace479de972fc21428c839df1aecea79450f4a"
+    },
+    {
+      "path": "web/vendor/xlsx.full.min.js",
+      "size": 951904,
+      "sha256": "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41"
+    }
+  ]
+}

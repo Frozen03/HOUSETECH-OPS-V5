@@ -1,0 +1,47 @@
+{
+  "name": "housetech-ops-server",
+  "version": "5.0.0",
+  "type": "commonjs",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/start.cjs",
+    "dev": "node --watch server/start.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "test:integration": "node tests/integration.cjs",
+    "build:css": "tailwindcss -i web/tailwind-input.css -o web/vendor/tailwind.css --minify",
+    "build:vendor": "node scripts/build-vendor.cjs",
+    "test:security": "node tests/security.cjs"
+  },
+  "dependencies": {
+    "@e965/xlsx": "^0.20.3",
+    "adm-zip": "^0.6.1",
+    "ajv": "^8.20.0",
+    "cors": "^2.8.5",
+    "csv-parse": "^7.0.3",
+    "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
+    "express": "^4.19.2",
+    "google-auth-library": "^9.14.1",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
+    "openai": "^6.0.0",
+    "pdf-parse": "^2.4.5",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.13",
+    "@fortawesome/fontawesome-free": "^6.7.2",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.8",
+    "pdf-lib": "^1.17.1",
+    "playwright": "^1.63.0",
+    "tailwindcss": "^3.4.19"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "overrides": {
+    "minimatch": "^3.1.4",
+    "uuid": "^11.1.1"
+  }
+}

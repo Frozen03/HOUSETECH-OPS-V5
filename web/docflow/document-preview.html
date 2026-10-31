@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="sl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>HOUSETECH - Predogled dokumenta</title>
+  <link rel="stylesheet" href="./document-preview.css" />
+</head>
+<body>
+  <div class="screen-toolbar no-print">
+    <div class="toolbar-left">
+      <a href="../Finance.html" class="btn secondary">← Nazaj v Finance</a>
+      <button id="reloadBtn" class="btn secondary">Osveži</button>
+    </div>
+    <div class="toolbar-right">
+      <button id="printBtn" class="btn primary">Natisni / shrani PDF</button>
+    </div>
+  </div>
+
+  <main class="page-shell">
+    <article class="a4-page" id="documentRoot">
+      <header class="doc-header">
+        <div class="brand-col">
+          <div class="brand-top" id="companyName">Jon Rutar s.p. - HOUSETECH</div>
+          <div class="brand-main-row">
+            <div class="brand-text">
+              <div class="brand-name">HOUSETECH</div>
+              <div class="brand-slogan">Dobrodošli v prihodnosti,</div>
+              <div class="brand-slogan">Dobrodošli v HOUSETECH</div>
+              <div class="brand-meta" id="companyAddress1">Fužine 134</div>
+              <div class="brand-meta" id="companyAddress2">1241 Kamnik</div>
+              <div class="brand-meta" id="companyContact"></div>
+            </div>
+            <div class="logo-wrap"><img id="companyLogo" src="../img/logo.png" alt="HOUSETECH logo" /></div>
+          </div>
+        </div>
+        <div class="title-col"><div class="doc-title" id="docTitle">PREDRAČUN</div></div>
+      </header>
+
+      <div id="draftNotice" class="draft-notice" hidden></div>
+      <section class="meta-grid">
+        <div class="recipient-block">
+          <div class="block-title" id="recipientBlockTitle">PREJEMNIK RAČUNA:</div>
+          <div id="recipientName" class="strong"></div>
+          <div id="recipientAddress1"></div>
+          <div id="recipientAddress2"></div>
+          <div id="projectLine" class="mt-8"></div>
+          <div id="recipientVat"></div>
+          <div id="recipientTaxNote"></div>
+          <div id="referenceLine"></div>
+        </div>
+        <div class="doc-info">
+          <table class="info-table"><tbody>
+            <tr><td class="label">DATUM:</td><td id="docDate"></td></tr>
+            <tr><td class="label" id="serviceDateLabel">Datum opr. storitve:</td><td id="serviceDate"></td></tr>
+            <tr><td class="label" id="docNumberLabel">ŠT. DOKUMENTA</td><td id="docNumber"></td></tr>
+            <tr><td class="label">KRAJ:</td><td id="issuePlace"></td></tr>
+            <tr><td class="label">PLAČILO:</td><td id="paymentMethod"></td></tr>
+          </tbody></table>
+          <div class="company-extra">
+            <div><span class="label">ID št. za DDV:</span> <span id="companyVat">SI31875327</span></div>
+            <div><span class="label">Matična številka:</span> <span id="companyReg">9778691000</span></div>
+            <div><span class="label">TRR:</span> <span id="companyIban">SI56 6100 0002 9808 835</span></div>
+            <div id="companyBankLine"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="items-section">
+        <table class="items-table">
+          <thead><tr><th class="c-item">POSTAVKA</th><th class="c-desc">OPIS</th><th class="c-qty">KOLIČINA</th><th class="c-unit">ENOTA</th><th class="c-price">CENA BREZ DDV</th><th class="c-discount">POPUST</th><th class="c-total">ZNESEK (brez popusta)</th></tr></thead>
+          <tbody id="itemsBody"></tbody>
+        </table>
+      </section>
+
+      <section class="totals-section">
+        <table class="totals-table"><tbody>
+          <tr><td class="label">VSOTA</td><td id="subtotalCell">0,00 €</td></tr>
+          <tr id="discountRow"><td class="label">POPUST</td><td id="discountCell">0,00 €</td></tr>
+          <tr id="baseAfterDiscountRow"><td class="label">OSNOVA BREZ DDV</td><td id="baseAfterDiscountCell">0,00 €</td></tr>
+          <tr><td class="label">DDV</td><td id="vatCell">0,00 €</td></tr>
+          <tr class="grand-total"><td class="label" id="grandTotalLabel">SKUPAJ ZA PLAČILO</td><td id="grandTotalCell">0,00 €</td></tr>
+        </tbody></table>
+      </section>
+
+      <section class="vat-section">
+        <table class="vat-table">
+          <thead><tr><th>DDV stopnja</th><th>Osnova</th><th>DDV</th><th>Skupaj</th></tr></thead>
+          <tbody id="vatBreakdownBody"></tbody>
+        </table>
+      </section>
+
+      <section class="footer-section">
+        <div class="footer-line" id="ibanLine"></div>
+        <div class="footer-line strong" id="taxNote"></div>
+        <div class="footer-line" id="notesLine"></div>
+        <div class="footer-line" id="paymentNote"></div>
+        <div class="footer-line center">Če imate kakršna koli vprašanja glede tega dokumenta, se obrnite na</div>
+        <div class="footer-line center" id="contactLine">(info@housetech.si)</div>
+        <div class="thanks-line" id="footerThanks">ZAHVALJUJEMO SE VAM ZA SODELOVANJE</div>
+      </section>
+    </article>
+  </main>
+
+  <script src="./document-preview.js"></script>
+</body>
+</html>

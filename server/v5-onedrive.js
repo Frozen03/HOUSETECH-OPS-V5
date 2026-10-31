@@ -1,0 +1,43 @@
+const fs=require('fs'),path=require('path'),crypto=require('crypto');
+function create({dataDir,readJSON,writeJSON,mutate}){
+ const personal=require('./onedrive-personal').create({dataDir,writeJSON,mutate});
+ const driveId=()=>personal.driveId()||process.env.ONEDRIVE_DRIVE_ID;
+ const indexFile=path.join(dataDir,'onedrive-index.json');let index=fs.existsSync(indexFile)?JSON.parse(fs.readFileSync(indexFile,'utf8')):{},token=null,expires=0;
+ const configured=()=>personal.status().personalConnected||!!(process.env.ONEDRIVE_CLIENT_ID&&process.env.ONEDRIVE_DRIVE_ID&&(process.env.ONEDRIVE_REFRESH_TOKEN||process.env.ONEDRIVE_CLIENT_SECRET));
+ const folders=new Map();
+ async function access(){const delegated=await personal.access();if(delegated)return delegated;if(token&&Date.now()<expires)return token;
+  const body=new URLSearchParams({client_id:process.env.ONEDRIVE_CLIENT_ID,client_secret:process.env.ONEDRIVE_CLIENT_SECRET||'',grant_type:process.env.ONEDRIVE_REFRESH_TOKEN?'refresh_token':'client_credentials'});
+  if(process.env.ONEDRIVE_REFRESH_TOKEN){body.set('refresh_token',process.env.ONEDRIVE_REFRESH_TOKEN);body.set('scope','offline_access Files.ReadWrite');}else body.set('scope','https://graph.microsoft.com/.default');
+  const response=await fetch('https://login.microsoftonline.com/'+encodeURIComponent(process.env.ONEDRIVE_TENANT_ID||'common')+'/oauth2/v2.0/token',{method:'POST',body,signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw new Error('OneDrive prijava ni uspela ('+response.status+').');const data=await response.json();token=data.access_token;expires=Date.now()+(data.expires_in-120)*1000;
+  // Refresh tokens are held in environment/secret manager; never return them to clients.
+  return token;
+ }
+ async function ensureFolders(parts){let parent='root',prefix=[];const base='https://graph.microsoft.com/v1.0/drives/'+encodeURIComponent(driveId());
+  for(const name of parts.filter(Boolean)){if(name==='.'||name==='..')throw new Error('Neveljavna mapa OneDrive.');prefix.push(name);const key=prefix.join('/');if(folders.has(key)){parent=folders.get(key);continue;}
+   const url=base+'/root:/'+prefix.map(encodeURIComponent).join('/');let response=await fetch(url,{headers:{Authorization:'Bearer '+await access()},signal:AbortSignal.timeout(20000)});
+   if(response.status===404){response=await fetch(base+(parent==='root'?'/root':'/items/'+encodeURIComponent(parent))+'/children',{method:'POST',headers:{Authorization:'Bearer '+await access(),'Content-Type':'application/json'},body:JSON.stringify({name,folder:{},'@microsoft.graph.conflictBehavior':'fail'}),signal:AbortSignal.timeout(20000)});if(response.status===409)response=await fetch(url,{headers:{Authorization:'Bearer '+await access()},signal:AbortSignal.timeout(20000)});}
+   if(!response.ok)throw new Error('OneDrive mape ni mogoče pripraviti ('+response.status+').');const folder=await response.json();if(!folder.folder)throw new Error('Pot OneDrive ni mapa.');parent=folder.id;folders.set(key,parent);
+  }
+ }
+ async function archive(file){if(!configured())return null;
+  const key=path.relative(path.join(dataDir,'uploads'),file.path).replace(/\\/g,'/');if(key.startsWith('../')||path.isAbsolute(key))throw new Error('Neveljavna pot datoteke.');
+  const hash=crypto.createHash('sha256').update(fs.readFileSync(file.path)).digest('hex');if(index[key]?.hash===hash)return index[key];
+  const folder=(process.env.ONEDRIVE_FOLDER||'HOUSETECH').replace(/^\/+|\/+$/g,''),target=(folder+'/'+key).split('/').map(encodeURIComponent).join('/');
+  await ensureFolders((folder+'/'+path.posix.dirname(key)).split('/').filter(p=>p!=='.'));
+  const response=await fetch('https://graph.microsoft.com/v1.0/drives/'+encodeURIComponent(driveId())+'/root:/'+target+':/content',{method:'PUT',headers:{Authorization:'Bearer '+await access(),'Content-Type':'application/octet-stream'},body:fs.readFileSync(file.path),signal:AbortSignal.timeout(120000)});
+  if(!response.ok)throw new Error('OneDrive zapis ni uspel ('+response.status+').');const item=await response.json();
+  index[key]={id:item.id,driveId:driveId(),name:file.originalname||file.filename,size:file.size,mime:file.mimetype,hash,etag:item.eTag,archivedAt:Date.now()};writeJSON(indexFile,index);return index[key];
+ }
+ async function serve(req,res,next){const key=decodeURIComponent(req.path).replace(/^\//,'');const local=path.resolve(dataDir,'uploads',key);if(!local.startsWith(path.resolve(dataDir,'uploads')+path.sep))return res.sendStatus(400);
+  if(fs.existsSync(local)||!index[key])return next();
+  try{const item=index[key],response=await fetch('https://graph.microsoft.com/v1.0/drives/'+encodeURIComponent(item.driveId)+'/items/'+encodeURIComponent(item.id)+'/content',{headers:{Authorization:'Bearer '+await access()},signal:AbortSignal.timeout(120000)});if(!response.ok)throw new Error('OneDrive datoteka ni dostopna.');const bytes=Buffer.from(await response.arrayBuffer());if(item.hash&&crypto.createHash('sha256').update(bytes).digest('hex')!==item.hash)throw new Error('Izvorna datoteka v OneDrive se je spremenila. Obnovi pravilno različico priloge.');res.type(item.mime||'application/octet-stream');res.send(bytes);}catch(e){res.status(503).json({error:e.message});}
+ }
+ async function archiveExisting(){let count=0;async function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const full=path.join(dir,entry.name);if(entry.isDirectory())await walk(full);else{await archive({path:full,filename:entry.name,originalname:entry.name,size:fs.statSync(full).size,mimetype:'application/octet-stream'});count++;}}}if(!configured())throw new Error('OneDrive ni nastavljen.');await walk(path.join(dataDir,'uploads'));return {archived:count};}
+ function linkExisting(file,remote){
+  const key=path.relative(path.join(dataDir,'uploads'),file.path).replace(/\\/g,'/');if(key.startsWith('../')||path.isAbsolute(key)||!remote?.driveId||!remote?.itemId)throw new Error('Neveljavna povezava izvorne priloge.');
+  index[key]={id:remote.itemId,driveId:remote.driveId,name:file.originalname,size:fs.statSync(file.path).size,mime:file.mimetype||'application/octet-stream',hash:crypto.createHash('sha256').update(fs.readFileSync(file.path)).digest('hex'),etag:remote.etag||'',archivedAt:Date.now(),source:'existing-onedrive'};writeJSON(indexFile,index);
+ }
+ return {archive,archiveExisting,serve,linkExisting,personal,...require('./onedrive-inbound')(access),status:()=>({configured:configured(),...personal.status(),archivedFiles:Object.keys(index).length,mode:'onedrive-with-local-mirror'})};
+}
+module.exports={create};
