@@ -118,7 +118,7 @@ module.exports=function installV5(app,c){
  }));
  function billedQty(pziId,lineId){return c.docs().filter(d=>!/^storn/i.test(d.status||'')&&['invoice','credit'].includes(d.type)).reduce((sum,d)=>sum+(d.items||[]).filter(i=>i.sourcePziId===pziId&&i.sourcePziLineId===lineId).reduce((s,i)=>s+Number(i.qty)*(d.type==='credit'?-1:1),0),0);}
  router.get('/pzi/:id/balance',wrap(async(req,res)=>{const pzi=space.pzi.find(p=>p.id===req.params.id);if(!pzi)throw new Error('PZI ne obstaja.');res.json({...pzi,items:pzi.items.map(i=>({...i,billedQty:billedQty(pzi.id,i.id)}))});}));
- function createDocument(input,req){
+ async function createDocument(input,req){
   const {type='offer',items,projectId,customerId,sourceKey,taxProfile}=input;
   if(!['offer','proforma','invoice','advance','internal'].includes(type))throw new Error('Neveljavna vrsta dokumenta.');
   const customer=c.customers().find(x=>x.id===customerId);if(!customer)throw new Error('Izberi stranko.');
@@ -128,7 +128,7 @@ module.exports=function installV5(app,c){
   const totals=rows.reduce((t,i)=>{const net=Math.round(i.qty*i.price*100)/100,vat=Math.round(net*i.vat)/100;t.net+=net;t.vat+=vat;t.gross+=net+vat;return t;},{net:0,vat:0,gross:0});Object.keys(totals).forEach(k=>totals[k]=Math.round(totals[k]*100)/100);
   const project=c.projects().find(p=>p.id===projectId),doc={id:crypto.randomUUID(),type,status:'Osnutek',no:'',date:new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),customer:{...customer},projectId,project:project?.name||'',items:rows,totals,sourceKey,taxProfile,
    taxReview:evaluated.some(i=>i.tax.vat==null),vatMode:'mixed',ddvClause:core.taxClause(rows.map(i=>({...i,vat:i.tax.vat??0}))),settingsSnapshot:c.settings(),createdBy:req.user.email,ts:Date.now()};
-  c.addDoc(doc);return doc;
+  await c.addDoc(doc);return doc;
  }
  router.post('/pzi/:id/document',wrap(async(req,res)=>{
   const pzi=space.pzi.find(p=>p.id===req.params.id);if(!pzi)throw new Error('PZI ne obstaja.');const type=req.body.type||'offer',invoice=type==='invoice',execution=['invoice','internal'].includes(type);
@@ -137,9 +137,9 @@ module.exports=function installV5(app,c){
    if(execution&&i.executedQty==null)throw new Error('Za račun potrdi dejansko izvedeno količino.');
    return {...i,qty:execution?Math.max(0,i.executedQty-(invoice?billedQty(pzi.id,i.id):0)):i.qty,sourcePziId:pzi.id,sourcePziLineId:i.id,taxCategory:req.body.taxCategory||i.taxCategory|| (i.kind==='MATERIAL'?'goods':'service')};}).filter(i=>i.qty>0);
   if(!items.length)throw new Error('Ni preostalih potrjenih količin za dokument.');
-  res.json(createDocument({...req.body,type,items,projectId:pzi.projectId,sourceKey:`pzi:${pzi.id}:${type}:${crypto.createHash('sha256').update(JSON.stringify(items.map(i=>[i.id,i.qty,i.price]))).digest('hex')}`},req));
+  res.json(await createDocument({...req.body,type,items,projectId:pzi.projectId,sourceKey:`pzi:${pzi.id}:${type}:${crypto.createHash('sha256').update(JSON.stringify(items.map(i=>[i.id,i.qty,i.price]))).digest('hex')}`},req));
  }));
- router.post('/quote-document',wrap(async(req,res)=>{if(req.body.confirmed!==true)throw new Error('Potrdi pregled postavk.');res.json(createDocument({...req.body,items:core.cleanItems(req.body.items),sourceKey:req.body.requestId?'quote:'+req.body.requestId:undefined},req));}));
+ router.post('/quote-document',wrap(async(req,res)=>{if(req.body.confirmed!==true)throw new Error('Potrdi pregled postavk.');res.json(await createDocument({...req.body,items:core.cleanItems(req.body.items),sourceKey:req.body.requestId?'quote:'+req.body.requestId:undefined},req));}));
  router.post('/settlement/:id/document',wrap(async(req,res)=>{
   const report=c.settlements().find(s=>s.id===req.params.id);if(!report||report.kind!=='projects')throw new Error('Izberi obračun projekta.');
   const projectIds=new Set([...report.work,...report.material].map(r=>r.projectId));if(projectIds.size!==1)throw new Error('Za račun pripravi obračun enega projekta.');

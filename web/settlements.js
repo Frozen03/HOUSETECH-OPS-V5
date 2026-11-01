@@ -8,7 +8,7 @@
     projectId:$('settleKind').value==='projects'?$('settleProject').value:'',email:$('settleKind').value==='people'?$('settlePerson').value:'',
     objectIds:$('settleKind').value==='projects'&&$('settleProject').value&&!$('settleAllObjects').checked?checkedObjects():null,workPrices,workQuantities,materialPrices,workOverrides:workOverrides||undefined,workOverridesConfirmed:$('settleAIConfirmed').checked};}
   function invalidate(){draft=null;saved=null;workOverrides=null;$('settleAIConfirmed').checked=false;workPrices={};workQuantities={};materialPrices={};$('settlePreview').innerHTML='<p class="muted">Izberi filtre in pripravi predogled obračuna.</p>';buttons();}
-  function buttons(){ $('settleSave').disabled=!draft||!!saved||!!draft.issues.length||(!draft.work.length&&!draft.adjustments.length);$('settleExcel').disabled=!saved;$('settlePdf').disabled=!saved;$('settleInvoice').disabled=!saved||saved.kind!=='projects'; }
+  function buttons(){ $('settleSave').disabled=!draft||!!saved||!!draft.issues.length||(!draft.work.length&&!draft.adjustments.length);$('settleExcel').disabled=!saved;$('settlePdf').disabled=!draft;$('settleInvoice').disabled=!saved||saved.kind!=='projects'; }
   function renderObjects(){
     const p=options.projects.find(p=>p.id===$('settleProject').value);
     $('settleObjects').innerHTML=(p?.objects||[]).map(o=>`<label class="project-check"><input type="checkbox" value="${esc(o.id)}" checked><span>${esc(o.name)}</span></label>`).join('');
@@ -41,7 +41,8 @@
   async function pdf(){
     fontPromise ||= fetch('./vendor/fonts/DejaVuSans.ttf').then(r=>{if(!r.ok)throw new Error('Pisave za PDF ni mogoče naložiti.');return r.arrayBuffer();}).then(buffer=>{let raw='';const bytes=new Uint8Array(buffer);for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(raw);}).catch(e=>{fontPromise=null;throw e;});
     const fontBase64=await fontPromise;
-    const doc=window.HTSettlementPDF.create(saved,{jsPDF:window.jspdf.jsPDF,autoTable:(doc,opts)=>doc.autoTable(opts),fontBase64});doc.save(saved.number+'.pdf');
+    const report=saved||{...draft,number:'PREDOGLED',notes:draft.notes+' PREDOGLED — nepotrjene ali manjkajoče postavke niso končni obračun.'};
+    const doc=window.HTSettlementPDF.create(report,{jsPDF:window.jspdf.jsPDF,autoTable:(doc,opts)=>doc.autoTable(opts),fontBase64});doc.save((saved?.number||'Predogled-obracuna')+'.pdf');
   }
   window.HTSettlements={
     init(config){api=config;

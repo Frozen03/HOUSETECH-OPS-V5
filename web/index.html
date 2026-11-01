@@ -414,7 +414,7 @@ body:not(.dark-mode) .project-card [class*="bg-gray-700"]{background:#e9e5de!imp
 body:not(.dark-mode) .card{border-color:#34312d}
 body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color:#171512}body:not(.dark-mode) .project-card [class*="text-blue"]{color:#1d4ed8}body:not(.dark-mode) .project-card [class*="text-green"]{color:#166534}</style>
 <link rel="stylesheet" href="./day-theme.css">
-<script src="./task-priority.js"></script><script src="./day-theme.js"></script>
+<script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./day-theme.js"></script>
 </head>
 <body>
 <!-- Toast obvestilo o shranjevanju -->
@@ -1242,9 +1242,9 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 <div id="nfcPendingModal" class="fixed inset-0 z-[200] hidden">
   <div class="absolute inset-0 bg-slate-950/70"></div>
   <div class="absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="w-full sm:max-w-3xl card relative rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto">
+    <div class="w-full sm:max-w-3xl card relative rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto" style="background:var(--card);color:var(--text);backdrop-filter:none;isolation:isolate">
       <h3 class="text-xl font-extrabold mb-2"><i class="fas fa-nfc-symbol mr-2 text-blue-500"></i>Potrdi odvzem materiala</h3>
-      <p class="text-sm mb-4" style="color:var(--muted)">NFC čip je ustvaril čakajoč odvzem. Vnesi količino za vsak material. Dokler dogodki niso rešeni, aplikacije ni mogoče nadalje uporabljati.</p>
+      <p class="text-sm mb-4" style="color:var(--muted)">Vnesi odvzeto količino ali izberi »Nisem vzel«.</p>
       <div id="nfcPendingList" class="space-y-3"></div>
     </div>
   </div>
@@ -1714,7 +1714,7 @@ async function fetchBlob(url, { method='GET', headers={}, body, auth=true, toast
 
 function getNfcMaterialIdFromPath(){
   const m = window.location.pathname.match(/\/nfc\/material\/([^/?#]+)/i);
-  return m ? decodeURIComponent(m[1]) : null;
+  return m ? decodeURIComponent(m[1]) : new URLSearchParams(location.search).get('nfcMaterial');
 }
 
 function getLocalPendingNfcIds(){
@@ -2594,8 +2594,8 @@ async function loadBootstrapData(){
   me=await fetchJSON('/auth/session');localStorage.setItem('me',JSON.stringify(me));
   usersDir = await fetchJSON("/users");
   projects = await fetchJSON("/projects");
-  window.houseCatalog=await fetchJSON('/catalog');
-  materialsCatalog = mapMaterialsToCatalog(await fetchJSON("/materials"));
+
+  materialsCatalog = mapMaterialsToCatalog((await fetchJSON("/materials?page=1&limit=25")).items);
   window.usersDir = usersDir; window.projects = projects; window.materialsCatalog = materialsCatalog;
   await renderProjects(); refreshLogTodos();; renderUsersAdmin(); renderProjectsAdmin(); renderMaterialsCatalogDatalist(); renderEmployeesFilter(); renderJournalsFilters();
 }
@@ -2675,15 +2675,7 @@ async function renderMyHours(){
     ...(me?.email ? { email: me.email } : {})
   }).toString();
 
-  const rows = await fetchJSON('/jobs?' + q);
-
-  // agregacija po projectId
-  const agg = {};
-  for (const j of rows) {
-    const k = j.projectId || '';
-    const h = parseFloat(j.hours || 0) || 0;
-    agg[k] = (agg[k] || 0) + h;
-  }
+  const agg = await fetchJSON('/jobs?summary=hours&' + q);
 
   const tb = document.getElementById('mhTable');
   const keys = Object.keys(agg);
@@ -2727,7 +2719,7 @@ function renderUsersAdmin(){
       <div class="flex gap-2">
         <button class="btn btn-outline text-xs" onclick="admToggleTv('${email}')"><i class="fas fa-tv"></i> ${(u.roles||[]).includes('TV')?'Odvzemi TV':'Dodeli TV'}</button>
         <button class="btn btn-outline text-xs" onclick="admEditUser('${email}')"><i class="fas fa-pen"></i> Uredi</button>
-        <button class="btn btn-outline text-xs" onclick="admReset2fa('${email}')"><i class="fas fa-key"></i> Ponastavi 2FA</button><button class="btn btn-danger text-xs" onclick="admDelUser('${email}')"><i class="fas fa-trash"></i> Izbriši</button>
+        <button class="btn btn-outline text-xs" onclick="admReset2fa('${email}')"><i class="fas fa-key"></i> Ponastavi 2FA${u.finance2faResetRequestedAt?' · PROŠNJA':''}</button><button class="btn btn-danger text-xs" onclick="admDelUser('${email}')"><i class="fas fa-trash"></i> Izbriši</button>
       </div>
     </li>`).join('') || `<li class="text-center" style="color:var(--muted)">Ni uporabnikov.</li>`;
 }
@@ -2901,7 +2893,7 @@ async function adminReload(){
   if(!accessToken) return;
   usersDir = await fetchJSON('/users');
   projects = await fetchJSON('/projects');
-  materialsCatalog = mapMaterialsToCatalog(await fetchJSON('/materials'));
+  materialsCatalog = mapMaterialsToCatalog((await fetchJSON('/materials?page=1&limit=25')).items);
   window.usersDir = usersDir; window.projects = projects; window.materialsCatalog = materialsCatalog;
   renderUsersAdmin(); renderProjectsAdmin(); renderProjects(); renderMaterialsCatalogDatalist(); renderEmployeesFilter(); renderJournalsFilters(); applyRoleUI();
 }
@@ -2935,26 +2927,7 @@ function renderMatSelectOptions(){
   });
 }
 
-async function loadMaterialStock(){
-  // vedno imej na voljo polno bazo za izbiro v modalih (tudi ko je filter aktiven)
-  if(!matStockAll.length){
-    try{
-      const allRes = await fetchJSON('/materials/stock');
-      if(Array.isArray(allRes)) matStockAll = allRes;
-    }catch(e){ /* ignore */ }
-  }
-  const cat = document.getElementById('matCatFilter')?.value || '';
-  const q = (document.getElementById('matSearch')?.value || '').trim();
-  const params = new URLSearchParams();
-  if(cat) params.set('category', cat);
-  if(q) params.set('q', q);
-  const url = '/materials/stock' + (params.toString() ? ('?' + params.toString()) : '');
-  const res = await fetchJSON(url);
-  if(res?.error){ throw new Error(res.error); }
-  matStock = Array.isArray(res) ? res : [];
-  if(!cat && !q) matStockAll = matStock.slice();
-  return matStock;
-}
+async function loadMaterialStock(){const params=new URLSearchParams({category:document.getElementById('matCatFilter')?.value||'',q:document.getElementById('matSearch')?.value||''});matStock=await htPageRows('stock','/materials/stock?'+params,'matTbody',async()=>{await loadMaterialStock();renderMaterialTable();renderMatSelectOptions();});matStockAll=matStock.slice();window.__matCatsAll=(window.htPageMeta?.stock?.categories||[]).map(category=>({category}));window.__matCatsAllLoaded=true;return matStock;}
 
 function renderMaterialTable(){
   const tb = document.getElementById('matTbody');
@@ -3080,11 +3053,7 @@ async function renderMaterialPanel(){
     document.getElementById('matTxNext')?.addEventListener('click', ()=>{ window.__matTxPage = (window.__matTxPage||1) + 1; renderMatTxPage(); });
   }
 
-  // categories dropdown (vzame iz celotnega stocka, ne iz dnevnika)
-  if(!window.__matCatsAllLoaded){
-    try{ window.__matCatsAll = await fetchJSON('/materials/stock'); window.__matCatsAllLoaded = true; }catch(e){ window.__matCatsAll = []; }
-  }
-
+  await loadMaterialStock();
   // categories dropdown
   const catSel = document.getElementById('matCatFilter');
   if(catSel){
@@ -3094,7 +3063,7 @@ async function renderMaterialPanel(){
     if([...catSel.options].some(o=>o.value===cur)) catSel.value = cur; else catSel.value='';
   }
 
-  await loadMaterialStock();
+
   renderMaterialTable();
   renderMatSelectOptions();
 }
@@ -3126,7 +3095,7 @@ async function saveMatNew(){
   if(r?.error) return alert(r.error);
   closeMatModal('matModalNew');
   await adminReload();
-  matStockAll=await fetchJSON('/materials/stock');window.__matCatsAll=matStockAll;
+  await loadMaterialStock();
   await renderMaterialPanel();
   refreshAuthKpis();
   }catch(e){alert(e.message||'Shranjevanje zaloge ni uspelo.');}finally{button.disabled=false;}
@@ -3145,7 +3114,7 @@ async function saveMatOut(){
   const r = await fetchJSON('/materials/out', { method:'POST', body:{ id, qty, reason } });
   if(r?.error) return alert(r.error);
   closeMatModal('matModalOut');
-  matStockAll=await fetchJSON('/materials/stock');window.__matCatsAll=matStockAll;
+  await loadMaterialStock();
   await renderMaterialPanel();
   refreshAuthKpis();
   }catch(e){alert(e.message||'Shranjevanje odpisa ni uspelo.');}finally{button.disabled=false;}
@@ -3165,7 +3134,7 @@ async function saveMatEdit(){
   if(r?.error) return alert(r.error);
   closeMatModal('matModalEdit');
   await adminReload();
-  matStockAll=await fetchJSON('/materials/stock');window.__matCatsAll=matStockAll;
+  await loadMaterialStock();
   await renderMaterialPanel();
   refreshAuthKpis();
 }
@@ -3486,7 +3455,7 @@ function projectStatusLabel(state){
 
 async function renderProjectsPanel(){
   // naloži projekte
-  prCache = await fetchJSON("/projects");
+  prCache = await htPageRows('projects','/projects?state='+encodeURIComponent(prFilter),'prSummaryGrid',renderProjectsPanel);
   if (!Array.isArray(prCache)) prCache = [];
 
   const empty   = document.getElementById('prEmpty');
@@ -3514,16 +3483,16 @@ async function renderProjectsPanel(){
 
   // KARTICE PROJEKTOV – ENOTEN SEZNAM (NEOMEJENO projektov)
   for (const p of filtered){
-    let todos = [];
+    let stats={total:0,done:0};
     try{
       const data = await fetchJSON(`/projects/${encodeURIComponent(p.id)}/todos`);
       if (Array.isArray(data)) todos = data;
     }catch(e){
-      todos = [];
+      stats={total:0,done:0};
     }
 
-    const total   = todos.length;
-    const done    = todos.filter(t => t.done).length;
+    const total   = stats.total;
+    const done    = stats.done;
     const percent = total ? Math.round((done / total) * 100) : 0;
 
     const state  = getProjectState(p);
@@ -3576,16 +3545,16 @@ async function renderProjectSummaries(){
   const maxProjects = 6; // da ne dela preveč requestov
 
   for (const p of prCache.slice(0, maxProjects)){
-    let todos = [];
+    let stats={total:0,done:0};
     try{
       const data = await fetchJSON(`/projects/${encodeURIComponent(p.id)}/todos`);
       if (Array.isArray(data)) todos = data;
     }catch(e){
-      todos = [];
+      stats={total:0,done:0};
     }
 
-    const total   = todos.length;
-    const done    = todos.filter(t => t.done).length;
+    const total   = stats.total;
+    const done    = stats.done;
     const percent = total ? Math.round((done / total) * 100) : 0;
 
     const state  = getProjectState(p);
@@ -3667,13 +3636,13 @@ async function refreshProjectMediaAndFiles(){
   if(!prOpenId) return;
 
   // MEDIA iz dnevnikov
-  const media = await fetchJSON(`/projects/${encodeURIComponent(prOpenId)}/media`);
+  const media = await htPageRows('media',`/projects/${encodeURIComponent(prOpenId)}/media`,'projMedia',refreshProjectMediaAndFiles);
   const mg = document.getElementById('projMedia');
   mg.innerHTML = "";
   media.forEach(m=>{
     const wrap = document.createElement('div'); wrap.className="media-thumb";
     if(m.type.startsWith('video')){
-      wrap.innerHTML = `<video src="${m.url}" controls></video>`;
+      wrap.innerHTML = `<video src="${m.url}" preload="none" controls></video>`;
     }else{
       wrap.innerHTML = `<a href="${m.url}" target="_blank"><img src="${m.url}" loading="lazy" decoding="async" alt=""></a>`;
     }
@@ -3682,7 +3651,7 @@ async function refreshProjectMediaAndFiles(){
   if(media.length===0) mg.innerHTML = `<div class="text-sm" style="color:var(--muted)">Ni slik/videa iz dnevnikov.</div>`;
 
   // DATOTEKE
-  const files = await fetchJSON(`/projects/${encodeURIComponent(prOpenId)}/files`);
+  const files = await htPageRows('project-files',`/projects/${encodeURIComponent(prOpenId)}/files`,'projFiles',refreshProjectMediaAndFiles);
   const fg = document.getElementById('projFiles');
   const empty = document.getElementById('projFilesEmpty');
   fg.innerHTML=""; empty.textContent="";
@@ -3747,10 +3716,12 @@ function journalTimeRange(j){
   return `<div class="mt-1 text-xs" style="color:var(--muted)"><i class="far fa-clock mr-1" aria-hidden="true"></i>${label}</div>`;
 }
 
+window.htPageFetch=(url)=>fetchJSON(url);let materialLookupTimer;
+document.addEventListener('input',e=>{if(!e.target.matches('input[list="materialsCatalog"]'))return;clearTimeout(materialLookupTimer);const query=e.target.value;materialLookupTimer=setTimeout(async()=>{try{const data=await fetchJSON('/materials?page=1&limit=25&q='+encodeURIComponent(query));materialsCatalog={...materialsCatalog,...mapMaterialsToCatalog(data.items)};const list=document.getElementById('materialsCatalog');if(list)list.innerHTML=data.items.map(m=>'<option value="'+escapeHtml(m.name)+'"></option>').join('');}catch{}},250);});
 async function renderJobLogs(){
   const wrap=document.getElementById('logList'); if(!wrap) return;
   let list = [];
-  try { list = await fetchJSON('/jobs'); }
+  try { list = await htPageRows('jobs','/jobs','logList',renderJobLogs); }
   catch (e) { wrap.innerHTML = `<div class="text-center py-4" style="color:var(--muted)">Dnevniki niso na voljo: ${escapeHtml(e.message)}</div>`; return; }
   if(!list.length){ wrap.innerHTML='<div class="text-center py-4" style="color:var(--muted)"><i class="fas fa-tasks text-2xl mb-2"></i><p>Ni shranjenih vnosov.</p></div>'; return; }
 
@@ -3775,8 +3746,8 @@ async function renderJobLogs(){
           ${Array.isArray(j.materials)&&j.materials.length ? `<div class="mt-2 text-xs" style="color:var(--muted)">Materiali: ${j.materials.map(m=>journalMaterialLabel(m)).join(', ')}</div>`:''}
           ${Array.isArray(j.photos)&&j.photos.length ? `<div class="media-grid mt-2">
             ${j.photos.map(p=> p.mime?.startsWith('video') ? `
-              <div class="media-thumb"><video src="${p.url}" controls></video></div>` : `
-              <div class="media-thumb"><a href="${p.url}" target="_blank"><img src="${p.url}" alt="${p.name}"></a></div>`).join('')}
+              <div class="media-thumb"><video src="${p.url}" preload="none" controls></video></div>` : `
+              <div class="media-thumb"><a href="${p.url}" target="_blank"><img src="${p.url}" loading="lazy" decoding="async" alt="${p.name}"></a></div>`).join('')}
           </div>`:''}
         </div>
         <div class="text-xs" style="color:var(--muted)">${dmy(j.ts)}</div>
@@ -3924,7 +3895,7 @@ async function loadTodos(){
 
   let data = [];
   try {
-    data = await fetchJSON(`/projects/${encodeURIComponent(pid)}/todos`);
+    data = await htPageRows('todos',`/projects/${encodeURIComponent(pid)}/todos?objectId=${encodeURIComponent(document.getElementById('todoObject').value)}`,'todoList',loadTodos);
   } catch (e) {
     listEl.innerHTML = `<li class="text-muted">To-Do ni na voljo: ${escapeHtml(e.message)}</li>`;
     return;
@@ -4073,7 +4044,7 @@ document.getElementById('qjAddMaterialRow')?.addEventListener('click', ()=>{
   qjRenderMaterials();
 });
 
-let qjTodoSelectedIds = [];
+let qjTodoSelectedIds = [],qjTodoProjectId=null;
 
 async function qjLoadTodosForProject(projectId){
   const list = document.getElementById('qjTodoList');
@@ -4085,8 +4056,8 @@ async function qjLoadTodosForProject(projectId){
     return;
   }
 
-  const todos = await fetchOpenTodosForProject(projectId);
-  qjTodoSelectedIds = [];
+  const todos = await htPageRows('qj-todos',`/projects/${encodeURIComponent(projectId)}/todos?open=1`,'qjTodoList',()=>qjLoadTodosForProject(projectId));
+  if(qjTodoProjectId!==projectId){qjTodoProjectId=projectId;qjTodoSelectedIds=[];}
 
   if(!todos.length){
     list.innerHTML = `<li class="text-xs text-muted">Ni odprtih To-Do za ta projekt.</li>`;
@@ -4105,7 +4076,7 @@ async function qjLoadTodosForProject(projectId){
       </button>
     </li>`).join('');
 
-  list.querySelectorAll('.qjTodoBtn').forEach(btn=>{
+  list.querySelectorAll('.qjTodoBtn').forEach(btn=>{if(qjTodoSelectedIds.includes(btn.dataset.id)){btn.querySelector('i').classList.replace('fa-square','fa-check-square');}
     btn.addEventListener('click', ()=> qjToggleTodoSelect(btn));
   });
 }
@@ -4314,8 +4285,8 @@ async function refreshLogTodos(){
     return;
   }
 
-  const todos = await fetchOpenTodosForProject(pid);
-  logTodoSelectedIds = [];
+  const todos = await htPageRows('log-todos',`/projects/${encodeURIComponent(pid)}/todos?open=1`,'logTodoList',refreshLogTodos);
+  if(window.logTodoProjectId!==pid){window.logTodoProjectId=pid;logTodoSelectedIds=[];}
 
   if(!todos.length){
     list.innerHTML = `<li class="text-xs text-muted">Ni odprtih To-Do za ta projekt.</li>`;
@@ -4334,7 +4305,7 @@ async function refreshLogTodos(){
       </button>
     </li>`).join('');
 
-  list.querySelectorAll('.logTodoBtn').forEach(btn=>{
+  list.querySelectorAll('.logTodoBtn').forEach(btn=>{if(logTodoSelectedIds.includes(btn.dataset.id)){btn.querySelector('i').classList.replace('fa-square','fa-check-square');}
     btn.addEventListener('click', ()=> toggleLogTodoSelect(btn));
   });
 }
@@ -4366,7 +4337,7 @@ function toggleLogTodoSelect(btn){
 // priklop uredi na isti obrazec
 async function editLog(id){
   try{
-    const list = await fetchJSON('/jobs');
+    const list = await fetchJSON('/jobs?id='+encodeURIComponent(id));
     const cur  = list.find(x => x.id === id);
 
     if (!cur){
@@ -4896,7 +4867,7 @@ async function refreshPlanTodos(planId = pm_ctx.planId) {
   ul.innerHTML = `<li class="text-xs" style="color:var(--muted)">Nalagam To-Do...</li>`;
   const projectId=document.getElementById('pmProject').value,objectId=document.getElementById('pmObject').value;
   if (!projectId) { ul.innerHTML = `<li class="text-xs" style="color:var(--muted)">Izberi projekt.</li>`; return; }
-  try { const rows=await fetchJSON(`/workplan/todos?planId=${encodeURIComponent(planId||'')}&projectId=${encodeURIComponent(projectId)}&objectId=${encodeURIComponent(objectId)}`);if(version!==pmTodoLoadVersion)return;pmTodosForProject=rows; }
+  try { const rows=await htPageRows('plan-todos',`/workplan/todos?planId=${encodeURIComponent(planId||'')}&projectId=${encodeURIComponent(projectId)}&objectId=${encodeURIComponent(objectId)}`,'pmTodoList',()=>refreshPlanTodos(planId));if(version!==pmTodoLoadVersion)return;pmTodosForProject=rows; }
   catch (e) { ul.innerHTML = `<li class="text-xs text-red-500">To-Do ni na voljo: ${escapeHtml(e.message)}</li>`; return; }
   if(!Array.isArray(pmTodosForProject) || !pmTodosForProject.length){
     ul.innerHTML = `<li class="text-xs" style="color:var(--muted)">Ni To-Do nalog za ta plan.</li>`;
@@ -5217,9 +5188,9 @@ async function renderJournals(){
   const email     = document.getElementById('jnEmployee').value || '';
   const mode = document.getElementById('jnAgg').value; // all | month | day
 
-  const logs = await fetchJobsRange(from, to, projectId, email);
-  // levi: material
-  const agg = groupMaterials(logs, mode==='all'?'all':mode);
+  const params=new URLSearchParams({from:new Date(from).getTime(),to:new Date(to).getTime()+86399999,...(projectId?{projectId}:{}),...(email?{email}:{})});
+  const logs=await htPageRows('journals','/jobs?'+params,'jnLogs',renderJournals);
+  const agg=await fetchJSON('/jobs?'+params+'&summary=materials&mode='+encodeURIComponent(mode));
   const matDiv = document.getElementById('jnMaterials');
   matDiv.innerHTML = Object.keys(agg).length ? Object.entries(agg).map(([pid, buckets])=>{
     const pname = projectName(pid) || pid;
@@ -5247,8 +5218,8 @@ async function renderJournals(){
           ${(j.materials||[]).length?`<div class="mt-2 text-xs" style="color:var(--muted)">Materiali: ${(j.materials||[]).map(m=>journalMaterialLabel(m)).join(', ')}</div>`:''}
           ${Array.isArray(j.photos)&&j.photos.length ? `<div class="media-grid mt-2">
             ${j.photos.map(p=> p.mime?.startsWith('video') ? `
-              <div class="media-thumb"><video src="${p.url}" controls></video></div>` : `
-              <div class="media-thumb"><a href="${p.url}" target="_blank"><img src="${p.url}" alt="${p.name}"></a></div>`).join('')}
+              <div class="media-thumb"><video src="${p.url}" preload="none" controls></video></div>` : `
+              <div class="media-thumb"><a href="${p.url}" target="_blank"><img src="${p.url}" loading="lazy" decoding="async" alt="${p.name}"></a></div>`).join('')}
           </div>`:''}
         </div>
         <div class="text-xs" style="color:var(--muted)">${dmy(j.ts)}</div>

@@ -14,10 +14,6 @@ function objectScope(todo,{projectId,objectId,planId}){
  return todo.planId?todo.planId===planId:!!projectId;
 }
 function locationFor(item,locations,projects=[]){
- const valid=l=>l&&Number.isFinite(l.lat)&&Number.isFinite(l.lng),project=projects.find(p=>p.id===item.projectId),object=project?.objects?.find(o=>o.id===item.objectId),own=locations[item.objectId],base=locations[item.projectId];
- if(valid(own))return own;
- const address=String(own?.address||object?.address||'').trim().toLowerCase(),parent=String(base?.address||project?.address||'').trim().toLowerCase();
- if(address&&(!parent||address!==parent))return own;
- return valid(base)?base:own||base;
+ const location=locations[item.projectId];return location&&Number.isFinite(location.lat)&&Number.isFinite(location.lng)?location:undefined;
 }
 module.exports={candidateDays,objectScope,dueDate,locationFor};

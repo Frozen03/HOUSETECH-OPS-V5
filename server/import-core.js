@@ -27,6 +27,7 @@ function date(v) {
 const compact = v => String(v ?? '').normalize('NFKC').replace(/\s+/g,'').toLowerCase();
 function fingerprint(t) {
   const data = t.transactionId ? ['id',compact(t.transactionId),t.type,t.currency||'EUR'] : [date(t.date),Math.abs(money(t.amount)).toFixed(2),t.currency||'EUR',t.type||'in',compact(t.iban),compact(t.reference),compact(t.payerPayee||t.partner),compact(t.purpose||t.description)];
+  if(t.accountId||t.accountIban)data.push('account',t.accountId||t.accountIban);
   return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
 }
 function normalizeTx(x) {
@@ -35,8 +36,9 @@ function normalizeTx(x) {
   const currency = String(x.currency||'EUR').toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Neveljavna valuta transakcije.');
   const t = {id:crypto.randomUUID(),date:date(x.date),valueDate:date(x.valueDate),amount:Math.abs(amount),currency,type:x.type==='out'||amount<0?'out':'in',category:x.category||'uvoz',source:'bank-import'};
-  for (const k of ['payerPayee','iban','purpose','reference','description','transactionId']) t[k]=String(x[k]||'').trim();
+  for (const k of ['payerPayee','iban','purpose','reference','description','transactionId','accountId','accountIban','bankName','cardLast4']) t[k]=String(x[k]||'').trim();
   t.iban=t.iban.replace(/\s/g,'').toUpperCase(); t.description ||= t.purpose || t.payerPayee || 'Uvoz transakcije';
+  t.accountIban=t.accountIban.replace(/\s/g,'').toUpperCase();t.cardLast4=t.cardLast4.replace(/\D/g,'').slice(-4);if(!t.accountId&&require('./bank-accounts').identity(t))t.accountId=require('./bank-accounts').normalize(t).id;if(x.statementBalance!==undefined&&x.statementBalance!==null&&x.statementBalance!==''){const b=money(x.statementBalance);if(!Number.isFinite(b))throw new Error('Neveljavno stanje računa.');t.statementBalance=b;}
   t.importFingerprint=fingerprint(t); return t;
 }
 function csvTransactions(text) {
@@ -45,7 +47,8 @@ function csvTransactions(text) {
   const rows=parse(text,{bom:true,delimiter:sep,skip_empty_lines:true,relax_column_count:true});
   const header=rows.shift()?.map(v=>String(v).toLowerCase().trim())||[];
   const find = words => {for(const word of words){const exact=header.indexOf(word);if(exact>=0)return exact;const partial=header.findIndex(v=>v.includes(word));if(partial>=0)return partial;}return -1;};
-  const ix={date:find(['datum knjiženja','booking date','datum','date']),valueDate:find(['datum valute','value date']),amount:find(['znesek','amount']),credit:find(['priliv','credit','dobro']),debit:find(['odliv','debit','breme']),currency:find(['currency','valuta transakcije','valuta']),payerPayee:find(['plačnik','prejemnik','partner','counterparty']),iban:find(['iban','trr']),purpose:find(['namen','purpose']),reference:find(['sklic','reference','referenca']),description:find(['opis','description']),transactionId:find(['transaction id','id transakcije','identifik'])};
+  const ix={date:find(['datum knjiženja','booking date','datum','date']),valueDate:find(['datum valute','value date']),amount:find(['znesek','amount']),credit:find(['priliv','credit','dobro']),debit:find(['odliv','debit','breme']),currency:find(['currency','valuta transakcije','valuta']),payerPayee:find(['plačnik','prejemnik','partner','counterparty']),iban:find(['iban partnerja','counterparty iban','iban prejemnika','iban plačnika','iban','trr']),purpose:find(['namen','purpose']),reference:find(['sklic','reference','referenca']),description:find(['opis','description']),transactionId:find(['transaction id','id transakcije','identifik']),accountIban:find(['lastni iban','iban računa','account iban','own iban','številka računa']),bankName:find(['banka','bank name']),cardLast4:find(['kartica','card last4','card number']),statementBalance:find(['končno stanje','closing balance','stanje po transakciji','balance'])};
+  if(ix.iban===ix.accountIban)ix.iban=-1;
   if(ix.currency===ix.valueDate)ix.currency=-1;
   if(ix.date<0||(ix.amount<0&&ix.credit<0&&ix.debit<0))throw new Error('Manjka stolpec datum ali znesek/priliv/odliv.');
   return rows.map((r,i)=>{
@@ -100,10 +103,10 @@ async function documentText(f){
 }
 function objectSchema(fields){const properties={};for(const [k,type]of Object.entries(fields))properties[k]=Array.isArray(type)?{type:'string',enum:type}:{type};return {type:'object',properties,required:Object.keys(properties),additionalProperties:false};}
 const itemSchema=objectSchema({name:'string',description:'string',category:kinds,uom:'string',price:'number',discount:'number',discountedPrice:'number',vat:'number',qty:'number',documentDate:'string',documentNo:'string',kind:kinds});
-const txSchema=objectSchema({date:'string',valueDate:'string',amount:'number',currency:'string',type:['in','out'],payerPayee:'string',iban:'string',purpose:'string',reference:'string',description:'string',transactionId:'string'});
+const txSchema=objectSchema({date:'string',valueDate:'string',amount:'number',currency:'string',type:['in','out'],payerPayee:'string',iban:'string',purpose:'string',reference:'string',description:'string',transactionId:'string',accountId:'string',accountIban:'string',bankName:'string',cardLast4:'string'});
 const schemas={catalog:objectSchema({}),bank:objectSchema({}),invoice:objectSchema({supplier:'string',vatId:'string',no:'string',date:'string',dueDate:'string',amount:'number',vatAmount:'number',net:'number',iban:'string',reference:'string',category:'string',projectHint:'string'}),test:objectSchema({ok:'boolean'})};
 schemas.catalog={type:'object',properties:{items:{type:'array',items:itemSchema}},required:['items'],additionalProperties:false};
-schemas.bank={type:'object',properties:{transactions:{type:'array',items:txSchema}},required:['transactions'],additionalProperties:false};
+schemas.bank={type:'object',properties:{transactions:{type:'array',items:txSchema},accounts:{type:'array',items:{type:'object',properties:{name:{type:'string'},scope:{type:'string',enum:['business','personal','unknown']},bankName:{type:'string'},accountIban:{type:'string'},cardLast4:{type:'string'},currency:{type:'string'},kind:{type:'string',enum:['bank','card','cash']},closingBalance:{type:['number','null']},balanceDate:{type:'string'}},required:['name','scope','bankName','accountIban','cardLast4','currency','kind','closingBalance','balanceDate'],additionalProperties:false}}},required:['transactions','accounts'],additionalProperties:false};
 const ajv=new Ajv();const validators=Object.fromEntries(Object.entries(schemas).map(([k,v])=>[k,ajv.compile(v)]));
 function validate(data,kind){if(!validators[kind](data))throw new Error('Neveljaven AI rezultat: '+ajv.errorsText(validators[kind].errors));return data;}
 module.exports={money,date,fingerprint,normalizeTx,csvTransactions,spreadsheetTransactions,supported,unzip,documentText,kinds,schemas,validate};

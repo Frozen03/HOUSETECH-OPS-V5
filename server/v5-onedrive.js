@@ -20,20 +20,20 @@ function create({dataDir,readJSON,writeJSON,mutate}){
    if(!response.ok)throw new Error('OneDrive mape ni mogoče pripraviti ('+response.status+').');const folder=await response.json();if(!folder.folder)throw new Error('Pot OneDrive ni mapa.');parent=folder.id;folders.set(key,parent);
   }
  }
- async function archive(file){if(!configured())return null;
+ async function archive(file,{folderParts}={}){if(!configured())return null;
   const key=path.relative(path.join(dataDir,'uploads'),file.path).replace(/\\/g,'/');if(key.startsWith('../')||path.isAbsolute(key))throw new Error('Neveljavna pot datoteke.');
-  const hash=crypto.createHash('sha256').update(fs.readFileSync(file.path)).digest('hex');if(index[key]?.hash===hash)return index[key];
-  const folder=(process.env.ONEDRIVE_FOLDER||'HOUSETECH').replace(/^\/+|\/+$/g,''),target=(folder+'/'+key).split('/').map(encodeURIComponent).join('/');
-  await ensureFolders((folder+'/'+path.posix.dirname(key)).split('/').filter(p=>p!=='.'));
+  const hash=crypto.createHash('sha256').update(fs.readFileSync(file.path)).digest('hex');
+  const folder=(process.env.ONEDRIVE_FOLDER||'HOUSETECH').replace(/^\/+|\/+$/g,''),remoteKey=folderParts?folderParts.join('/'):key,target=(folder+'/'+remoteKey).split('/').map(encodeURIComponent).join('/');if(folderParts?.some(p=>!p||p==='.'||p==='..'||/[\\/]/.test(p)))throw new Error('Neveljavna ciljna mapa PDF.');if(index[key]?.hash===hash&&index[key]?.remoteKey===remoteKey)return index[key];
+  await ensureFolders((folder+'/'+path.posix.dirname(remoteKey)).split('/').filter(p=>p!=='.'));
   const response=await fetch('https://graph.microsoft.com/v1.0/drives/'+encodeURIComponent(driveId())+'/root:/'+target+':/content',{method:'PUT',headers:{Authorization:'Bearer '+await access(),'Content-Type':'application/octet-stream'},body:fs.readFileSync(file.path),signal:AbortSignal.timeout(120000)});
   if(!response.ok)throw new Error('OneDrive zapis ni uspel ('+response.status+').');const item=await response.json();
-  index[key]={id:item.id,driveId:driveId(),name:file.originalname||file.filename,size:file.size,mime:file.mimetype,hash,etag:item.eTag,archivedAt:Date.now()};writeJSON(indexFile,index);return index[key];
+  index[key]={id:item.id,webUrl:item.webUrl||'',remoteKey,driveId:driveId(),name:file.originalname||file.filename,size:file.size,mime:file.mimetype,hash,etag:item.eTag,archivedAt:Date.now()};writeJSON(indexFile,index);return index[key];
  }
  async function serve(req,res,next){const key=decodeURIComponent(req.path).replace(/^\//,'');const local=path.resolve(dataDir,'uploads',key);if(!local.startsWith(path.resolve(dataDir,'uploads')+path.sep))return res.sendStatus(400);
   if(fs.existsSync(local)||!index[key])return next();
   try{const item=index[key],response=await fetch('https://graph.microsoft.com/v1.0/drives/'+encodeURIComponent(item.driveId)+'/items/'+encodeURIComponent(item.id)+'/content',{headers:{Authorization:'Bearer '+await access()},signal:AbortSignal.timeout(120000)});if(!response.ok)throw new Error('OneDrive datoteka ni dostopna.');const bytes=Buffer.from(await response.arrayBuffer());if(item.hash&&crypto.createHash('sha256').update(bytes).digest('hex')!==item.hash)throw new Error('Izvorna datoteka v OneDrive se je spremenila. Obnovi pravilno različico priloge.');res.type(item.mime||'application/octet-stream');res.send(bytes);}catch(e){res.status(503).json({error:e.message});}
  }
- async function archiveExisting(){let count=0;async function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const full=path.join(dir,entry.name);if(entry.isDirectory())await walk(full);else{await archive({path:full,filename:entry.name,originalname:entry.name,size:fs.statSync(full).size,mimetype:'application/octet-stream'});count++;}}}if(!configured())throw new Error('OneDrive ni nastavljen.');await walk(path.join(dataDir,'uploads'));return {archived:count};}
+ async function archiveExisting(){let count=0;async function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const full=path.join(dir,entry.name);if(entry.isDirectory()){if(entry.name!=='generated')await walk(full);}else{await archive({path:full,filename:entry.name,originalname:entry.name,size:fs.statSync(full).size,mimetype:'application/octet-stream'});count++;}}}if(!configured())throw new Error('OneDrive ni nastavljen.');await walk(path.join(dataDir,'uploads'));return {archived:count};}
  function linkExisting(file,remote){
   const key=path.relative(path.join(dataDir,'uploads'),file.path).replace(/\\/g,'/');if(key.startsWith('../')||path.isAbsolute(key)||!remote?.driveId||!remote?.itemId)throw new Error('Neveljavna povezava izvorne priloge.');
   index[key]={id:remote.itemId,driveId:remote.driveId,name:file.originalname,size:fs.statSync(file.path).size,mime:file.mimetype||'application/octet-stream',hash:crypto.createHash('sha256').update(fs.readFileSync(file.path)).digest('hex'),etag:remote.etag||'',archivedAt:Date.now(),source:'existing-onedrive'};writeJSON(indexFile,index);

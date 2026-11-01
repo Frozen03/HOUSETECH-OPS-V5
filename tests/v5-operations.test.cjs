@@ -47,7 +47,7 @@ test('personal OneDrive validates browser state, encrypts refresh token and rota
 test('address search returns explicit candidates and caches identical queries',async()=>{
  const old=global.fetch;let count=0;try{global.fetch=async url=>{count++;assert.equal(new URL(url).hostname,'photon.komoot.io');return {ok:true,json:async()=>({features:[{geometry:{coordinates:[14.5,46.1]},properties:{street:'Testna ulica',housenumber:'1',city:'Ljubljana'}}]})};};const lookup=require('../server/address-lookup').lookup,a=await lookup('Testna ulica 1, Ljubljana');assert.equal(a[0].lat,46.1);assert.equal(a[0].lng,14.5);assert.equal((await lookup('Testna ulica 1, Ljubljana'))[0].label,a[0].label);assert.equal(count,1);}finally{global.fetch=old;}
 });
-test('objects sharing project address inherit confirmed project coordinates, different addresses do not',()=>{
+test('all objects share the confirmed project location',()=>{
  const {locationFor}=require('../server/planning-tools'),locations={p:{address:'Ulica 1',lat:46,lng:14},a:{address:'Ulica 1'},b:{address:'Ulica 2'}};
- assert.equal(locationFor({projectId:'p',objectId:'a'},locations).lat,46);assert.equal(locationFor({projectId:'p',objectId:'b'},locations).lat,undefined);
+ assert.equal(locationFor({projectId:'p',objectId:'a'},locations).lat,46);assert.equal(locationFor({projectId:'p',objectId:'b'},locations).lat,46);
 });

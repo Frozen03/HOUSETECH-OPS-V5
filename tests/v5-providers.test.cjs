@@ -5,6 +5,7 @@ test('Groq uses a single server key for JSON and Slovenian speech, preserves pri
  assert.equal(ai.status().provider,'groq');assert.equal(ai.status().speechConfigured,true);assert.equal(ai.status().visionConfigured,false);assert.ok(!JSON.stringify(ai.status()).includes('synthetic-server-key'));
  let url,options;global.fetch=async(u,o)=>{url=u;options=o;return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:'{"ok":true}'}}]})};};
  assert.equal((await ai.json('test',{})).ok,true);assert.equal(url,'https://api.groq.com/openai/v1/chat/completions');assert.equal(options.headers.Authorization,'Bearer synthetic-server-key');assert.equal(JSON.parse(options.body).model,'openai/gpt-oss-120b');
+ assert.equal((await ai.json('test',{}, {maxTokens:64})).ok,true);assert.equal(JSON.parse(options.body).max_completion_tokens,64);
  await assert.rejects(()=>ai.json('test',{}, {image:'data:image/png;base64,AA'}),/GROQ_VISION_MODEL/);
  const file=path.join(__dirname,'groq-synthetic-audio.tmp');fs.writeFileSync(file,'audio');t.after(()=>fs.rmSync(file,{force:true}));
  global.fetch=async(u,o)=>{url=u;options=o;return {ok:true,json:async()=>({text:'Dvanajst doz.'})};};

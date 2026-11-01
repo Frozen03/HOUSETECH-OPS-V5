@@ -116,7 +116,9 @@
     $("#twofaGate").classList.add("hidden");
     $("#appShell").classList.add("hidden");
   }
-  function show2FA(){
+  function apply2FAStatus(st){$('#twofaSetup').classList.toggle('hidden',!st.setup_required);$('#twofaCopy').classList.toggle('hidden',!st.setup_required);$('#twofaOtpAuth').classList.toggle('hidden',!st.setup_required);$('#twofaResetRequest').classList.toggle('hidden',st.setup_required);$('#twofaResetRequest').disabled=!!st.reset_requested;$('#twofaResetRequest').textContent=st.reset_requested?'Prošnja za ponastavitev je oddana':'Prosi za ponastavitev 2FA ključa';if(!st.setup_required)$('#twofaOtpAuth').value='';}
+  $('#twofaResetRequest')?.addEventListener('click',async()=>{try{await fetchJSON('/auth/2fa/reset-request',{method:'POST',body:{},finance:false});apply2FAStatus({setup_required:false,reset_requested:true});toast('Prošnja je shranjena za administratorja.');}catch(e){toast(e.message,true);}});
+  function show2FA(){fetchJSON('/auth/2fa/status',{finance:false,local401:true}).then(apply2FAStatus).catch(e=>toast(e.message,true));
     $("#authGate").classList.add("hidden");
     $("#twofaGate").classList.remove("hidden");
     $("#appShell").classList.add("hidden");
@@ -133,7 +135,7 @@
 
   async function check2FA(){
     const st = await fetchJSON("/auth/2fa/status", { finance:true, local401:true });
-    if(!st.enabled||st.verified) return true;
+    apply2FAStatus(st);if(!st.enabled||st.verified) return true;
     show2FA();
     return false;
   }
@@ -230,6 +232,7 @@
     state.payments = await fetchJSON("/finance/payments");
     state.projects = Array.isArray(projects) ? projects : [];
     state.users = users || {};
+    state.bankSummary=await fetchJSON('/finance/accounts');
     state.reports = reports; state.transactions=Array.isArray(transactions)?transactions:[]; state.received=Array.isArray(received)?received:[];
     ensurePayrollMembers();
     hydrateSelects();
@@ -262,13 +265,21 @@
     renderSettings(); renderBank(); renderReceived();
   }
 
-  async function saveTransactions(){await fetchJSON('/finance/transactions',{method:'PUT',body:state.transactions});renderBank();renderPayments();}
+  async function saveTransactions(){await fetchJSON('/finance/transactions',{method:'PUT',body:state.transactions});state.bankSummary=await fetchJSON('/finance/accounts');renderBank();renderPayments();}
   async function saveReceived(){ await fetchJSON('/finance/received',{method:'PUT',body:state.received}); renderReceived(); }
-  function renderBank(){
+  function renderBankBalances(){const summary=state.bankSummary||{accounts:[],totals:{},unassigned:0},accounts=summary.accounts;const units=n=>new Intl.NumberFormat('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
+    const totals=Object.entries(summary.totals).map(([currency,t])=>`<div class="list-row"><b>${esc(currency)} · Banke in samostojne kartice: ${units(t.bank)} · Gotovina: ${units(t.cash)}</b><b>${t.unknown?'Znani del skupaj':'Skupaj'}: ${units(t.total)} ${esc(currency)}${t.unknown?' · '+t.unknown+' stanj ni znanih':''}</b></div>`).join('');
+    const groups=new Map();accounts.filter(a=>a.included&&a.kind!=='cash').forEach(a=>{const key=(a.bankName||a.name)+' · '+a.currency,g=groups.get(key)||{total:0,unknown:0};if(a.balance==null)g.unknown++;else g.total+=a.balance;groups.set(key,g);});
+    $('#bankBalances').innerHTML=totals+[...groups].map(([name,g])=>`<p>${esc(name)}: <b>${units(g.total)}</b>${g.unknown?' · manjkajoča stanja: '+g.unknown:''}</p>`).join('')+accounts.map(a=>`<div class="list-row"><div><b>${esc(a.name)}${a.accountIban?' · '+esc(a.accountIban):a.cardLast4?' · kartica •••• '+esc(a.cardLast4):''}</b><small>${a.linkedAccountId?'Vezana kartica · izločena iz skupnega seštevka':a.balanceDate?'Zadnje znano stanje na '+esc(a.balanceDate):'Manjka začetno ali končno stanje'} · ${a.transactionCount} transakcij</small></div><b>${a.balance==null?'Ni znano':units(a.balance)+' '+esc(a.currency)}</b><button class="btn" data-edit-bank-account="${esc(a.id)}">Uredi stanje</button></div>`).join('')+(summary.unassigned?`<p>${summary.unassigned} transakcij nima določenega lastnega računa.</p>`:'')+(!accounts.length?'<p>Uvozi izpisek z oznako lastnega računa ali dodaj račun oziroma gotovino.</p>':'');
+    const selected=$('#bankImportAccount').value;$('#bankImportAccount').innerHTML='<option value="">Samodejno prepoznaj račun</option>'+accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.accountIban||a.cardLast4||a.kind)} · ${esc(a.currency)}</option>`).join('');$('#bankImportAccount').value=selected;
+  }
+  function openBankAccount(a={}){openEntity(a.id?'Račun in stanje':'Dodaj račun / gotovino',[{id:'baName',label:'Naziv',value:a.name},{id:'baBank',label:'Banka',value:a.bankName},{id:'baIban',label:'Lastni IBAN',value:a.accountIban},{id:'baCard',label:'Zadnje 4 številke kartice',value:a.cardLast4},{id:'baCurrency',label:'Valuta',value:a.currency||'EUR'},{id:'baKind',label:'Vrsta',value:a.kind||'bank'},{id:'baBalance',label:'Stanje ob koncu dneva (dolg je negativen)',value:''},{id:'baDate',label:'Datum stanja',type:'date',value:today()},{id:'baLinked',label:'Kartica uporablja sredstva računa',value:''}],async()=>{state.bankSummary=await fetchJSON('/finance/accounts',{method:'POST',body:{id:a.id,name:$('#baName').value,bankName:$('#baBank').value,accountIban:$('#baIban').value,cardLast4:$('#baCard').value,currency:$('#baCurrency').value,kind:$('#baKind').value,closingBalance:$('#baBalance').value,balanceDate:$('#baDate').value,linkedAccountId:$('#baLinked').value}});renderBank();});$('#baKind').outerHTML=`<select id="baKind"><option value="bank">Bančni račun</option><option value="card">Samostojna kartica</option><option value="cash">Gotovina</option></select>`;$('#baKind').value=a.kind||'bank';$('#baLinked').outerHTML='<select id="baLinked"><option value="">Ločen račun / samostojno stanje</option>'+(state.bankSummary?.accounts||[]).filter(x=>x.id!==a.id&&!x.linkedAccountId&&x.currency===(a.currency||'EUR')).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')+'</select>';$('#baLinked').value=a.linkedAccountId||'';if(a.id){$('#baIban').readOnly=true;$('#baCard').readOnly=true;$('#baCurrency').readOnly=true;}}
+  $('#addBankAccount')?.addEventListener('click',()=>openBankAccount());document.addEventListener('click',e=>{const b=e.target.closest('[data-edit-bank-account]');if(b)openBankAccount(state.bankSummary.accounts.find(a=>a.id===b.dataset.editBankAccount));});
+  function renderBank(){renderBankBalances();
     const body=$('#txBody'); if(!body)return; const rows=[...state.transactions].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-    body.innerHTML=rows.map(t=>{ const d=state.docs.find(x=>x.id===t.linkedDocId), r=state.received.find(x=>x.id===t.linkedReceivedId); const link=d?('Račun '+(d.no||'')):r?('Prejeti '+(r.no||r.supplier||'')):'Za pregled'; return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td>${esc(t.category||'')}</td><td>${t.type==='out'?'Odliv':'Priliv'}</td><td>${esc(link)}</td><td class="num">${transactionMoney(t)}</td><td>${!t.linkedDocId&&!t.linkedReceivedId?`<button class="btn" data-link-tx="${esc(t.id)}">Poveži</button>`:""}<button class="icon-btn btn-danger" data-del-tx="${esc(t.id)}"><i class="fa-solid fa-trash"></i></button></td></tr>`;}).join('')||'<tr><td colspan="7">Ni transakcij.</td></tr>';
+    body.innerHTML=rows.map(t=>{ const d=state.docs.find(x=>x.id===t.linkedDocId), r=state.received.find(x=>x.id===t.linkedReceivedId); const link=d?('Račun '+(d.no||'')):r?('Prejeti '+(r.no||r.supplier||'')):'Za pregled'; return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><select data-tx-account="${esc(t.id)}"><option value="">Izberi lastni račun</option>${(state.bankSummary?.accounts||[]).filter(a=>a.currency===(t.currency||'EUR')).map(a=>`<option value="${esc(a.id)}" ${a.id===t.accountId?'selected':''}>${esc(a.name)}</option>`).join('')}</select><small>${esc(t.category||'')}</small></td><td>${t.type==='out'?'Odliv':'Priliv'}</td><td>${esc(link)}</td><td class="num">${transactionMoney(t)}</td><td>${!t.linkedDocId&&!t.linkedReceivedId?`<button class="btn" data-link-tx="${esc(t.id)}">Poveži</button>`:""}<button class="icon-btn btn-danger" data-del-tx="${esc(t.id)}"><i class="fa-solid fa-trash"></i></button></td></tr>`;}).join('')||'<tr><td colspan="7">Ni transakcij.</td></tr>';
     const inc=state.transactions.filter(t=>t.type!=='out'&&(t.currency||'EUR')==='EUR').reduce((s,t)=>s+toNum(t.amount),0), out=state.transactions.filter(t=>t.type==='out'&&(t.currency||'EUR')==='EUR').reduce((s,t)=>s+toNum(t.amount),0);
-    $('#bankIn').textContent=money(inc); $('#bankOut').textContent=money(out); $('#bankNet').textContent=money(inc-out); $('#bankCount').textContent=state.transactions.length;
+    $('#bankIn').textContent=money(inc); $('#bankOut').textContent=money(out); $('#bankNet').textContent=money(inc-out); $('#bankCount').textContent=state.transactions.length;body.querySelectorAll('[data-tx-account]').forEach(el=>el.onchange=async()=>{const t=state.transactions.find(t=>t.id===el.dataset.txAccount);t.accountId=el.value;try{await saveTransactions();}catch(e){toast(e.message,true);}});
   }
   function renderReceived(){ const body=$('#receivedBody'); if(!body)return; body.innerHTML=[...state.received].sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(r=>{const p=state.projects.find(x=>String(x.id)===String(r.projectId));return `<tr><td>${esc(r.date)}</td><td>${esc(r.supplier)}</td><td>${esc(r.no||'')}</td><td>${esc(r.dueDate||'')}</td><td>${esc(p?.name||'—')}</td><td>${esc(r.status||'Odprto')}</td><td class="num">${money(r.amount)}</td><td><button class="btn" data-edit-rec="${esc(r.id)}">Uredi</button><button class="icon-btn btn-danger" data-del-rec="${esc(r.id)}"><i class="fa-solid fa-trash"></i></button></td></tr>`;}).join('')||'<tr><td colspan="8">Ni prejetih računov.</td></tr>'; }
   function bestCatalogMatch(text){ const words=String(text).toLowerCase().split(/[^a-zčšž0-9]+/).filter(w=>w.length>2); let best=null,score=0; for(const o of priceOptions()){ const hay=(o.desc||o.label).toLowerCase(); const sc=words.reduce((n,w)=>n+(hay.includes(w)?1:0),0); if(sc>score){score=sc;best=o;} } return score?best:null; }
@@ -531,14 +542,15 @@
     if(q) list = list.filter(d => [d.no, docTypeLabel(d.type), d.customer?.name, d.project, d.status].some(x => String(x||"").toLowerCase().includes(q)));
     list.sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")) || (b.updatedAt||0)-(a.updatedAt||0));
     $("#docsBody").innerHTML = list.map(d=>`<tr>
-      <td>${esc(d.date)}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span></td><td><b>${esc(d.no || "Osnutek")}</b></td>
+      <td>${esc(d.date)}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span></td><td><b>${esc(d.no || "Osnutek")}</b><small>${d.pdfArchive?.status==='archived'?'PDF v OneDrive':d.pdfArchive?.status==='error'?'PDF: shranjevanje ni uspelo':'PDF lokalno / OneDrive ni povezan'}</small></td>
       <td>${esc(d.customer?.name || "")}</td><td>${esc(d.project || "")}</td><td>${statusPill(d)}</td><td class="num"><b>${money(signForDoc(d)*toNum(d.totals?.gross))}</b></td>
-      <td class="num"><button class="icon-btn" data-edit="${d.id}" title="Uredi"><i class="fa-solid fa-pen"></i></button><button class="icon-btn" data-preview="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button><button class="icon-btn" data-paid="${d.id}" title="Plačano"><i class="fa-solid fa-check"></i></button></td>
+      <td class="num"><button class="icon-btn" data-edit="${d.id}" title="Uredi"><i class="fa-solid fa-pen"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="Prenesi shranjeni PDF"><i class="fa-solid fa-download"></i></button><button class="icon-btn" data-preview="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button><button class="icon-btn" data-paid="${d.id}" title="Plačano"><i class="fa-solid fa-check"></i></button></td>
     </tr>`).join("") || `<tr><td colspan="8" class="muted">Ni dokumentov.</td></tr>`;
     $("#docsBody").querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>editDocument(b.dataset.edit));
     $("#docsBody").querySelectorAll("[data-preview]").forEach(b=>b.onclick=()=>previewDocument(state.docs.find(d=>d.id===b.dataset.preview), "saved"));
     $("#docsBody").querySelectorAll("[data-paid]").forEach(b=>b.onclick=()=>markPaid(b.dataset.paid));
   }
+  document.addEventListener('click',async e=>{const b=e.target.closest('[data-server-pdf]');if(!b)return;try{const headers={Authorization:'Bearer '+accessToken,'X-Finance-Token':financeToken},response=await fetch('/finance/docs/'+encodeURIComponent(b.dataset.serverPdf)+'/pdf',{headers,credentials:'include'});if(!response.ok)throw new Error('PDF ni mogoče prenesti.');const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=(state.docs.find(d=>d.id===b.dataset.serverPdf)?.no||'Dokument').replaceAll('/','-')+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}catch(e){toast(e.message,true);}});
   function statusPill(d){
     const s = isOverdue(d) ? "Zapadlo" : (d.status || "Osnutek");
     const cls = isPaid(d) ? "ok" : (s==="Zapadlo" ? "bad" : (s==="Osnutek" ? "warn" : ""));
@@ -901,7 +913,7 @@
 
 
   // Import preview and publication always remain explicit user actions.
-  let catalogAiItems=[],bankPreview=[];
+  let catalogAiItems=[],bankPreview=[],bankPreviewAccounts=[];
   const errorText=e=>e?.data?.message||e?.data?.error||e?.message||String(e||'Neznana napaka.');
   function warnings(errors){return errors?.length?`<div class="validation"><b>Napake dokumentov:</b><br>${errors.map(x=>`${esc(x.file)}: ${esc(x.error)}`).join('<br>')}</div>`:'';}
   async function importRequest(url,form,host){
@@ -920,10 +932,10 @@
   $('#bankImportInput')?.addEventListener('change',async e=>{
     const file=e.target.files?.[0];if(!file)return;const host=$('#bankImportPreview'),btn=$('#bankImportBtn');btn.disabled=true;
     try{
-      const fd=new FormData();fd.append('statement',file);const r=await importRequest('/finance/bank/import',fd,host);bankPreview=r.transactions||[];const q=r.summary;
-      host.innerHTML=warnings(r.errors)+`<div class="import-summary">${[[q.filesAnalyzed,'datotek analiziranih'],[q.transactionsFound,'transakcij najdenih'],[q.newTransactions,'novih'],[q.duplicates,'že obstaja'],[q.autoMatched,'predlaganih avtomatskih povezav'],[q.review,'transakcij za pregled']].map(([n,label])=>`<div><b>${n}</b> ${label}</div>`).join('')}</div>`+
-      `<div class="table-wrap"><table class="data-table"><thead><tr><th>Datum / valuta</th><th>Partner / IBAN</th><th>Namen / sklic</th><th>Tip</th><th>Znesek</th><th>Povezava</th></tr></thead><tbody>${bankPreview.map(t=>`<tr><td>${esc(t.date)}<small>${esc(t.valueDate)}</small></td><td>${esc(t.payerPayee)}<small>${esc(t.iban)}</small></td><td>${esc(t.purpose||t.description)}<small>${esc(t.reference)}</small></td><td>${t.type==='in'?'PRILIV':'ODLIV'}</td><td>${qty(t.amount)} ${esc(t.currency)}</td><td>${t.duplicate?'ŽE OBSTAJA':t.matchStatus==='auto'?'Predlagana povezava: '+esc(t.match?.label):t.matchStatus==='review'?'Za pregled: '+(t.matchCandidates||[]).map(c=>esc(c.label)).join(', '):'Novo'}</td></tr>`).join('')}</tbody></table></div><button id="commitBankImport" class="btn btn-primary" ${q.newTransactions?'':'disabled'}>Potrdi uvoz novih transakcij</button>`;
-      $('#commitBankImport').onclick=async function(){this.disabled=true;try{const result=await fetchJSON('/finance/bank/commit',{method:'POST',body:{transactions:bankPreview}});host.innerHTML=`<div class="analysis-note">${q.filesAnalyzed} datotek analiziranih · ${q.transactionsFound} transakcij najdenih · ${result.added} novih · ${q.duplicates} že obstaja · ${result.autoMatched} računov avtomatsko povezanih · ${result.review} transakcij za pregled</div>`;await loadAll();}catch(err){toast(errorText(err),true);this.disabled=false;}};
+      const fd=new FormData();fd.append('statement',file);fd.append('accountId',$('#bankImportAccount').value);const r=await importRequest('/finance/bank/import',fd,host);bankPreview=r.transactions||[];bankPreviewAccounts=r.accounts||[];const q=r.summary;
+      host.innerHTML=warnings(r.errors)+bankPreviewAccounts.filter(a=>a.closingBalance!=null).map(a=>`<p><b>${esc(a.bankName||a.name)} · ${esc(a.accountIban||a.cardLast4)}</b>: ${qty(a.closingBalance)} ${esc(a.currency)} · ${esc(a.balanceDate)}</p>`).join('')+`<div class="import-summary">${[[q.filesAnalyzed,'datotek analiziranih'],[q.transactionsFound,'transakcij najdenih'],[q.newTransactions,'novih'],[q.duplicates,'že obstaja'],[q.autoMatched,'predlaganih avtomatskih povezav'],[q.review,'transakcij za pregled']].map(([n,label])=>`<div><b>${n}</b> ${label}</div>`).join('')}</div>`+
+      `<div class="table-wrap"><table class="data-table"><thead><tr><th>Datum / valuta</th><th>Lastni račun / partner</th><th>Namen / sklic</th><th>Tip</th><th>Znesek</th><th>Povezava</th></tr></thead><tbody>${bankPreview.map(t=>`<tr><td>${esc(t.date)}<small>${esc(t.valueDate)}</small></td><td><b>${esc(t.accountIban|| (bankPreviewAccounts.find(a=>a.id===t.accountId)||state.bankSummary?.accounts.find(a=>a.id===t.accountId))?.name||'Lastni račun ni prepoznan')}</b><small>${esc(t.payerPayee)} · ${esc(t.iban)}</small></td><td>${esc(t.purpose||t.description)}<small>${esc(t.reference)}</small></td><td>${t.type==='in'?'PRILIV':'ODLIV'}</td><td>${qty(t.amount)} ${esc(t.currency)}</td><td>${t.duplicate?'ŽE OBSTAJA':t.matchStatus==='auto'?'Predlagana povezava: '+esc(t.match?.label):t.matchStatus==='review'?'Za pregled: '+(t.matchCandidates||[]).map(c=>esc(c.label)).join(', '):'Novo'}</td></tr>`).join('')}</tbody></table></div><button id="commitBankImport" class="btn btn-primary" ${q.newTransactions||bankPreviewAccounts.length?'':'disabled'}>Potrdi uvoz novih transakcij</button>`;
+      $('#commitBankImport').onclick=async function(){this.disabled=true;try{const result=await fetchJSON('/finance/bank/commit',{method:'POST',body:{transactions:bankPreview,accounts:bankPreviewAccounts}});host.innerHTML=`<div class="analysis-note">${q.filesAnalyzed} datotek analiziranih · ${q.transactionsFound} transakcij najdenih · ${result.added} novih · ${q.duplicates} že obstaja · ${result.autoMatched} računov avtomatsko povezanih · ${result.review} transakcij za pregled</div>`;await loadAll();}catch(err){toast(errorText(err),true);this.disabled=false;}};
     }catch(err){host.innerHTML=`<p class="validation">${esc(errorText(err))}</p>`;}finally{btn.disabled=false;e.target.value='';}
   });
   function renderCatalogPreview(){
