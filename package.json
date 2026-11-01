@@ -26,13 +26,13 @@
     "multer": "^1.4.5-lts.1",
     "openai": "^6.0.0",
     "pdf-parse": "^2.4.5",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.8"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.13",
     "@fortawesome/fontawesome-free": "^6.7.2",
-    "jspdf": "^4.2.1",
-    "jspdf-autotable": "^5.0.8",
     "pdf-lib": "^1.17.1",
     "playwright": "^1.63.0",
     "tailwindcss": "^3.4.19"
