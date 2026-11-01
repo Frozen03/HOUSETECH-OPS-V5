@@ -1,0 +1,28 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os');
+const bank=require('../server/bank-accounts'),imports=require('../server/import-core'),{collect}=require('../server/bank-import');
+test('DH and OTP have separate own accounts, counterparty IBAN never becomes own identity, balances reconcile',()=>{
+ const a=imports.csvTransactions('Datum;Znesek;Lastni IBAN;Banka;IBAN partnerja;Končno stanje\n01.11.2026;-10;SI56191000000123456;DH;SI56031000000987654;990\n01.11.2026;-20;SI56031000000123456;OTP;SI56191000000987654;1980');
+ assert.equal(a[0].iban,'SI56031000000987654');assert.notEqual(a[0].accountId,a[1].accountId);const result=collect(a),accounts=bank.merge([],result.accounts),s=bank.summary(accounts,result.transactions);assert.equal(s.accounts[0].balance,990);assert.equal(s.accounts[1].balance,1980);assert.equal(s.totals.EUR.total,2970);
+ const extra=imports.normalizeTx({...a[0],date:'2026-11-02',amount:30,type:'in'});assert.equal(bank.summary(accounts,[...a,extra]).totals.EUR.total,3000);
+});
+test('cash stays separate; linked debit card is excluded; unknown balances and currencies are not invented',()=>{
+ const accounts=bank.merge([],[{name:'DH',accountIban:'SI56191000000123456',closingBalance:100,balanceDate:'2026-11-01'},{id:'cash',name:'Gotovina',kind:'cash',closingBalance:20,balanceDate:'2026-11-01'},{id:'unknown',name:'OTP',currency:'EUR'},{id:'usd',name:'USD',currency:'USD',closingBalance:50,balanceDate:'2026-11-01'}]);accounts.push({...bank.normalize({bankName:'DH',cardLast4:'1234',kind:'card'}),linkedAccountId:accounts[0].id,snapshots:[{date:'2026-11-01',amount:100}]});const s=bank.summary(accounts,[]);assert.equal(s.totals.EUR.bank,100);assert.equal(s.totals.EUR.cash,20);assert.equal(s.totals.EUR.total,120);assert.equal(s.totals.EUR.unknown,1);assert.equal(s.totals.USD.total,50);
+ assert.throws(()=>collect([], [{scope:'personal',accountIban:'SI56191000000123456'}]),/Osebnih/);
+});
+test('deduplication is scoped by own account, never bank statement filename',()=>{
+ const a=imports.normalizeTx({date:'2026-11-01',amount:10,transactionId:'same-id',accountIban:'SI56191000000123456'}),b=imports.normalizeTx({...a,accountId:'',accountIban:'SI56031000000123456'});assert.notEqual(imports.fingerprint(a),imports.fingerprint(b));assert.equal(imports.fingerprint(a),imports.fingerprint({...a,sourceFile:'copy.csv'}));
+});
+test('paged endpoint returns bounded pages and retains legacy shape without opt-in',()=>{
+ const {send}=require('../server/paging'),rows=Array.from({length:1000},(_,id)=>({id}));let value;const res={json:v=>value=v};send({query:{page:'1',limit:'25'}},res,rows);assert.equal(value.items.length,25);assert.equal(value.pages,40);send({query:{page:'2',limit:'25'}},res,rows);assert.equal(value.items[0].id,25);send({query:{}},res,rows);assert.equal(value.length,1000);
+});
+test('PDF is generated locally, archived in the correct year/type folder and archive failure remains visible',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ht-finance-pdf-'));try{let destination;const drive={status:()=>({configured:true}),archive:async(file,opts)=>{assert.equal(fs.readFileSync(file.path).subarray(0,4).toString(),'%PDF');destination=opts.folderParts;return {id:'remote',webUrl:'https://onedrive.live.com/test'};}};const service=require('../server/finance-pdf').create({dataDir:dir,webDir:path.resolve('web'),drive}),doc={id:'doc',type:'invoice',no:'001/2026',date:'2026-11-01',status:'Izdano',customer:{name:'Test'},settingsSnapshot:{companyName:'HOUSETECH'},items:[{desc:'Delo',qty:2,uom:'h',price:10,vat:22}],totals:{net:20,vat:4.4,gross:24.4}};await service.prepare('document',doc);assert.equal(doc.pdfArchive.status,'archived');assert.deepEqual(destination.slice(0,2),['Izdani računi','2026']);drive.archive=async()=>{throw new Error('Ni povezave');};await service.prepare('document',doc);assert.equal(doc.pdfArchive.status,'error');assert.match(doc.pdfArchive.error,/povezave/);}finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('people PDF contains only own material and keeps company material out of the export',async()=>{
+ const {jsPDF}=require('jspdf'),autoTable=require('jspdf-autotable').autoTable,{PDFParse}=require('pdf-parse'),fontBase64=fs.readFileSync('web/vendor/fonts/DejaVuSans.ttf').toString('base64');
+ const report={kind:'people',title:'Obračun ljudi',number:'TEST',company:{name:'HOUSETECH'},from:'2026-11-01',to:'2026-11-30',work:[],byPerson:[],adjustments:[],totals:{labour:0,ownMaterial:2,companyMaterial:3,adjustments:0,total:2},notes:'Interni obračun',material:[{date:'2026-11-01',project:'Projekt',object:'Objekt',description:'COMPANY-MATERIAL-OMIT',qty:1,uom:'kos',price:3,value:3,ownership:'company'},{date:'2026-11-01',project:'Projekt',object:'Objekt',description:'SP-OWN-MATERIAL-KEEP',qty:1,uom:'kos',price:2,value:2,ownership:'own',ownerName:'Sodelavec'}]};
+ const doc=require('../web/settlement-pdf').create(report,{jsPDF,autoTable,fontBase64}),parser=new PDFParse({data:new Uint8Array(doc.output('arraybuffer'))});try{const text=(await parser.getText()).text;assert.ok(text.includes('SP-OWN-MATERIAL-KEEP'));assert.ok(!text.includes('COMPANY-MATERIAL-OMIT'));}finally{await parser.destroy();}
+});
+test('journal totals aggregate every matching row independently of the visible page',()=>{
+ const summary=require('../server/journal-summary'),rows=Array.from({length:1000},()=>({projectId:'p',dateISO:'2026-11-01',hours:2,materials:[{name:'Kabel',qty:3,uom:'m'}]}));assert.equal(summary.hours(rows).p,2000);assert.equal(summary.materials(rows,'month').p['2026-11'].Kabel.qty,3000);
+});
