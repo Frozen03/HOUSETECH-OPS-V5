@@ -1,0 +1,26 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),{spawn}=require('child_process'),jwt=require('jsonwebtoken');
+test('deployment review is exclusive, deferred and approved only once through the API',async t=>{
+ const root=fs.mkdtempSync(path.join(__dirname,'journal-review-api-')),secret='synthetic-review-api-secret-123456789';
+ fs.writeFileSync(path.join(root,'users.json'),JSON.stringify({owner:{roles:['Owner']},ceo:{roles:['CEO']},worker:{roles:['zaposlen']}}));
+ fs.writeFileSync(path.join(root,'projects.json'),JSON.stringify([{id:'p',objects:[{id:'a',name:'Hiša'},{id:'b',name:'Garaža'}]}]));
+ const original=['a','b'].map((objectId,i)=>({id:'j'+i,email:'worker',employee:'Worker',projectId:'p',objectId,activity:'Delo',hours:8,ts:1793793600000+i,timeFrom:'07:00',timeTo:'15:00',materials:[]}));
+ const raw=JSON.stringify(original);fs.writeFileSync(path.join(root,'jobs.json'),raw);fs.writeFileSync(path.join(root,'materials.json'),'[]');
+ const child=spawn(process.execPath,['server/start.cjs'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:'18795',DATA_DIR:root,DATA_BACKEND:'local-json',NODE_ENV:'test',JWT_SECRET:secret},stdio:['ignore','pipe','pipe']});let errors='';child.stderr.on('data',x=>errors+=x);
+ t.after(async()=>{child.kill();await new Promise(resolve=>child.exitCode!==null?resolve():child.once('exit',resolve));assert.ok(path.resolve(root).startsWith(path.resolve(__dirname)+path.sep));fs.rmSync(root,{recursive:true,force:true});});
+ await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Startup timeout: '+errors)),15000);child.stdout.on('data',x=>{if(String(x).includes('Server running')){clearTimeout(timer);resolve();}});child.once('exit',code=>{clearTimeout(timer);reject(Error('Server exited '+code+' '+errors));});});
+ const request=async(who,url,body)=>{const token=jwt.sign({sub:who,scope:'access'},secret,{expiresIn:'2m'});const r=await fetch('http://localhost:18795'+url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()};};
+ assert.equal(fs.readFileSync(path.join(root,'jobs.json'),'utf8'),raw);
+ assert.equal((await request('worker','/auth/session')).data.journalReviewPending,false);
+ assert.equal((await request('worker','/journal-review')).status,403);
+ assert.equal((await request('ceo','/auth/session')).data.journalReviewPending,true);
+ assert.equal((await request('owner','/auth/session')).data.journalReviewPending,false);
+ assert.equal((await request('owner','/journal-review')).data,null);
+ const proposal=(await request('ceo','/journal-review')).data;assert.ok(proposal.actions.some(a=>a.kind==='merge'));
+ assert.equal((await request('owner','/journal-review/confirm',{id:proposal.id,fingerprint:proposal.fingerprint,apply:true})).status,403);
+ assert.equal(fs.readFileSync(path.join(root,'jobs.json'),'utf8'),raw);
+ const body={id:proposal.id,fingerprint:proposal.fingerprint,apply:true};const confirmed=await request('ceo','/journal-review/confirm',body);assert.equal(confirmed.status,200,JSON.stringify(confirmed.data));
+ assert.equal(JSON.parse(fs.readFileSync(path.join(root,'jobs.json'))).length,1);assert.equal(JSON.parse(fs.readFileSync(path.join(root,'materials.json'))).length,0);
+ const state=JSON.parse(fs.readFileSync(path.join(root,'journal-review.json')));assert.equal(state.status,'confirmed');assert.equal(JSON.parse(fs.readFileSync(state.backup)).jobs.length,2);
+ assert.equal((await request('ceo','/journal-review/confirm',body)).data.alreadyConfirmed,true);
+ assert.equal((await request('ceo','/auth/session')).data.journalReviewPending,false);
+});
