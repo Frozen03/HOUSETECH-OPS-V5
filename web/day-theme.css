@@ -26,6 +26,59 @@ body.auto-theme .topbar{padding:.8rem 1rem;border:1px solid rgba(35,31,28,.72);b
 .house-logo,.brand img{border:none!important;padding:0!important}
 #tvScreenBtn.hidden,#tvOverlay.hidden{display:none!important}
 .hidden{display:none!important}
+.projects-mobile-switch{display:none}
+.leaves-pagination{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:16px;flex-wrap:wrap}
+.leaves-pagination[hidden]{display:none!important}
+.leaves-pagination span{font-size:.8rem;color:var(--muted);text-align:center}
+.missing-journal-alert{padding:16px;border:1px solid #f59e0b;border-radius:12px;background:var(--panel);margin-bottom:16px;color:var(--text)}
+.missing-journal-alert summary{font-weight:650;font-size:.9rem;cursor:pointer;min-height:44px;align-content:center}
+.missing-journal-alert p{font-size:.8rem;line-height:1.5;color:var(--muted);margin:8px 0 12px}
+.missing-journal-alert ul{display:grid;gap:8px;margin-bottom:12px}
+.missing-journal-alert li{padding:10px 12px;border:1px solid var(--border);border-radius:8px;overflow-wrap:anywhere}
+.missing-journal-alert li strong,.missing-journal-alert li span{display:block;font-size:.85rem}
+.missing-journal-alert li span{font-size:.8rem;color:var(--muted);margin-top:4px}
+@media(max-width:900px){
+  #tab-projects:has(#prAddWrap:not(.hidden)) .projects-mobile-switch{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+  .projects-mobile-switch .btn{min-height:44px;padding:10px 8px;font-size:.85rem}
+  #tab-projects:has(#prAddWrap:not(.hidden)):not(.projects-show-manage) #prAddWrap{display:none}
+  #tab-projects.projects-show-manage .projects-overview-panel{display:none}
+  #tab-projects .projects-columns{grid-template-columns:minmax(0,1fr)}
+  #tab-projects #prAddWrap{min-width:0}
+  body:has(#tab-projects:not(.hidden)) #tabsNav{position:static}
+}
+@media(max-width:600px){
+  .leaves-pagination{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .leaves-pagination span{grid-column:1/-1;grid-row:1}
+  .leaves-pagination .btn{padding:10px 8px;font-size:.85rem}
+}
+.journal-review-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px;margin-bottom:16px;border:1px solid #3b82f6;border-radius:12px;background:var(--panel)}
+.journal-review-banner p{flex:1 1 220px;font-size:.85rem;line-height:1.5}
+.journal-review-dialog{max-width:800px;color:var(--text)}
+.journal-review-dialog [hidden]{display:none!important}
+.journal-review-dialog[open]{display:flex;flex-direction:column}
+.journal-review-dialog :is(.project-edit-header,.project-edit-footer){flex-shrink:0}
+.journal-review-body{overflow-y:auto;min-height:0;padding:20px}
+.journal-review-body>h3{font-size:.95rem;font-weight:650;margin:20px 0 12px}
+#journalReviewSummary{font-weight:650;line-height:1.5}
+.journal-review-note{font-size:.8rem;color:var(--muted);line-height:1.6;margin-top:12px}
+.journal-review-item{border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--panel);margin-top:10px;overflow-wrap:anywhere}
+.journal-review-item h3{font-weight:650;font-size:.85rem}
+.journal-review-item p{margin-top:6px;font-size:.85rem;line-height:1.5}
+.journal-review-item small{display:block;margin-top:6px;font-size:.7rem;color:var(--muted)}
+.journal-review-preview{margin-top:12px;font-size:.85rem}
+.journal-review-preview summary{min-height:44px;align-content:center;cursor:pointer}
+.journal-review-preview section{border-top:1px solid var(--border);padding:10px 0;white-space:pre-line}
+.journal-review-ack{display:flex;gap:10px;align-items:start;margin-top:20px;font-size:.85rem;line-height:1.5}
+.journal-review-ack input{flex:0 0 20px;width:20px;height:20px;min-height:20px;padding:0;margin-top:3px}
+.journal-review-dialog .project-edit-footer{padding:12px;gap:8px}
+.journal-review-dialog .project-edit-footer .btn{font-size:.8rem;min-height:44px;padding:10px;flex:1 1 180px}
+@media(max-width:600px){
+  .journal-review-dialog{max-height:calc(100dvh - 16px);width:calc(100% - 16px)}
+  .journal-review-dialog .project-edit-header{padding:16px 50px 12px 16px}
+  .journal-review-dialog .project-edit-header h2{font-size:1rem}
+  .journal-review-body{padding:12px 16px}
+  .journal-review-dialog .project-edit-footer .btn{flex:1 1 100%;order:0}
+}
 .journals-panel{min-width:0;color:var(--text)}
 .journals-header{display:flex;justify-content:space-between;align-items:start;gap:16px;flex-wrap:wrap;margin-bottom:20px}
 .journals-header p,.journals-status,.journals-material-hint{color:var(--muted);font-size:.85rem;line-height:1.5}
