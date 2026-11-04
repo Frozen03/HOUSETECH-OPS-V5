@@ -414,7 +414,7 @@ body:not(.dark-mode) .project-card [class*="bg-gray-700"]{background:#e9e5de!imp
 body:not(.dark-mode) .card{border-color:#34312d}
 body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color:#171512}body:not(.dark-mode) .project-card [class*="text-blue"]{color:#1d4ed8}body:not(.dark-mode) .project-card [class*="text-green"]{color:#166534}</style>
 <link rel="stylesheet" href="./day-theme.css">
-<script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script>
+<script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script><script src="./team-admin.js"></script>
 </head>
 <body>
 <!-- Toast obvestilo o shranjevanju -->
@@ -436,14 +436,23 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
   <div class="flex items-start justify-between">
     <!-- Status v samem auth panelu -->
     <div><span id="statusBadge" class="badge bg-green-100 text-green-700 rounded-full px-2 py-0.5 hidden"><i class="fas fa-check mr-1"></i>Prijavljen</span></div>
+    <div id="authKpis" class="ml-auto mr-3 flex flex-wrap gap-2 items-center"></div>
     <button id="signOut" class="btn btn-outline hidden">
       <i class="fas fa-right-from-bracket"></i> Odjava
     </button>
-    <!-- KPI chips -->
-    <div id="authKpis" class="ml-auto mr-3 flex flex-wrap gap-2 items-center"></div>
   </div>
   <!-- vrstica z informacijami o prijavljenem -->
   <p id="authInfo" class="text-sm mb-4" style="color:var(--muted)"></p>
+  <div id="testRolePanel" class="hidden mb-4" style="border:1px solid var(--border);border-radius:12px;padding:12px">
+    <label for="testRoleSelect" class="text-sm font-semibold">Testiranje vlog</label>
+    <select id="testRoleSelect" onchange="switchTestRole(this)" style="width:100%;margin-top:8px;font-size:16px">
+      <option value="">Moje dejanske vloge</option>
+      <option value="Owner">Owner</option><option value="CEO">CEO</option><option value="vodja">Vodja</option>
+      <option value="zaposlen">Zaposlen</option><option value="študent">Študent</option><option value="sp">s.p. / zunanji sodelavec</option>
+      <option value="racunovodja">Računovodja</option><option value="TV">TV</option>
+    </select>
+    <p id="testRoleNotice" class="text-xs mt-2" style="color:var(--muted)">Preklop velja za to sejo. Shranjevanje spreminja prave podatke tvojega računa.</p>
+  </div>
 
   <div id="authCardExtras" class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4 mb-4 hidden">
 
@@ -509,10 +518,10 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
       <span id="materialTabBadge" class="ml-2 hidden" style="align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 .4rem;border-radius:999px;font-size:.75rem;font-weight:800;background:#EF4444;color:#fff;border:1px solid rgba(255,255,255,.35);">0</span>
     </button>
 
-    <button id="tabBtnLeaves" data-tab="leaves" class="tab-btn tab-inactive hidden"><i class="fas fa-umbrella-beach mr-2"></i>Dopusti <span id="leavesTabBadge" class="ml-2 hidden" style="align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 .4rem;border-radius:999px;font-size:.75rem;font-weight:700;background:#FDE68A;color:#713F12;border:1px solid #FACC15;">0</span></button>
+    <button id="tabBtnLeaves" data-tab="leaves" class="tab-btn tab-inactive hidden"><i class="fas fa-umbrella-beach mr-2"></i>Odsotnosti <span id="leavesTabBadge" class="ml-2 hidden" style="align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 .4rem;border-radius:999px;font-size:.75rem;font-weight:700;background:#FDE68A;color:#713F12;border:1px solid #FACC15;">0</span></button>
     <button id="tabBtnReports" data-tab="reports" class="tab-btn tab-inactive"><i class="far fa-chart-bar mr-2"></i>Poročila</button>
-    <button id="tabBtnFinance" data-tab="finance" class="tab-btn tab-inactive"><i class="fas fa-money-bill-wave mr-2"></i>Finance</button>
 <button id="tabBtnAdmin" data-tab="admin" class="tab-btn tab-inactive"><i class="fas fa-user-shield mr-2"></i>Admin</button>
+    <a id="tabBtnFinance" href="./Finance.html" class="tab-btn tab-inactive finance-module-link"><i class="fas fa-money-bill-wave mr-2" aria-hidden="true"></i>Finance <i class="fas fa-arrow-up-right-from-square ml-2" aria-hidden="true"></i></a>
   </div>
 </nav>
 
@@ -564,12 +573,12 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
   </section>
 
 <!-- MODAL: Dopust -->
-<div id="leaveModal" class="fixed inset-0 z-[130] hidden">
+<div id="leaveModal" class="leave-request-dialog fixed inset-0 z-[130] hidden" role="dialog" aria-modal="true" aria-labelledby="leaveRequestTitle">
   <button type="button" class="absolute inset-0 bg-black/50" onclick="closeLeaveModal()"></button>
-  <div class="absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="w-full sm:max-w-md card relative rounded-t-2xl sm:rounded-2xl">
-      <button class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" onclick="closeLeaveModal()"><i class="fas fa-times"></i></button>
-      <h3 class="text-lg font-semibold mb-3"><i class="fas fa-umbrella-beach mr-2 text-blue-500"></i>Prošnja za dopust</h3>
+  <div class="leave-request-layout absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="leave-request-card w-full sm:max-w-md card relative rounded-t-2xl sm:rounded-2xl">
+      <button class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" aria-label="Zapri" onclick="closeLeaveModal()"><i class="fas fa-times"></i></button>
+      <h3 id="leaveRequestTitle" class="text-lg font-semibold mb-3"><i class="fas fa-umbrella-beach mr-2 text-blue-500"></i>Prošnja za dopust</h3><p class="leave-request-note">Prošnjo za dopust oddaj najmanj 7 dni vnaprej.</p>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div><label class="block text-sm mb-1">Od</label><input type="date" id="leaveFrom"></div>
         <div><label class="block text-sm mb-1">Do</label><input type="date" id="leaveTo"></div>
@@ -578,7 +587,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         <label class="block text-sm mb-1">Opomba</label>
         <textarea id="leaveReason" rows="2" placeholder="Neobvezno"></textarea>
       </div>
-      <div class="flex justify-end gap-2 mt-3">
+      <div class="leave-request-actions flex justify-end gap-2 mt-3">
         <button class="btn btn-outline" onclick="closeLeaveModal()"><i class="fas fa-ban"></i> Prekliči</button>
         <button class="btn btn-primary" onclick="submitLeave('leave')"><i class="fas fa-paper-plane"></i> Pošlji</button>
       </div>
@@ -587,12 +596,12 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 </div>
 
 <!-- MODAL: Bolniška -->
-<div id="sickModal" class="fixed inset-0 z-[130] hidden">
+<div id="sickModal" class="leave-request-dialog fixed inset-0 z-[130] hidden" role="dialog" aria-modal="true" aria-labelledby="sickRequestTitle">
   <button type="button" class="absolute inset-0 bg-black/50" onclick="closeSickModal()"></button>
-  <div class="absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="w-full sm:max-w-md card relative rounded-t-2xl sm:rounded-2xl">
-      <button class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" onclick="closeSickModal()"><i class="fas fa-times"></i></button>
-      <h3 class="text-lg font-semibold mb-3"><i class="fas fa-briefcase-medical mr-2 text-blue-500"></i>Bolniška</h3>
+  <div class="leave-request-layout absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="leave-request-card w-full sm:max-w-md card relative rounded-t-2xl sm:rounded-2xl">
+      <button class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" aria-label="Zapri" onclick="closeSickModal()"><i class="fas fa-times"></i></button>
+      <h3 id="sickRequestTitle" class="text-lg font-semibold mb-3"><i class="fas fa-briefcase-medical mr-2 text-blue-500"></i>Bolniška</h3><p class="leave-request-note">Izberi današnji ali pretekli datum bolniške.</p>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div><label class="block text-sm mb-1">Od</label><input type="date" id="sickFrom"></div>
         <div><label class="block text-sm mb-1">Do</label><input type="date" id="sickTo"></div>
@@ -601,7 +610,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         <label class="block text-sm mb-1">Opomba</label>
         <textarea id="sickReason" rows="2" placeholder="Neobvezno"></textarea>
       </div>
-      <div class="flex justify-end gap-2 mt-3">
+      <div class="leave-request-actions flex justify-end gap-2 mt-3">
         <button class="btn btn-outline" onclick="closeSickModal()"><i class="fas fa-ban"></i> Prekliči</button>
         <button class="btn btn-primary" onclick="submitLeave('sick')"><i class="fas fa-paper-plane"></i> Pošlji</button>
       </div>
@@ -792,14 +801,15 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 
     <!-- Tedenski pogled za Zaposlen/Študent -->
     <div id="plan-week-wrap" class="card hidden">
-      <div class="flex items-center justify-between mb-3">
-        <h3 class="text-lg font-semibold"><i class="fas fa-calendar-week mr-2 text-blue-500"></i>Tedenski plan (Pon–Sob)</h3>
-        <div class="flex gap-2">
-          <button id="weekPrev" class="btn btn-outline !py-1"><i class="fas fa-chevron-left"></i></button>
-          <div id="weekLabel" class="min-w-[180px] text-center font-medium"></div>
-          <button id="weekNext" class="btn btn-outline !py-1"><i class="fas fa-chevron-right"></i></button>
+      <div class="week-toolbar">
+        <h3 class="text-lg font-semibold"><i class="fas fa-calendar-week mr-2 text-blue-500"></i>Tedenski plan</h3>
+        <div class="week-navigation">
+          <button id="weekPrev" aria-label="Prejšnji teden" class="btn btn-outline !py-1"><i class="fas fa-chevron-left"></i></button>
+          <div id="weekLabel" class="text-center font-medium" aria-live="polite"></div>
+          <button id="weekNext" aria-label="Naslednji teden" class="btn btn-outline !py-1"><i class="fas fa-chevron-right"></i></button>
         </div>
       </div>
+      <button id="weekToday" class="btn btn-outline week-today">Ta teden</button>
       <div class="week-grid" id="weekGrid"></div>
     </div>
   </section>
@@ -1153,53 +1163,45 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     </div>
   </section>
 
-  <!-- ===== Dnevniki (managerji) ===== -->
+  <!-- ===== Dnevniki ===== -->
   <section id="tab-journals" class="hidden section-center">
-    <div class="card">
-      <div class="flex justify-end gap-2 mb-3">
-  <button id="jnExportExcel" class="btn btn-outline"><i class="fas fa-file-excel"></i> Excel</button>
-  <button id="jnExportWord" class="btn btn-outline"><i class="fas fa-file-word"></i> Word</button>
-</div>
-      <h2 class="text-lg font-semibold mb-3"><i class="fas fa-book-open mr-2 text-blue-500"></i>Dnevniki</h2>
-      <div class="grid grid-cols-1 md:grid-cols-5 gap-2 mb-3">
-        <div><label class="block text-sm mb-1">Od</label><input type="date" id="jnFrom"></div>
-        <div><label class="block text-sm mb-1">Do</label><input type="date" id="jnTo"></div>
-        <div><label class="block text-sm mb-1">Projekt</label><select id="jnProject"><option value="">Vsi</option></select></div>
-        <div><label class="block text-sm mb-1">Zaposleni</label><select id="jnEmployee"><option value="">Vsi</option></select></div>
-        <div class="flex items-end gap-2">
-          <select id="jnAgg" class="w-full">
-            <option value="all">Skupno</option>
-            <option value="month">Mesečno</option>
-            <option value="day">Dnevno</option>
-          </select>
-          <button id="jnRefresh" class="btn btn-primary w-full"><i class="fas fa-rotate"></i> Osveži</button>
-        </div>
+    <div class="card journals-panel">
+      <header class="journals-header"><div><h2 class="text-lg font-semibold"><i class="fas fa-book-open mr-2 text-blue-500" aria-hidden="true"></i>Dnevniki</h2><p>Pregled opravljenega dela, ur in porabe materiala.</p></div><div class="journals-exports"><button id="jnExportExcel" class="btn btn-outline"><i class="fas fa-file-excel" aria-hidden="true"></i> Excel</button><button id="jnExportWord" class="btn btn-outline"><i class="fas fa-file-word" aria-hidden="true"></i> Word</button></div></header>
+      <div class="journals-filters">
+        <label for="jnFrom">Od<input type="date" id="jnFrom"></label>
+        <label for="jnTo">Do<input type="date" id="jnTo"></label>
+        <label for="jnProject">Projekt<select id="jnProject"><option value="">Vsi projekti</option></select></label>
+        <label for="jnEmployee">Zaposleni<select id="jnEmployee"><option value="">Vsi zaposleni</option></select></label>
+        <label for="jnAgg">Poraba materiala<select id="jnAgg"><option value="all">Skupno</option><option value="month">Mesečno</option><option value="day">Dnevno</option></select></label>
+        <button id="jnRefresh" type="button" class="btn btn-primary"><i class="fas fa-rotate" aria-hidden="true"></i> Osveži</button>
       </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div class="card">
-          <h4 class="font-semibold mb-2"><i class="fas fa-cubes mr-2 text-blue-500"></i>Poraba materiala (po objektu)</h4>
-          <div id="jnMaterials" class="text-sm"></div>
-        </div>
-        <div class="card">
-          <h4 class="font-semibold mb-2"><i class="fas fa-stream mr-2 text-blue-500"></i>Vsi dnevniki</h4>
-          <div id="jnLogs" class="space-y-3 max-h-[520px] overflow-auto pr-2"></div>
-        </div>
+      <p id="jnStatus" class="journals-status" role="status" aria-live="polite"></p>
+      <div class="journals-summary"><div><span>Dnevniki</span><strong id="jnCount">—</strong></div><div><span>Opravljene ure</span><strong id="jnHours">—</strong></div><div><span>Vrste materiala</span><strong id="jnMaterialCount">—</strong></div></div>
+      <div class="journals-content">
+        <section class="journals-logs-panel"><div class="journals-list-heading"><h3>Vsi dnevniki</h3><label for="jnPageSize">Na stran<select id="jnPageSize"><option value="5">5 dnevnikov</option><option value="10">10 dnevnikov</option><option value="25">25 dnevnikov</option></select></label></div><div id="jnLogs"></div></section>
+        <details id="jnMaterialsPanel" class="journals-materials-panel" open><summary><i class="fas fa-cubes" aria-hidden="true"></i> Poraba materiala</summary><p class="journals-material-hint">Povzetek vseh dnevnikov v izbranem obdobju.</p><div id="jnMaterials"></div></details>
       </div>
     </div>
   </section>
 
-<!-- ===== Dopusti ===== -->
+<!-- ===== Odsotnosti ===== -->
 <section id="tab-leaves" class="hidden section-center">
-  <div class="card">
-    <div class="flex items-center justify-between mb-3">
-      <h2 class="text-lg font-semibold"><i class="fas fa-umbrella-beach mr-2 text-blue-500"></i>Dopusti & Bolniške</h2>
-      <div class="text-sm" style="color:var(--muted)">Vidno: Owner, CEO</div>
+  <div class="card leaves-panel">
+    <div class="leaves-header">
+      <div><h2 class="text-lg font-semibold"><i class="fas fa-umbrella-beach mr-2 text-blue-500"></i>Odsotnosti</h2><p>Pregled odsotnosti in obravnava prošenj.</p></div>
+      <div class="leaves-toolbar"><button id="leavesNewRequest" type="button" class="btn btn-primary" onclick="openLeaveRequest('leave')">Prošnja za dopust</button><button id="leavesRefresh" type="button" class="btn btn-outline">Osveži</button></div>
     </div>
-    <div class="overflow-auto border rounded-lg">
-      <table class="tbl w-full">
+    <div class="leaves-summary" aria-label="Povzetek prošenj"><div><span>V obravnavi</span><strong id="leavesPendingCount">0</strong></div><div><span>Odobreno</span><strong id="leavesApprovedCount">0</strong></div><div><span>Zavrnjeno</span><strong id="leavesRejectedCount">0</strong></div></div>
+    <div class="leaves-filters">
+      <label for="leavesStatusFilter">Status<select id="leavesStatusFilter"><option value="">Vsi statusi</option><option value="pending">V obravnavi</option><option value="approved">Odobreno</option><option value="rejected">Zavrnjeno</option></select></label>
+      <label for="leavesTypeFilter">Vrsta<select id="leavesTypeFilter"><option value="">Dopust in bolniška</option><option value="leave">Dopust</option><option value="sick">Bolniška</option></select></label>
+      <label for="leavesEmployeeFilter">Zaposleni<select id="leavesEmployeeFilter"><option value="">Vsi zaposleni</option></select></label>
+    </div>
+    <p id="leavesResultInfo" class="leaves-result-info" role="status"></p>
+    <div class="leaves-table-wrap">
+      <table class="tbl w-full" id="leavesTableView">
         <thead><tr>
-          <th>Zaposleni</th><th>Tip</th><th>Od</th><th>Do</th><th>Status</th><th>Opomba</th><th style="width:180px">Akcije</th>
+          <th>Zaposleni</th><th>Vrsta</th><th>Obdobje</th><th>Opomba</th><th>Status</th><th>Dejanja</th>
         </tr></thead>
         <tbody id="leavesTable"></tbody>
       </table>
@@ -1212,7 +1214,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 <section id="tab-reports" class="hidden section-center">
   <div class="card">
     <!-- Export gumbi zgoraj – enako kot pri Dnevnikih -->
-    <div class="flex justify-end gap-2 mb-3">
+    <div class="report-exports flex justify-end gap-2 mb-3">
       <button id="repExportExcel" class="btn btn-outline">
         <i class="fas fa-file-excel"></i> Excel
       </button>
@@ -1225,8 +1227,14 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
       <i class="fas fa-file-export mr-2 text-blue-500"></i>Poročila
     </h2>
 
-    <div class="grid grid-cols-1 md:grid-cols-5 gap-2 mb-3">
-      <div><label class="block text-sm font-medium mb-1">Od</label><input type="date" id="repFrom"></div>
+    <p id="reportsStatus" class="report-status" role="status" aria-live="polite"></p>
+    <div class="report-summary">
+      <div><span>Prisotnost</span><strong id="reportPresenceTotal">—</strong></div>
+      <div><span>Ure v dnevnikih</span><strong id="reportJobsTotal">—</strong></div>
+      <div><span>Projekti z vnosi</span><strong id="reportProjectsTotal">—</strong></div>
+    </div>
+    <div class="report-filters grid grid-cols-1 md:grid-cols-5 gap-2 mb-3">
+      <div><label class="block text-sm font-medium mb-1" for="repFrom">Od</label><input type="date" id="repFrom"></div>
       <div><label class="block text-sm font-medium mb-1">Do</label><input type="date" id="repTo"></div>
       <div><label class="block text-sm font-medium mb-1">Projekt</label><select id="repProject"><option value="">Vsi</option></select></div>
       <div><label class="block text-sm font-medium mb-1">Zaposleni</label><select id="repEmployee"><option value="">Vsi</option></select></div>
@@ -1244,7 +1252,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         <div class="card"><h4 class="font-semibold mb-2"><i class="fas fa-people-group mr-2 text-blue-500"></i>Dnevnik — ure po zaposlenih</h4><table class="tbl"><tbody id="kpiJobsEmp"></tbody></table></div>
 <div id="repLeavesCard" class="card">
   <h4 class="font-semibold mb-2">
-    <i class="fas fa-umbrella-beach mr-2 text-blue-500"></i>Dopusti & Bolniške
+    <i class="fas fa-umbrella-beach mr-2 text-blue-500"></i>Odsotnosti
   </h4>
   <table class="tbl w-full text-sm">
     <thead><tr><th>Zaposleni</th><th>Dopust</th><th>Bolniška</th></tr></thead>
@@ -1258,41 +1266,40 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 <!-- ===== Finance ===== -->
 <!-- ===== Material (vodje) ===== -->
 <section id="tab-material" class="hidden section-center">
-  <div class="card">
-    <div class="flex items-center justify-between gap-2 mb-3">
-      <h2 class="text-lg font-semibold"><i class="fas fa-boxes-stacked mr-2 text-blue-500"></i>Material</h2>
-      <div id="matManagerControls" class="flex gap-2">
+  <div class="card material-panel">
+    <div class="material-panel-header">
+      <div><h2 class="text-lg font-semibold"><i class="fas fa-boxes-stacked mr-2 text-blue-500"></i>Material</h2><p class="material-panel-description">Zaloga, poraba in zgodovina materiala na enem mestu.</p></div>
+      <div id="matManagerControls" class="material-toolbar">
         <button id="matNewBtn" class="btn btn-primary"><i class="fas fa-plus mr-1"></i> Dodaj / vrni zalogo</button>
-        <button id="matOutBtn" class="btn btn-outline"><i class="fas fa-minus mr-1"></i> Odpis / druga poraba</button>
+        <button id="matOutBtn" class="btn btn-outline"><i class="fas fa-minus mr-1"></i> Odpis / poraba</button>
         <button id="matEditBtn" class="btn btn-outline"><i class="fas fa-pen mr-1"></i> Uredi material</button>
-        <button id="matTxBtn" class="btn btn-outline"><i class="fas fa-clock-rotate-left mr-1"></i> Transakcije</button>
+        <button id="matTxBtn" class="btn btn-outline"><i class="fas fa-clock-rotate-left mr-1"></i> Zgodovina</button>
       </div>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-6 gap-2 mb-3">
-      <div class="md:col-span-2">
-        <label class="block text-sm mb-1">Kategorija</label>
+    <div class="material-filters">
+      <div class="material-category-filter">
+        <label for="matCatFilter" class="block text-sm mb-1">Kategorija</label>
         <select id="matCatFilter"><option value="">Vse</option></select>
       </div>
-      <div class="md:col-span-3">
-        <label class="block text-sm mb-1">Iskanje</label>
-        <input id="matSearch" placeholder="npr. CYKY, doza, ..." />
+      <div class="material-search-filter">
+        <label for="matSearch" class="block text-sm mb-1">Poišči material</label>
+        <input id="matSearch" type="search" placeholder="Ime materiala, npr. kabel ali doza" autocomplete="off" />
       </div>
-      <div class="md:col-span-1 flex items-end">
+      <div class="material-refresh">
         <button id="matRefresh" class="btn btn-outline w-full"><i class="fas fa-rotate"></i> Osveži</button>
       </div>
     </div>
 
-    <div class="overflow-auto">
+    <div class="material-list-info"><p id="matResults" role="status"></p><p id="matSelectionHint">Za hitra dejanja izberi material.</p></div>
+    <div class="material-table-wrap">
       <table class="tbl" id="matTable">
         <thead>
           <tr>
-            <th>Kategorija</th>
             <th>Material</th>
-            <th class="text-right">Stanje</th>
-            <th>EM</th>
-            <th class="text-right">Baseline</th>
-            <th class="text-right">%</th>
+            <th class="text-right">Zaloga</th>
+            <th class="text-right">Polna zaloga</th>
+            <th>Stanje</th>
             <th>Dejanja</th>
           </tr>
         </thead>
@@ -1329,16 +1336,16 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 </div>
 
 <!-- Material modals -->
-<div id="matModalNew" class="fixed inset-0 z-[120] hidden">
+<div id="matModalNew" class="fixed inset-0 z-[120] hidden material-dialog" role="dialog" aria-modal="true" aria-labelledby="matNewTitle">
   <button type="button" class="absolute inset-0 bg-black/50" aria-label="Zapri" onclick="closeMatModal('matModalNew')"></button>
-  <div class="absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="w-full card relative rounded-t-2xl sm:rounded-2xl max-h-[85vh] overflow-y-auto" style="max-width:700px">
-      <button type="button" class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" onclick="closeMatModal('matModalNew')"><i class="fas fa-times"></i></button>
-      <h3 class="text-lg font-semibold mb-3 sticky top-0 pt-2 pb-2" style="background:var(--card); z-index:1;">
+  <div class="material-dialog-layout absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="material-dialog-card w-full card relative rounded-t-2xl sm:rounded-2xl max-h-[85vh] overflow-y-auto" style="max-width:700px">
+      <button type="button" class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" aria-label="Zapri" onclick="closeMatModal('matModalNew')"><i class="fas fa-times"></i></button>
+      <h3 id="matNewTitle" class="text-lg font-semibold mb-3 sticky top-0 pt-2 pb-2" style="background:var(--card); z-index:1;">
         <i class="fas fa-plus mr-2 text-blue-500"></i>Novi material (prihod)
       </h3>
       
-<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+<div class="material-form-grid grid grid-cols-1 md:grid-cols-2 gap-2">
   <div>
     <label class="block text-sm mb-1">Kategorija</label>
     <input id="matNewCategory" placeholder="npr. kabli, doze, ..." />
@@ -1360,7 +1367,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     <input id="matNewQty" type="number" step="0.01" placeholder="npr. 100" />
   </div>
 </div>
-<div class="flex justify-end gap-2 mt-3">
+<div class="material-modal-actions flex justify-end gap-2 mt-3">
   <button class="btn btn-outline" onclick="closeMatModal('matModalNew')">Prekliči</button>
   <button id="matNewSave" class="btn btn-primary"><i class="fas fa-save mr-1"></i>Shrani</button>
 </div>
@@ -1369,16 +1376,16 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
   </div>
 </div>
 
-<div id="matModalOut" class="fixed inset-0 z-[120] hidden">
+<div id="matModalOut" class="fixed inset-0 z-[120] hidden material-dialog" role="dialog" aria-modal="true" aria-labelledby="matOutTitle">
   <button type="button" class="absolute inset-0 bg-black/50" aria-label="Zapri" onclick="closeMatModal('matModalOut')"></button>
-  <div class="absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="w-full card relative rounded-t-2xl sm:rounded-2xl max-h-[85vh] overflow-y-auto" style="max-width:700px">
-      <button type="button" class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" onclick="closeMatModal('matModalOut')"><i class="fas fa-times"></i></button>
-      <h3 class="text-lg font-semibold mb-3 sticky top-0 pt-2 pb-2" style="background:var(--card); z-index:1;">
+  <div class="material-dialog-layout absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="material-dialog-card w-full card relative rounded-t-2xl sm:rounded-2xl max-h-[85vh] overflow-y-auto" style="max-width:700px">
+      <button type="button" class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" aria-label="Zapri" onclick="closeMatModal('matModalOut')"><i class="fas fa-times"></i></button>
+      <h3 id="matOutTitle" class="text-lg font-semibold mb-3 sticky top-0 pt-2 pb-2" style="background:var(--card); z-index:1;">
         <i class="fas fa-minus mr-2 text-blue-500"></i>Odstrani material (odpis)
       </h3>
       
-<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+<div class="material-form-grid grid grid-cols-1 md:grid-cols-2 gap-2">
   <div class="md:col-span-2">
     <label class="block text-sm mb-1">Material</label>
     <select id="matOutId"></select>
@@ -1392,7 +1399,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     <input id="matOutReason" placeholder="npr. poškodovano, porabljeno, ..." />
   </div>
 </div>
-<div class="flex justify-end gap-2 mt-3">
+<div class="material-modal-actions flex justify-end gap-2 mt-3">
   <button class="btn btn-outline" onclick="closeMatModal('matModalOut')">Prekliči</button>
   <button id="matOutSave" class="btn btn-primary"><i class="fas fa-save mr-1"></i>Shrani</button>
 </div>
@@ -1401,16 +1408,16 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
   </div>
 </div>
 
-<div id="matModalEdit" class="fixed inset-0 z-[120] hidden">
+<div id="matModalEdit" class="fixed inset-0 z-[120] hidden material-dialog" role="dialog" aria-modal="true" aria-labelledby="matEditTitle">
   <button type="button" class="absolute inset-0 bg-black/50" aria-label="Zapri" onclick="closeMatModal('matModalEdit')"></button>
-  <div class="absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="w-full card relative rounded-t-2xl sm:rounded-2xl max-h-[85vh] overflow-y-auto" style="max-width:800px">
-      <button type="button" class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" onclick="closeMatModal('matModalEdit')"><i class="fas fa-times"></i></button>
-      <h3 class="text-lg font-semibold mb-3 sticky top-0 pt-2 pb-2" style="background:var(--card); z-index:1;">
+  <div class="material-dialog-layout absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="material-dialog-card w-full card relative rounded-t-2xl sm:rounded-2xl max-h-[85vh] overflow-y-auto" style="max-width:800px">
+      <button type="button" class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" aria-label="Zapri" onclick="closeMatModal('matModalEdit')"><i class="fas fa-times"></i></button>
+      <h3 id="matEditTitle" class="text-lg font-semibold mb-3 sticky top-0 pt-2 pb-2" style="background:var(--card); z-index:1;">
         <i class="fas fa-pen mr-2 text-blue-500"></i>Uredi material
       </h3>
       
-<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+<div class="material-form-grid grid grid-cols-1 md:grid-cols-2 gap-2">
   <div class="md:col-span-2">
     <label class="block text-sm mb-1">Material</label>
     <select id="matEditId"></select>
@@ -1436,11 +1443,11 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     <input id="matEditQty" type="number" step="0.01" />
   </div>
   <div>
-    <label class="block text-sm mb-1">Baseline (zadnja polna cifra)</label>
+    <label class="block text-sm mb-1">Polna zaloga za primerjavo</label>
     <input id="matEditBaseline" type="number" step="0.01" />
   </div>
 </div>
-<div class="flex justify-end gap-2 mt-3">
+<div class="material-modal-actions flex justify-end gap-2 mt-3">
   <button class="btn btn-outline" onclick="closeMatModal('matModalEdit')">Prekliči</button>
   <button id="matEditSave" class="btn btn-primary"><i class="fas fa-save mr-1"></i>Shrani</button>
 </div>
@@ -1449,16 +1456,16 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
   </div>
 </div>
 
-<div id="matModalTx" class="fixed inset-0 z-[120] hidden">
+<div id="matModalTx" class="fixed inset-0 z-[120] hidden material-dialog" role="dialog" aria-modal="true" aria-labelledby="matTxTitle">
   <button type="button" class="absolute inset-0 bg-black/50" aria-label="Zapri" onclick="closeMatModal('matModalTx')"></button>
-  <div class="absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="w-full card relative rounded-t-2xl sm:rounded-2xl max-h-[85vh] overflow-y-auto" style="max-width:950px">
-      <button type="button" class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" onclick="closeMatModal('matModalTx')"><i class="fas fa-times"></i></button>
-      <h3 class="text-lg font-semibold mb-3 sticky top-0 pt-2 pb-2" style="background:var(--card); z-index:1;">
-        <i class="fas fa-clock-rotate-left mr-2 text-blue-500"></i>Transakcije materiala
+  <div class="material-dialog-layout absolute inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="material-dialog-card w-full card relative rounded-t-2xl sm:rounded-2xl max-h-[85vh] overflow-y-auto" style="max-width:950px">
+      <button type="button" class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" aria-label="Zapri" onclick="closeMatModal('matModalTx')"><i class="fas fa-times"></i></button>
+      <h3 id="matTxTitle" class="text-lg font-semibold mb-3 sticky top-0 pt-2 pb-2" style="background:var(--card); z-index:1;">
+        <i class="fas fa-clock-rotate-left mr-2 text-blue-500"></i>Zgodovina materiala
       </h3>
       
-<div class="grid grid-cols-1 md:grid-cols-3 gap-2 mb-2">
+<div class="material-tx-filters grid grid-cols-1 md:grid-cols-3 gap-2 mb-2">
   <div class="md:col-span-2">
     <label class="block text-sm mb-1">Material (neobvezno)</label>
     <select id="matTxId"></select>
@@ -1467,8 +1474,8 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     <button id="matTxRefresh" class="btn btn-outline w-full"><i class="fas fa-rotate"></i> Osveži</button>
   </div>
 </div>
-<div class="overflow-auto">
-  <table class="tbl">
+<div class="material-tx-table-wrap">
+  <table class="tbl" id="matTxTable">
     <thead>
       <tr>
         <th>Datum</th>
@@ -1484,39 +1491,27 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     <tbody id="matTxTbody"></tbody>
   </table>
 </div>
-<div class="flex items-center justify-between gap-2 mt-3">
-  <div class="text-sm" style="color:var(--muted)">Stran <b id="matTxPage">1</b> / <b id="matTxPages">1</b></div>
-  <div class="flex gap-2">
-    <button id="matTxPrev" class="btn btn-outline !py-1"><i class="fas fa-chevron-left"></i></button>
-    <button id="matTxNext" class="btn btn-outline !py-1"><i class="fas fa-chevron-right"></i></button>
-    <button class="btn btn-outline" onclick="closeMatModal('matModalTx')">Zapri</button>
+<div class="material-modal-actions material-tx-footer">
+    <div id="matTxNavigation" class="material-tx-navigation"><span>Stran <b id="matTxPage">1</b> / <b id="matTxPages">1</b></span><div><button id="matTxPrev" type="button" class="btn btn-outline" aria-label="Prejšnja stran zgodovine">←</button><button id="matTxNext" type="button" class="btn btn-outline" aria-label="Naslednja stran zgodovine">→</button></div></div>
+    <button type="button" class="btn btn-outline" onclick="closeMatModal('matModalTx')">Zapri</button>
   </div>
-</div>
-  <button class="btn btn-outline" onclick="closeMatModal('matModalTx')">Zapri</button>
-</div>
-
     </div>
   </div>
 </div>
 
 <!-- ===== Finance ===== -->
-<section id="tab-finance" class="hidden section-center">
-  <div class="card">
-    <a href="./Finance.html" class="btn btn-outline">
-  <i class="fa-solid fa-right-from-bracket"></i> Odpri Finance modul
-</a>
-  </div>
-</section>
+
   
   <!-- ===== Admin ===== -->
   <section id="tab-admin" class="hidden section-center">
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="card lg:col-span-2">
+    <div class="admin-page-switch" role="group" aria-label="Admin pregled"><button type="button" class="btn btn-primary" id="adminUsersTab" onclick="adminShowPage('users')">Uporabniki</button><button type="button" class="btn btn-outline" id="adminTeamsTab" onclick="adminShowPage('teams')">Ekipe</button></div>
+    <div class="admin-columns">
+      <div class="card admin-users-panel">
         <h2 class="text-lg font-semibold mb-3"><i class="fas fa-users-cog mr-2 text-blue-500"></i>Uporabniki</h2>
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-2 mb-3">
+        <div class="admin-user-form grid grid-cols-1 md:grid-cols-4 gap-2 mb-3">
           <input id="admUserEmail" placeholder="email@domena.si" />
           <input id="admUserName" placeholder="Ime in priimek" />
-          <div class="flex flex-wrap gap-2 text-sm">
+          <div class="admin-user-roles flex flex-wrap gap-2 text-sm">
             <label><input id="roleOwner" type="checkbox" class="mr-1">Owner</label>
             <label><input id="roleCEO" type="checkbox" class="mr-1">CEO</label>
             <label><input id="roleManager" type="checkbox" class="mr-1">vodja</label>
@@ -1530,9 +1525,28 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         </div>
         <ul id="admUserList" class="space-y-2 text-sm"></ul>
       </div>
+      <div class="card admin-teams-panel">
+        <div class="admin-teams-heading"><div><h2 class="text-lg font-semibold"><i class="fas fa-people-group mr-2 text-blue-500"></i>Ekipe</h2><p>Vodja, člani in projekti posamezne ekipe.</p></div><button type="button" class="btn btn-primary" onclick="openTeamEditor()">+ Dodaj ekipo</button></div>
+        <p class="admin-team-note">Vsak sodelavec je član ene ekipe. Owner in CEO lahko v planu združita člane različnih ekip.</p>
+        <div id="adminTeamList" class="admin-team-list"></div>
+      </div>
     </div>
   </section>
 
+<dialog id="teamEditDialog" class="project-edit-dialog team-edit-dialog" aria-labelledby="teamEditTitle">
+  <form id="teamEditForm">
+    <header class="project-edit-header"><button type="button" class="project-edit-close" onclick="closeTeamEditor()" aria-label="Zapri">×</button><h2 id="teamEditTitle">Dodaj ekipo</h2><p>Določi vodjo, člane in dostop do projektov.</p></header>
+    <div class="project-edit-fields">
+      <label for="teamEditName">Ime ekipe *</label><input id="teamEditName" required maxlength="150" placeholder="Npr. Montaža 1" />
+      <label for="teamEditLeader">Vodja ekipe *</label><select id="teamEditLeader" required></select>
+      <p class="admin-team-note">Vodja potrebuje vlogo »vodja« in je samodejno član ekipe.</p>
+      <fieldset><legend>Člani ekipe</legend><div id="teamEditMembers" class="team-checklist"></div></fieldset>
+      <fieldset><legend>Dodeljeni projekti</legend><div id="teamEditProjects" class="team-checklist"></div></fieldset>
+      <p id="teamEditError" class="project-edit-error" role="alert" hidden></p>
+    </div>
+    <footer class="project-edit-footer"><button type="button" class="btn btn-outline" onclick="closeTeamEditor()">Prekliči</button><button id="teamEditSave" type="submit" class="btn btn-primary">Shrani ekipo</button></footer>
+  </form>
+</dialog>
   <footer id="appFooter" class="mt-10 text-xs text-center" style="color:var(--muted)">© HOUSETECH</footer>
 </div>
 
@@ -1613,8 +1627,8 @@ let materialsCatalog = {}; let materials = [];
 const isOwner = () => (me?.roles||[]).includes('Owner');
 const isAccountant = () => (me?.roles||[]).includes('racunovodja');
 const isOwnerOrCeo = () => (me?.roles||[]).some(r => r==='Owner' || r==='CEO');
-const isOwnerCeoVodja = () => (me?.roles||[]).some(r => r==='Owner' || r==='CEO' || r==='vodja');
-const isEmployeeOrStudent = () => (me?.roles||[]).some(r => r==='zaposlen' || r==='študent' || r==='sp' || r==='s.p.');
+const isOwnerCeoVodja = () => isOwnerOrCeo()||!!me?.canLeadTeam;
+const isEmployeeOrStudent = () => (me?.roles||[]).some(r => r==='zaposlen' || r==='študent' || r==='student' || r==='sp' || r==='s.p.' || (r==='vodja'&&!me?.canLeadTeam));
 const canViewMaterial = () => !!me && !(me?.roles||[]).includes('racunovodja'); // računovodja ne vidi Material taba
 const canAddRemoveMaterial = () => (me?.roles||[]).some(r=>['Owner','CEO','Admin','admin','vodja','zaposlen','sp','s.p.','student','študent'].includes(r));
 const canEditMaterial = () => (me?.roles||[]).some(r=>['Owner','CEO','vodja'].includes(r));
@@ -1646,7 +1660,7 @@ function selectTab(name){
   if(name==="journals"){ renderJournalsInit(); }
   if(name==="material"){ renderMaterialPanel(); }
 }
-document.querySelectorAll(".tab-btn").forEach(btn=>btn.addEventListener("click",()=>selectTab(btn.getAttribute("data-tab"))));
+document.querySelectorAll(".tab-btn[data-tab]").forEach(btn=>btn.addEventListener("click",()=>selectTab(btn.getAttribute("data-tab"))));
 
 // filtri Vsi / Aktivni / Pavzirani / Zaključeni
 document.querySelectorAll(".project-filter-chip").forEach(btn=>{
@@ -2161,9 +2175,7 @@ async function loadTodayInfo(email) {
 
     window.currentProjectId = projectId;
 
-    // poravnaj še select v tab-todo (če obstaja)
-    const todoSel = document.getElementById('todoProject');
-    if (todoSel) todoSel.value = projectId;
+    // The dashboard's planned project must not change the user's To-Do selection.
 
     // ===== 4) ToDo – ISTI API KOT TAB-TODO =====
     let allTodos;
@@ -2214,9 +2226,9 @@ function applyRoleUI(){
 
   const isOwner = roles.includes('Owner');
   const isCEO   = roles.includes('CEO');
-  const isVodja = roles.includes('vodja');
+  const isVodja = roles.includes('vodja')&&!!me?.canLeadTeam;
   const isMgr   = isOwner || isCEO || isVodja;
-  const isEmp   = roles.includes('zaposlen') || roles.includes('študent') || roles.includes('sp') || roles.includes('s.p.');
+  const isEmp   = isEmployeeOrStudent();
   const isAcc   = roles.includes('racunovodja');
   const isStudent = (me?.roles||[]).some(r=>/^(študent|student|sp|s\.p\.)$/i.test(r));
   document.getElementById('btnLeave').classList.toggle('hidden', isStudent);
@@ -2234,9 +2246,9 @@ function applyRoleUI(){
 
   document.getElementById('tabBtnProjects')?.classList.remove('hidden');
 
-  if (btnLeaves) btnLeaves.classList.toggle('hidden', !(isOwner || isCEO));
+  if (btnLeaves) btnLeaves.classList.toggle('hidden', !(isOwner || isCEO || isVodja));
 
-  if (btnReports) btnReports.classList.toggle('hidden', !(isOwner || isCEO || isAcc));
+  if (btnReports) btnReports.classList.toggle('hidden', !(isOwner || isCEO || isAcc || isVodja));
   if (btnAdmin){
     // Admin naj bo viden le Owner/CEO (pri tebi je bilo včasih display namesto hidden)
     btnAdmin.classList.toggle('hidden', !(isOwner || isCEO));
@@ -2306,7 +2318,7 @@ let __tvInterval = null;
 let __tvClockInterval = null;
 
 function isTvUser(){
-  return !!accessToken && !!me && (usersDir[me.email]?.roles||[]).includes('TV');
+  return !!accessToken && !!me && (me.roles||[]).includes('TV');
 }
 
 function tvTargetDayKey(){
@@ -2621,7 +2633,23 @@ document.getElementById('tvScreenBtn')?.addEventListener('click', ()=>{ try{ tvO
 
 
 /* ===== UI helperji ===== */
+async function switchTestRole(select){
+  if(select.disabled)return;
+  select.disabled=true;
+  try{
+    const data=await fetchJSON('/auth/test-role',{method:'POST',body:{role:select.value||null}});
+    accessToken=data.access_token;me=data.user;
+    localStorage.setItem('jwt',accessToken);localStorage.setItem('me',JSON.stringify(me));
+    // A fresh startup clears role-dependent caches, open panels and pending UI state.
+    location.reload();
+  }catch(e){select.value=me?.testRole||'';select.disabled=false;toast(e.message,true);}
+}
 function showAppAfterLogin(){
+  document.getElementById('testRolePanel')?.classList.toggle('hidden',!me?.canTestRoles);
+  document.getElementById('testRoleSelect').value=me?.testRole||'';
+  document.getElementById('testRoleNotice').textContent=me?.testRole
+    ? `Testna vloga: ${me.testRole}. Za vrnitev izberi »Moje dejanske vloge«. Shranjevanje spreminja prave podatke tvojega računa.`
+    : 'Preklop velja za to sejo. Shranjevanje spreminja prave podatke tvojega računa.';
   // skrij Google gumb
   document.getElementById('houseGoogleSignIn')?.classList.add('hidden');
   document.getElementById('g_id_onload')?.classList.add('hidden');
@@ -2659,6 +2687,7 @@ function showAppAfterLogin(){
 
 window.addEventListener('storage',e=>{if(e.key==='jwt'&&!e.newValue){accessToken=null;me=null;showLoggedOut();}});
 function showLoggedOut(){
+  document.getElementById('testRolePanel')?.classList.add('hidden');
   document.getElementById('myHoursPanel')?.classList.add('hidden');
   document.getElementById('Prijava')?.classList.remove('hidden');
   // pokaži Google gumb
@@ -2700,6 +2729,7 @@ function mapMaterialsToCatalog(list){
 async function loadBootstrapData(){
   me=await fetchJSON('/auth/session');localStorage.setItem('me',JSON.stringify(me));
   usersDir = await fetchJSON("/users");
+  window.planningTeams=await fetchJSON('/teams');
   projects = await fetchJSON("/projects");
 
   materialsCatalog = mapMaterialsToCatalog((await fetchJSON("/materials?page=1&limit=25")).items);
@@ -2710,7 +2740,10 @@ async function loadBootstrapData(){
 /* ===== Projekti (selecti) ===== */
 function renderProjects(){
   const cp=document.getElementById("currentProject"), lp=document.getElementById("logProject");
-  for(const select of [cp,lp])if(select){const previous=select.value;select.innerHTML='<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');select.value=projects.some(p=>p.id===previous)?previous:'';}
+  const todoSelect=document.getElementById('todoProject'),previousTodo=todoSelect?.value;
+  for(const select of [cp,lp,todoSelect])if(select){const previous=select.value;select.innerHTML='<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');select.value=projects.some(p=>p.id===previous)?previous:'';}
+  fillTodoObjects();
+  if(todoSelect&&previousTodo!==todoSelect.value&&todoInit)loadTodos();
   const rp=document.getElementById('repProject'); if (rp){ rp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
   const jp=document.getElementById('jnProject'); if (jp){ jp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
   const mhp=document.getElementById('mhProject'); if (mhp){ mhp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
@@ -2727,8 +2760,6 @@ function renderEmployeesFilter(){
 function renderJournalsFilters(){
   const je = document.getElementById('jnEmployee'); if(!je) return;
   const emails = Object.keys(usersDir);
-const tp = document.getElementById('todoProject');
-if (tp){ tp.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
   je.innerHTML = '<option value="">Vsi</option>' + emails
     .map(e=>({email:e, name: usersDir[e]?.name || e}))
     .sort((a,b)=>a.name.localeCompare(b.name))
@@ -2738,7 +2769,9 @@ if (tp){ tp.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(
 function fillProjectsSelect(id){
   const sel = document.getElementById(id);
   if (!sel) return;
+  const previous=sel.value;
   sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+  sel.value=projects.some(p=>p.id===previous)?previous:'';
 }
 
 
@@ -2817,13 +2850,13 @@ function renderUsersAdmin(){
   const ul=document.getElementById('admUserList'); if(!ul) return;
   const entries=Object.entries(usersDir).sort((a,b)=>(a[1].name||a[0]).localeCompare(b[1].name||b[0]));
   ul.innerHTML=entries.map(([email,u])=>`
-    <li class="p-3 rounded-lg flex items-center justify-between" style="border:1px solid var(--border);">
-      <div class="min-w-0">
-        <div class="font-medium truncate"><i class="fas fa-user mr-2 text-blue-500"></i>${escapeHtml(u.name||email)}
-          <span style="color:var(--muted)">•</span> <span style="color:var(--muted)">${email}</span></div>
-        <div class="text-xs" style="color:var(--muted)">Vloge: ${escapeHtml((u.roles||[]).join(', ')||'—')}</div>
+    <li class="admin-user-row p-3 rounded-lg flex items-center justify-between" style="border:1px solid var(--border);">
+      <div class="admin-user-info min-w-0">
+        <div class="admin-user-name font-medium truncate"><i class="fas fa-user mr-2 text-blue-500"></i>${escapeHtml(u.name||email)}
+          <span style="color:var(--muted)">•</span> <span style="color:var(--muted)">${escapeHtml(email)}</span></div>
+        <div class="text-xs" style="color:var(--muted)">Vloge: ${escapeHtml((u.roles||[]).join(', ')||'—')}</div>${u.disabled?'<span class="admin-user-disabled">Onemogočen račun</span>':''}
       </div>
-      <div class="flex gap-2">
+      <div class="admin-user-actions flex gap-2">
         <button class="btn btn-outline text-xs" onclick="admToggleTv('${email}')"><i class="fas fa-tv"></i> ${(u.roles||[]).includes('TV')?'Odvzemi TV':'Dodeli TV'}</button>
         <button class="btn btn-outline text-xs" onclick="admEditUser('${email}')"><i class="fas fa-pen"></i> Uredi</button>
         <button class="btn btn-outline text-xs" onclick="admReset2fa('${email}')"><i class="fas fa-key"></i> Ponastavi 2FA${u.finance2faResetRequestedAt?' · PROŠNJA':''}</button><button class="btn btn-danger text-xs" onclick="admDelUser('${email}')"><i class="fas fa-trash"></i> Izbriši</button>
@@ -3067,6 +3100,7 @@ async function adminReload(){
   materialsCatalog = mapMaterialsToCatalog((await fetchJSON('/materials?page=1&limit=25')).items);
   window.usersDir = usersDir; window.projects = projects; window.materialsCatalog = materialsCatalog;
   renderUsersAdmin(); renderProjectsAdmin(); renderProjects(); renderMaterialsCatalogDatalist(); renderEmployeesFilter(); renderJournalsFilters(); applyRoleUI();
+  if(isOwnerOrCeo())await loadAdminTeams();
 }
 
 /* ===== Material panel (inventar) ===== */
@@ -3075,8 +3109,23 @@ let matStockAll = [];
 let matSelectedId = null;
 let matPanelInited = false;
 
-function closeMatModal(id){ document.getElementById(id)?.classList.add('hidden'); document.body.classList.remove('overflow-hidden'); }
-function openMatModal(id){ document.getElementById(id)?.classList.remove('hidden'); document.body.classList.add('overflow-hidden'); }
+const materialModalOpeners=new Map();
+function closeMatModal(id){document.getElementById(id)?.classList.add('hidden');document.body.classList.remove('overflow-hidden');materialModalOpeners.get(id)?.focus();materialModalOpeners.delete(id);}
+function openMatModal(id){
+  const modal=document.getElementById(id);if(!modal)return;
+  materialModalOpeners.set(id,document.activeElement);modal.classList.remove('hidden');document.body.classList.add('overflow-hidden');
+  modal.querySelector('input:not([disabled]),select:not([disabled]),button:not(.absolute)')?.focus();
+}
+document.addEventListener('keydown',event=>{
+  const modal=document.querySelector('.material-dialog:not(.hidden)');if(!modal)return;
+  if(event.key==='Escape'){event.preventDefault();closeMatModal(modal.id);}
+  if(event.key==='Tab'){
+    const controls=[...modal.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled])')].filter(el=>el.getClientRects().length);
+    const first=controls[0],last=controls[controls.length-1];
+    if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
+    else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
+  }
+});
 
 function matPct(m){
   const baseline = Number(m.lastFullQty||0) || 0;
@@ -3094,7 +3143,7 @@ function renderMatSelectOptions(){
 
   ['matOutId','matEditId','matTxId'].forEach(id=>{
     const sel=document.getElementById(id);
-    if(sel) sel.innerHTML = `<option value="">Izberi material</option>` + opts;
+    if(sel){const previous=sel.value;sel.innerHTML = `<option value="">Izberi material</option>` + opts;sel.value=matStock.some(m=>m.id===previous)?previous:'';}
   });
 }
 
@@ -3103,27 +3152,31 @@ async function loadMaterialStock(){const params=new URLSearchParams({category:do
 function renderMaterialTable(){
   const tb = document.getElementById('matTbody');
   if(!tb) return;
+  const total=window.htPageMeta?.stock?.total??matStock.length;
+  const results=document.getElementById('matResults');if(results)results.textContent=`Prikazanih ${matStock.length} od ${total} materialov`;
+  const selected=matStock.find(m=>m.id===matSelectedId);
+  if(!selected)matSelectedId=null;
+  const hint=document.getElementById('matSelectionHint');if(hint)hint.textContent=selected?'Izbrano: '+selected.name:'Za hitra dejanja izberi material.';
   if(!matStock.length){
-    tb.innerHTML = `<tr><td colspan="7" class="italic" style="color:var(--muted)">Ni materiala.</td></tr>`;
+    tb.innerHTML = `<tr class="material-empty"><td colspan="5">Ni materiala za izbrane filtre. Poskusi drug naziv ali kategorijo.</td></tr>`;
     return;
   }
 
   tb.innerHTML = matStock.map(m=>{
     const pct = matPct(m);
-    const isLow = (pct!==null) && pct < 20;
-    const rowStyle = isLow ? `style="background:rgba(239,68,68,0.08)"` : '';
-    const sel = (matSelectedId && matSelectedId===m.id) ? `style="outline:2px solid var(--primary); outline-offset:-2px"` : '';
-    return `<tr ${rowStyle} onclick="selectMaterialRow('${m.id}')" ${sel}>
-      <td>${escapeHtml(m.category||'Ostalo')}</td>
-      <td>${escapeHtml(m.name||'')}</td>
-      <td class="text-right">${Number(m.qty||0).toFixed(2).replace(/\.00$/,'')}</td>
-      <td>${escapeHtml(m.uom||'kos')}</td>
-      <td class="text-right">${Number(m.lastFullQty||0).toFixed(2).replace(/\.00$/,'')}</td>
-      <td class="text-right">${pct===null ? '—' : (pct.toFixed(1)+'%')}</td>
-      <td class="min-w-[220px]">
-        <div class="flex flex-wrap gap-1">
+    const qty=Number(m.qty||0),isLow=qty<=0||((pct!==null)&&pct<20),isSelected=matSelectedId===m.id;
+    const quantity=value=>Number(value||0).toLocaleString('sl-SI',{maximumFractionDigits:2});
+    const state=qty<=0?'Brez zaloge':isLow?'Nizka zaloga':'Na zalogi';
+    return `<tr class="material-row ${isLow?'material-low':''} ${isSelected?'material-selected':''}" data-material-id="${escapeHtml(m.id)}" tabindex="0" aria-label="${escapeHtml(m.name)}${isSelected?', izbrano':''}" onclick="selectMaterialRow('${m.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();selectMaterialRow('${m.id}')}">
+      <td class="material-name-cell"><span class="material-category">${escapeHtml(m.category||'Ostalo')}</span><strong>${escapeHtml(m.name||'')}</strong></td>
+      <td class="material-qty-cell" data-label="Zaloga"><strong>${quantity(m.qty)}</strong> <span>${escapeHtml(m.uom||'kos')}</span></td>
+      <td class="material-baseline-cell" data-label="Polna zaloga">${quantity(m.lastFullQty)} <span>${escapeHtml(m.uom||'kos')}</span></td>
+      <td class="material-state-cell" data-label="Stanje"><span class="material-state ${isLow?'material-state-low':''}">${state}</span>${pct!==null?`<div class="material-level" role="meter" aria-label="Delež polne zaloge" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="${Math.max(100,pct)}"><span style="width:${Math.max(0,Math.min(100,pct))}%"></span></div><small>${quantity(pct)} % polne zaloge</small>`:'<small>Polna zaloga ni določena</small>'}</td>
+      <td class="material-actions-cell">
+        <div class="material-row-actions">
           ${canAddRemoveMaterial()?`<button type="button" class="btn btn-outline !py-1 !px-2 text-xs" onclick="event.stopPropagation();selectMaterialRow('${m.id}');document.getElementById('matNewBtn').click()">+ Zaloga</button><button type="button" class="btn btn-outline !py-1 !px-2 text-xs" onclick="event.stopPropagation();selectMaterialRow('${m.id}');document.getElementById('matOutBtn').click()">− Odpis</button>`:''}
           ${canWriteMaterialNfc()?`<button type="button" class="btn btn-outline !py-1 !px-2 text-xs" onclick="event.stopPropagation();openMaterialNfc('${m.id}')">Zapiši NFC</button>`:''}
+          ${canEditMaterial()?`<button type="button" class="btn btn-outline" onclick="event.stopPropagation();selectMaterialRow('${m.id}');document.getElementById('matEditBtn').click()"><i class="fas fa-pen" aria-hidden="true"></i> Uredi</button><button type="button" class="btn btn-outline" onclick="event.stopPropagation();selectMaterialRow('${m.id}');document.getElementById('matTxBtn').click()"><i class="fas fa-clock-rotate-left" aria-hidden="true"></i> Zgodovina</button>`:''}
         </div>
       </td>
     </tr>`;
@@ -3131,8 +3184,10 @@ function renderMaterialTable(){
 }
 
 window.selectMaterialRow = (id)=>{
+  const keyboard=document.activeElement?.dataset?.materialId===id;
   matSelectedId = id;
   renderMaterialTable();
+  if(keyboard)[...document.querySelectorAll('#matTbody [data-material-id]')].find(row=>row.dataset.materialId===id)?.focus();
 };
 
 async function renderMaterialPanel(){
@@ -3266,7 +3321,6 @@ async function saveMatNew(){
   if(r?.error) return alert(r.error);
   closeMatModal('matModalNew');
   await adminReload();
-  await loadMaterialStock();
   await renderMaterialPanel();
   refreshAuthKpis();
   }catch(e){alert(e.message||'Shranjevanje zaloge ni uspelo.');}finally{button.disabled=false;}
@@ -3285,7 +3339,6 @@ async function saveMatOut(){
   const r = await fetchJSON('/materials/out', { method:'POST', body:{ id, qty, reason } });
   if(r?.error) return alert(r.error);
   closeMatModal('matModalOut');
-  await loadMaterialStock();
   await renderMaterialPanel();
   refreshAuthKpis();
   }catch(e){alert(e.message||'Shranjevanje odpisa ni uspelo.');}finally{button.disabled=false;}
@@ -3305,7 +3358,6 @@ async function saveMatEdit(){
   if(r?.error) return alert(r.error);
   closeMatModal('matModalEdit');
   await adminReload();
-  await loadMaterialStock();
   await renderMaterialPanel();
   refreshAuthKpis();
 }
@@ -3347,16 +3399,16 @@ function renderMatTxPage(){
   if(tb){
     tb.innerHTML = slice.map(x=>`
       <tr>
-        <td>${new Date(x.ts||0).toLocaleString()}</td>
-        <td>${matTxTypeLabel(x.type)}</td>
-        <td>${escapeHtml(String(x.name||''))}</td>
-        <td class="text-right">${fmtNum(x.qtyDelta)}</td>
-        <td class="text-right">${fmtNum(x.qtyBefore)}</td>
-        <td class="text-right">${fmtNum(x.qtyAfter)}</td>
-        <td>${escapeHtml(String(x.by||''))}</td>
-        <td>${escapeHtml(String(x.reason||''))}</td>
+        <td data-label="Datum">${new Date(x.ts||0).toLocaleString('sl-SI')}</td>
+        <td data-label="Vrsta">${escapeHtml(matTxTypeLabel(x.type))}</td>
+        <td class="material-tx-name" data-label="Material">${escapeHtml(String(x.name||''))}</td>
+        <td data-label="Sprememba" class="text-right">${Number(x.qtyDelta)>0?'+':''}${fmtNum(x.qtyDelta)}</td>
+        <td data-label="Pred" class="text-right">${fmtNum(x.qtyBefore)}</td>
+        <td data-label="Po" class="text-right">${fmtNum(x.qtyAfter)}</td>
+        <td data-label="Uporabnik">${escapeHtml(String(x.by||''))}</td>
+        <td data-label="Razlog">${escapeHtml(String(x.reason||''))}</td>
       </tr>
-    `).join('');
+    `).join('')||'<tr class="material-empty"><td colspan="8">Za izbrani material še ni zabeleženih premikov.</td></tr>';
   }
 
   document.getElementById('matTxPage')?.replaceChildren(document.createTextNode(String(p)));
@@ -3366,6 +3418,7 @@ function renderMatTxPage(){
   const next=document.getElementById('matTxNext');
   if(prev) prev.disabled = (p<=1);
   if(next) next.disabled = (p>=pages);
+  const navigation=document.getElementById('matTxNavigation');if(navigation)navigation.hidden=pages<=1;
 }
 
 
@@ -3442,6 +3495,7 @@ window.onMatNameInput=(idx,val)=>{ materials[idx].name=val; const info=materials
 
 /* ===== Več-objektni dnevnik ===== */
 let logObjectData = {}, qjObjectData = {};
+const journalTodoPages={log:{projectId:'',items:[]},qj:{projectId:'',items:[]}};
 function journalEntries(prefix){
   const ids=selectedObjectIds(prefix);
   return (ids.length?ids:['']).map(objectId=>({objectId,...objStore(prefix)[objectId]}))
@@ -3463,16 +3517,19 @@ function syncObjectEntryCards(prefix){
   const selectedIds=selectedObjectIds(prefix);
   // Prazna izbira pomeni en sam dnevnik "Brez objekta". Ko uporabnik izbere objekt, ta kartica izgine.
   const ids=selectedIds.length ? selectedIds : [''];
+  reconcileJournalTodoSelection(prefix,ids);
   ids.forEach(id=>store[id] ||= freshObjEntry());
   const wrap=document.getElementById(prefix+'ObjectEntries'); if(!wrap) return;
   const pid=document.getElementById(prefix+'Project')?.value||'';
   wrap.innerHTML=ids.map(id=>{
     const d=store[id], title=id?(objectName(pid,id)||d.objectName||'Objekt'):'Brez objekta';
     return `<div class="card p-3" style="border:1px solid var(--border)"><div class="font-semibold mb-2"><i class="fas fa-building mr-2"></i>${escapeHtml(title)}</div>
+      <div class="journal-work-suggestions" data-journal-todo-object="${escapeHtml(id)}"></div>
       <label class="block text-sm font-medium mb-1">Aktivnost</label><textarea rows="3" class="w-full mb-3" placeholder="Opis opravljenega dela..." oninput="objStore('${prefix}')['${id}'].activity=this.value">${escapeHtml(d.activity||'')}</textarea>
       <label class="block text-sm font-medium mb-1">Material</label><div class="space-y-2">${(d.materials||[]).map((m,idx)=>objectMaterialRow(prefix,id,m,idx)).join('')}</div>
       <button type="button" class="btn btn-outline mt-2 !py-1" onclick="addObjectMaterial('${prefix}','${id}')"><i class="fas fa-plus"></i> Dodaj material</button></div>`;
   }).join('');
+  renderJournalTodoChoices(prefix);
 }
 function canUseOwnMaterial(prefix){
   return (me?.roles||[]).some(r=>['sp','s.p.'].includes(r));
@@ -3931,8 +3988,6 @@ async function renderJobLogs(){
     return `
     <div class="p-3 rounded-lg" style="border:1px solid var(--border);">
       <div class="flex items-start justify-between">
-    <!-- KPI chips -->
-    <div id="authKpis" class="ml-auto mr-3 flex flex-wrap gap-2 items-center"></div>
         <div class="flex-1">
           <div class="font-medium flex items-center"><i class="fas fa-folder text-yellow-500 mr-2"></i>${projectName(j.projectId)}${tools}</div>
           ${journalWorkDetails(j)}
@@ -4015,22 +4070,24 @@ async function fetchOpenTodosForProject(projectId){
 // na serverju označi izbrane ToDo-je kot opravljene
 async function markTodosDone(projectId, ids){
   if(!projectId || !ids || !ids.length) return;
-  try{
-    await Promise.all(ids.map(id =>
+    await Promise.all([...new Set(ids)].map(id =>
       fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(id)}`, {
         method:'PATCH',
         body:{ done:true }
       })
     ));
-    try{ loadTodos(); }catch(e){}
-  }catch(e){
-    console.warn("markTodosDone napaka", e);
-  }
+    try{ await loadTodos(); }catch(e){}
 }
 
 // === ToDo tab (glavni seznam) ===
 let todoInit = false;
-function fillTodoObjects(){const pid=document.getElementById('todoProject').value;document.getElementById('todoObject').innerHTML='<option value="">Celoten projekt</option>'+(projects.find(p=>p.id===pid)?.objects||[]).map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('');}
+function fillTodoObjects(preserve=true){
+  const project=document.getElementById('todoProject'),select=document.getElementById('todoObject');
+  if(!project||!select)return;
+  const previous=preserve?select.value:'',objects=projects.find(p=>p.id===project.value)?.objects||[];
+  select.innerHTML='<option value="">Celoten projekt</option>'+objects.map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('');
+  select.value=objects.some(o=>o.id===previous)?previous:'';
+}
 function ensureTodoInit(){
   if(todoInit) return; todoInit = true;
 
@@ -4069,13 +4126,14 @@ const r = await fetchJSON(`/projects/${encodeURIComponent(pid)}/todos`, {
     try { await loadTodayInfo(me.email); } catch {}
   },'ops:add-todo'));
 
-  document.getElementById('todoProject').addEventListener('change',()=>{fillTodoObjects();loadTodos();});
+  document.getElementById('todoProject').addEventListener('change',()=>{fillTodoObjects(false);loadTodos();});
   document.getElementById('todoObject').addEventListener('change',loadTodos);
   loadTodos();
 }
 
 let todoEditRows=[],todoEditTask=null,todoEditSaving=false;
 function editTodo(projectId,tid){
+  if(!HTTodoPolicy.canEdit(me))return;
   if(todoEditSaving)return;
   const task=todoEditRows.find(t=>t.id===tid&&t.projectId===projectId);
   if(!task)return;
@@ -4117,12 +4175,19 @@ document.getElementById('todoEditForm').addEventListener('submit',async event=>{
 });
 
 async function loadTodos(){
+  const version=loadTodos.version=(loadTodos.version||0)+1;
   const listEl = document.getElementById("todoList");
   const sel    = document.getElementById("todoProject");
   if (!listEl || !sel) return;
 
   const pid = sel.value;
+  const selectedObject=document.getElementById('todoObject').value;
+  const isCurrent=()=>version===loadTodos.version&&sel.value===pid&&document.getElementById('todoObject').value===selectedObject;
+  todoEditRows=[];
+  const pager=document.getElementById('pager-todos');
+  if(pager){pager.hidden=true;pager.classList.add('hidden');}
   if (!pid) {
+    window.htPageInvalidate?.('todos');
     listEl.innerHTML = `<li class="text-muted">Najprej izberi projekt.</li>`;
     return;
   }
@@ -4131,11 +4196,13 @@ async function loadTodos(){
 
   let data = [];
   try {
-    data = await htPageRows('todos',`/projects/${encodeURIComponent(pid)}/todos?objectId=${encodeURIComponent(document.getElementById('todoObject').value)}`,'todoList',loadTodos);
+    data = await htPageRows('todos',`/projects/${encodeURIComponent(pid)}/todos?objectId=${encodeURIComponent(selectedObject)}`,'todoList',loadTodos);
   } catch (e) {
+    if(!isCurrent())return;
     listEl.innerHTML = `<li class="text-muted">To-Do ni na voljo: ${escapeHtml(e.message)}</li>`;
     return;
   }
+  if(!isCurrent())return;
   const canDelete = isOwnerCeoVodja();   // samo Owner/CEO/vodja brišejo
   todoEditRows=Array.isArray(data)?data:[];
 
@@ -4144,7 +4211,6 @@ async function loadTodos(){
     return;
   }
 
-  const selectedObject=document.getElementById('todoObject').value;
   if(selectedObject)data=data.filter(t=>!t.objectId||t.objectId===selectedObject);
   const open = data.filter(t=>!t.done).sort((a,b)=> todoPriorityOrder(computeEffectivePriority(a)||a.priority)-todoPriorityOrder(computeEffectivePriority(b)||b.priority));
   const done = data.filter(t=>t.done);
@@ -4158,8 +4224,8 @@ async function loadTodos(){
       : "";
 
     const textClass = t.done ? "todo-row-title todo-row-title-done" : "todo-row-title";
-    const reopenLocked = t.done && !HTTodoPolicy.canReopen(t);
-    const reopenHint = reopenLocked ? HTTodoPolicy.lockedMessage(t) : 'Ponovno odpri nalogo (v 7 dneh po zaključku).';
+    const reopenLocked = t.done && !HTTodoPolicy.canReopen(t,Date.now(),me);
+    const reopenHint = reopenLocked ? HTTodoPolicy.lockedMessage(t,me) : `Ponovno odpri nalogo (v ${HTTodoPolicy.reopenDays(me)} dneh po zaključku).`;
 
     return `
       <li class="todo-row">
@@ -4172,7 +4238,7 @@ async function loadTodos(){
           </span>
         </label>
         <div class="todo-row-actions">
-          <button type="button" class="todo-row-edit" title="Uredi nalogo" onclick="editTodo('${pid}','${t.id}')"><i class="fas fa-pen" aria-hidden="true"></i><span>Uredi</span></button>
+          ${HTTodoPolicy.canEdit(me)?`<button type="button" class="todo-row-edit" title="Uredi nalogo" onclick="editTodo('${pid}','${t.id}')"><i class="fas fa-pen" aria-hidden="true"></i><span>Uredi</span></button>`:``}
           ${canDelete ? `<select aria-label="Objekt naloge" class="todo-object-select" onchange="setTodoObject('${pid}','${t.id}',this.value)"><option value="">Celoten projekt</option>${(projects.find(p=>p.id===pid)?.objects||[]).map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===t.objectId?'selected':''}>${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="todo-row-delete" title="Izbriši nalogo" aria-label="Izbriši nalogo" onclick="deleteTodo('${pid}','${t.id}')"><i class="fas fa-trash" aria-hidden="true"></i></button>` : ""}
         </div>
       </li>`;
@@ -4214,8 +4280,9 @@ function qjOpen(projectId, activity){
   qjObjectData={}; renderObjectPicker('qj', sel.value);
 
   qjTodoSelectedIds = [];
+  journalTodoInsertions.qj.clear();
   qjLoadTodosForProject(sel.value);
-  sel.onchange = (ev)=>{ qjTodoSelectedIds = []; qjObjectData={}; renderObjectPicker('qj', ev.target.value); qjLoadTodosForProject(ev.target.value); };
+  sel.onchange = (ev)=>{ qjTodoSelectedIds = []; journalTodoInsertions.qj.clear();qjObjectData={}; renderObjectPicker('qj', ev.target.value); qjLoadTodosForProject(ev.target.value); };
   
   document.getElementById('qjActivity').value = activity || '';
   document.getElementById('qjHours').value = '';
@@ -4293,62 +4360,93 @@ document.getElementById('qjAddMaterialRow')?.addEventListener('click', ()=>{
 let qjTodoSelectedIds = [],qjTodoProjectId=null;
 
 async function qjLoadTodosForProject(projectId){
+  const version=qjLoadTodosForProject.version=(qjLoadTodosForProject.version||0)+1;
   const list = document.getElementById('qjTodoList');
   if(!list) return;
 
   if(!projectId){
+    window.htPageInvalidate?.('qj-todos');
+    journalTodoPages.qj={projectId:'',items:[]};
     list.innerHTML = `<li class="text-xs text-muted">Najprej izberi projekt.</li>`;
     qjTodoSelectedIds = [];
     return;
   }
 
   const todos = await htPageRows('qj-todos',`/projects/${encodeURIComponent(projectId)}/todos?open=1`,'qjTodoList',()=>qjLoadTodosForProject(projectId));
+  if(document.getElementById('qjProject').value!==projectId||version!==qjLoadTodosForProject.version)return;
   if(qjTodoProjectId!==projectId){qjTodoProjectId=projectId;qjTodoSelectedIds=[];}
-
-  if(!todos.length){
-    list.innerHTML = `<li class="text-xs text-muted">Ni odprtih To-Do za ta projekt.</li>`;
-    return;
-  }
-
-  list.innerHTML = todos.map(t=>`
-    <li>
-      <button type="button"
-              class="flex items-center gap-2 text-left w-full qjTodoBtn"
-              data-id="${t.id}"
-              data-text="${escapeHtml(t.text)}">
-        <i class="far fa-square text-xs"></i>
-        <span>${escapeHtml(t.text)}</span>
-        ${priorityBadge(computeEffectivePriority(t)||t.priority, "ml-2")}
-      </button>
-    </li>`).join('');
-
-  list.querySelectorAll('.qjTodoBtn').forEach(btn=>{if(qjTodoSelectedIds.includes(btn.dataset.id)){btn.querySelector('i').classList.replace('fa-square','fa-check-square');}
-    btn.addEventListener('click', ()=> qjToggleTodoSelect(btn));
-  });
+  journalTodoPages.qj={projectId,items:todos};
+  renderJournalTodoChoices('qj');
 }
 
-function qjToggleTodoSelect(btn){
-  const id   = btn.dataset.id;
-  const text = btn.dataset.text || '';
-  const icon = btn.querySelector('i');
-  const idx  = qjTodoSelectedIds.indexOf(id);
+function renderJournalTodoChoices(prefix){
+  const projectId=document.getElementById(prefix+'Project')?.value||'';
+  const page=journalTodoPages[prefix],todos=page.projectId===projectId?page.items:[];
+  const selectedIds=prefix==='qj'?qjTodoSelectedIds:logTodoSelectedIds;
+  const entries=document.getElementById(prefix+'ObjectEntries');
+  const hosts=entries?[...entries.querySelectorAll('[data-journal-todo-object]')]:[];
+  const shown=new Set(hosts.map(host=>host.dataset.journalTodoObject));
+  const buttons=rows=>rows.map(t=>`<li><button type="button" class="journal-todo-choice ${prefix}TodoBtn" data-id="${escapeHtml(t.id)}" data-object-id="${escapeHtml(t.objectId||'')}" data-text="${escapeHtml(t.text)}" aria-pressed="${selectedIds.includes(t.id)}">
+    <i class="far ${selectedIds.includes(t.id)?'fa-check-square':'fa-square'} text-xs" aria-hidden="true"></i><span>${escapeHtml(t.text)}</span>${priorityBadge(computeEffectivePriority(t)||t.priority,'ml-2')}
+  </button></li>`).join('');
+  const bind=host=>host.querySelectorAll('button[data-id]').forEach(button=>button.addEventListener('click',()=>toggleJournalTodo(prefix,button)));
+  for(const host of hosts){
+    const rows=todos.filter(t=>(t.objectId||'')===host.dataset.journalTodoObject);
+    host.hidden=!rows.length;
+    host.innerHTML=rows.length?`<p class="journal-work-suggestions-title">Predlagan vpis dela iz To-Do</p><ul class="space-y-1">${buttons(rows)}</ul>`:'';
+    bind(host);
+  }
+  const list=document.getElementById(prefix+'TodoList');
+  if(list){
+    const remaining=todos.filter(t=>!shown.has(t.objectId||''));
+    list.innerHTML=remaining.length?buttons(remaining):`<li class="text-xs" style="color:var(--muted)">${todos.length?'To-Do izbranih objektov so prikazani pri aktivnostih.':'Ni odprtih To-Do za ta projekt.'}</li>`;
+    bind(list);
+  }
+}
 
-  if(idx === -1){
-    qjTodoSelectedIds.push(id);
-    if(icon){ icon.classList.remove('fa-square'); icon.classList.add('fa-check-square'); }
-
-    const ta = document.getElementById('qjActivity');
-    if(ta){
-      if(!ta.value.includes(text)){
-        ta.value = (ta.value ? ta.value.trim() + '\n' : '') + text;
-      }
-    }
+const journalTodoInsertions={log:new Map(),qj:new Map()};
+function reconcileJournalTodoSelection(prefix,visibleObjects){
+  const ids=prefix==='qj'?qjTodoSelectedIds:logTodoSelectedIds;
+  const insertions=journalTodoInsertions[prefix],store=objStore(prefix);
+  for(let i=ids.length-1;i>=0;i--){
+    const insertion=insertions.get(ids[i]);
+    if(!insertion||visibleObjects.includes(insertion.objectId))continue;
+    if(insertion.inserted&&store[insertion.objectId])store[insertion.objectId].activity=('\n'+store[insertion.objectId].activity+'\n').replace('\n'+insertion.text+'\n','\n').slice(1,-1);
+    insertions.delete(ids[i]);ids.splice(i,1);
+  }
+}
+function toggleJournalTodo(prefix,btn){
+  const ids=prefix==='qj'?qjTodoSelectedIds:logTodoSelectedIds;
+  const id=btn.dataset.id,text=(btn.dataset.text||'').trim(),icon=btn.querySelector('i');
+  const store=objStore(prefix),insertions=journalTodoInsertions[prefix];
+  const index=ids.indexOf(id);
+  if(index<0){
+    if(!text)return;
+    const selected=selectedObjectIds(prefix);
+    const objectId=btn.dataset.objectId||selected[0]||'';
+    store[objectId] ||= freshObjEntry();
+    const activity=store[objectId].activity||'';
+    const inserted=!('\n'+activity.trimEnd()+'\n').includes('\n'+text+'\n');
+    if(inserted)store[objectId].activity=[activity.trimEnd(),text].filter(Boolean).join('\n');
+    ids.push(id);insertions.set(id,{objectId,text,inserted});
+    if(objectId&&!selected.includes(objectId))renderObjectPicker(prefix,document.getElementById(prefix+'Project').value,[...selected,objectId]);
+    else syncObjectEntryCards(prefix);
+    if(icon){icon.classList.remove('fa-square');icon.classList.add('fa-check-square');}
+    btn.setAttribute('aria-pressed','true');
   }else{
-    qjTodoSelectedIds.splice(idx,1);
-    if(icon){ icon.classList.add('fa-square'); icon.classList.remove('fa-check-square'); }
-    // teksta iz Aktivnosti ne brišemo – ostane kot opis
+    ids.splice(index,1);
+    const insertion=insertions.get(id);
+    if(insertion?.inserted&&store[insertion.objectId]){
+      const other=[...insertions.entries()].find(([key,value])=>ids.includes(key)&&value.objectId===insertion.objectId&&value.text===insertion.text);
+      if(other)other[1].inserted=true;
+      else store[insertion.objectId].activity=('\n'+store[insertion.objectId].activity+'\n').replace('\n'+insertion.text+'\n','\n').slice(1,-1);
+    }
+    insertions.delete(id);syncObjectEntryCards(prefix);
+    if(icon){icon.classList.add('fa-square');icon.classList.remove('fa-check-square');}
+    btn.setAttribute('aria-pressed','false');
   }
 }
+function qjToggleTodoSelect(btn){toggleJournalTodo('qj',btn);}
   
 async function qjSave(){
   const saveButton=document.getElementById('qjSaveBtn');
@@ -4360,6 +4458,7 @@ async function qjSave(){
     const hours = parseFloat(document.getElementById('qjHours').value||'0');
     if(hours<=0){ return alert('Nastavi čas od–do (ure morajo biti > 0).'); }
     const entries=journalEntries('qj');
+    const selectedTodoIds=qjTodoSelectedIds.slice();
     if(!pid || !entries.length) return alert('Vnesi aktivnost.');
 
     // upload (ista pot /upload)
@@ -4375,7 +4474,7 @@ async function qjSave(){
     // POST /jobs (enako kot glavni obrazec)
     await fetchJSON('/jobs',{method:'POST',body:{projectId:pid,objectEntries:entries,hours,photos:newFiles,timeFrom:document.getElementById('qjTimeFrom')?.value||'',timeTo:document.getElementById('qjTimeTo')?.value||''}});
     let todoFailed=false;
-    try{await markTodosDone(pid, qjTodoSelectedIds);}catch{todoFailed=true;}
+    try{await markTodosDone(pid, selectedTodoIds);}catch{todoFailed=true;}
     qjTodoSelectedIds = [];
     qjClose();
     showSaveNotification(todoFailed?'Dnevnik shranjen. To-Do nalog ni bilo mogoče posodobiti.':'Dnevnik uspešno shranjen!', true);
@@ -4438,6 +4537,7 @@ function updateAutoHoursLabel(){
 
 
 function resetLogForm(){
+  journalTodoInsertions.log.clear();
   editingLogId = null;
   editingLogOwnAllowed = false;
   editingPhotos = [];
@@ -4464,6 +4564,7 @@ document.getElementById("addLog")?.addEventListener("click", async ()=>{
   
   const pid = document.getElementById("logProject").value;
   const multiEntries = journalEntries('log');
+  const selectedTodoIds=logTodoSelectedIds.slice();
   const tf = (document.getElementById("logTimeFrom")?.value || "").trim();
 const tt = (document.getElementById("logTimeTo")?.value || "").trim();
 
@@ -4507,7 +4608,7 @@ if (calc !== null) {
 
   // The journal is already saved; a To-Do refresh failure must not invite a duplicate save.
   let todoFailed=false;
-  try { await markTodosDone(pid, logTodoSelectedIds); } catch { todoFailed=true; }
+  try { await markTodosDone(pid, selectedTodoIds); } catch { todoFailed=true; }
   logTodoSelectedIds = [];
   resetLogForm();
   await renderJobLogs();
@@ -4526,64 +4627,31 @@ document.getElementById("cancelEditLog")?.addEventListener("click", ()=>{
 });
 
 async function refreshLogTodos(){
+  const version=refreshLogTodos.version=(refreshLogTodos.version||0)+1;
   const sel  = document.getElementById('logProject');
   const list = document.getElementById('logTodoList');
   if(!sel || !list) return;
 
   const pid = sel.value;
   if(!pid){
+    window.htPageInvalidate?.('log-todos');
+    journalTodoPages.log={projectId:'',items:[]};
     list.innerHTML = `<li class="text-xs text-muted">Najprej izberi projekt.</li>`;
     logTodoSelectedIds = [];
     return;
   }
 
   const todos = await htPageRows('log-todos',`/projects/${encodeURIComponent(pid)}/todos?open=1`,'logTodoList',refreshLogTodos);
+  if(sel.value!==pid||version!==refreshLogTodos.version)return;
   if(window.logTodoProjectId!==pid){window.logTodoProjectId=pid;logTodoSelectedIds=[];}
-
-  if(!todos.length){
-    list.innerHTML = `<li class="text-xs text-muted">Ni odprtih To-Do za ta projekt.</li>`;
-    return;
-  }
-
-  list.innerHTML = todos.map(t=>`
-    <li>
-      <button type="button"
-              class="flex items-center gap-2 text-left w-full logTodoBtn"
-              data-id="${t.id}"
-              data-text="${escapeHtml(t.text)}">
-        <i class="far fa-square text-xs"></i>
-        <span>${escapeHtml(t.text)}</span>
-        ${priorityBadge(computeEffectivePriority(t)||t.priority, "ml-2")}
-      </button>
-    </li>`).join('');
-
-  list.querySelectorAll('.logTodoBtn').forEach(btn=>{if(logTodoSelectedIds.includes(btn.dataset.id)){btn.querySelector('i').classList.replace('fa-square','fa-check-square');}
-    btn.addEventListener('click', ()=> toggleLogTodoSelect(btn));
-  });
+  journalTodoPages.log={projectId:pid,items:todos};
+  renderJournalTodoChoices('log');
 }
 
-document.getElementById('logProject')?.addEventListener('change', (e)=>{ logObjectData={}; renderObjectPicker('log', e.target.value); refreshLogTodos(); });
+document.getElementById('logProject')?.addEventListener('change', (e)=>{ logTodoSelectedIds=[];journalTodoInsertions.log.clear();logObjectData={}; renderObjectPicker('log', e.target.value); refreshLogTodos(); });
 
   
-function toggleLogTodoSelect(btn){
-  const id   = btn.dataset.id;
-  const text = btn.dataset.text || '';
-  const icon = btn.querySelector('i');
-  const idx  = logTodoSelectedIds.indexOf(id);
-
-  if(idx === -1){
-    logTodoSelectedIds.push(id);
-    if(icon){ icon.classList.remove('fa-square'); icon.classList.add('fa-check-square'); }
-
-    const ta = document.getElementById('logActivity');
-    if(ta && !ta.value.includes(text)){
-      ta.value = (ta.value ? ta.value.trim() + '\n' : '') + text;
-    }
-  }else{
-    logTodoSelectedIds.splice(idx,1);
-    if(icon){ icon.classList.add('fa-square'); icon.classList.remove('fa-check-square'); }
-  }
-}
+function toggleLogTodoSelect(btn){toggleJournalTodo('log',btn);}
 
   
 // priklop uredi na isti obrazec
@@ -4677,12 +4745,16 @@ function prepareReportFilters(){
 
 
 /* ===== Poročila ===== */
+let reportsRenderVersion=0;
 async function renderReports(){
+  const version=++reportsRenderVersion;
+  const status=document.getElementById('reportsStatus');
   const fromISO   = document.getElementById('repFrom').value;
   const toISO     = document.getElementById('repTo').value;
   const projectId = document.getElementById('repProject').value || '';
   const email     = document.getElementById('repEmployee').value || '';
 
+  if(!fromISO||!toISO||toISO<fromISO){toast('Izberi veljavno obdobje poročila (Od–Do).',true);return;}
   const from = new Date(fromISO + 'T00:00:00').getTime();
   const to   = new Date(toISO   + 'T23:59:59').getTime();
 
@@ -4691,9 +4763,15 @@ async function renderReports(){
   if (email)     q.set('email', email);
 
   let rep;
+  status.textContent='Nalagam poročilo …';
   try{
     rep = await fetchJSON('/reports/summary?' + q.toString());
+    if(version!==reportsRenderVersion)return;
   }catch(e){
+    if(version!==reportsRenderVersion)return;
+    status.textContent='Poročila ni mogoče naložiti. Poskusi ponovno z gumbom Osveži.';
+    for(const id of ['kpiPresenceEmp','kpiJobsProj','kpiJobsEmp','repLeavesTable'])document.getElementById(id).innerHTML='<tr><td colspan="3">Podatki niso na voljo.</td></tr>';
+    for(const id of ['reportPresenceTotal','reportJobsTotal','reportProjectsTotal'])document.getElementById(id).textContent='—';
     console.error('renderReports error:', e);
     const t = document.getElementById('kpiPresenceEmp');
     if (t){
@@ -4702,6 +4780,11 @@ async function renderReports(){
     return;
   }
 
+  status.textContent=`Obdobje: ${leaveDateLabel(fromISO)} – ${leaveDateLabel(toISO)}`;
+  const sumHours=rows=>Object.values(rows||{}).reduce((sum,value)=>sum+(Number(value)||0),0).toLocaleString('sl-SI',{maximumFractionDigits:2})+' h';
+  document.getElementById('reportPresenceTotal').textContent=sumHours(rep.presence?.byEmployee);
+  document.getElementById('reportJobsTotal').textContent=sumHours(rep.jobs?.byEmployee);
+  document.getElementById('reportProjectsTotal').textContent=Object.keys(rep.jobs?.byProject||{}).length;
   const usersDir     = window.usersDir || {};
   const projectsList = window.projects || [];
 
@@ -4716,7 +4799,7 @@ async function renderReports(){
         const user    = usersDir[mailKey];
         const name    = (user && user.name) || mailKey || mail;
         const h = (Math.round(hrs*100)/100).toFixed(2);
-        return `<tr><td>${name}</td><td class="text-right">${h}</td></tr>`;
+        return `<tr><td>${escapeHtml(name)}</td><td class="text-right">${h} h</td></tr>`;
       }).join('') ||
       `<tr><td colspan="2" class="italic" style="color:var(--muted)">Ni podatkov</td></tr>`;
   }
@@ -4731,7 +4814,7 @@ async function renderReports(){
         const proj  = projectsList.find(p=>p.id===pid) || projectsList.find(p=>p.name===pid);
         const pname = proj ? proj.name : '—';
         const h = (Math.round(hrs*100)/100).toFixed(2);
-        return `<tr><td>${pname}</td><td class="text-right">${h}</td></tr>`;
+        return `<tr><td>${escapeHtml(pname)}</td><td class="text-right">${h} h</td></tr>`;
       }).join('') ||
       `<tr><td colspan="2" class="italic" style="color:var(--muted)">Ni podatkov</td></tr>`;
   }
@@ -4747,7 +4830,7 @@ async function renderReports(){
 const user    = usersDir[mailKey];
 const name    = (user && user.name) || mailKey || mail;
         const h = (Math.round(hrs*100)/100).toFixed(2);
-        return `<tr><td>${name}</td><td class="text-right">${h}</td></tr>`;
+        return `<tr><td>${escapeHtml(name)}</td><td class="text-right">${h} h</td></tr>`;
       }).join('') ||
       `<tr><td colspan="2" class="italic" style="color:var(--muted)">Ni podatkov</td></tr>`;
   }
@@ -4772,7 +4855,7 @@ const name    = (user && user.name) || mailKey || mail;
         const bol = rec.Bolniška || 0;
         return `
           <tr>
-            <td>${name}</td>
+            <td>${escapeHtml(name)}</td>
             <td class="text-right">${dop}</td>
             <td class="text-right">${bol}</td>
           </tr>`;
@@ -4831,7 +4914,7 @@ function drawCalendar(){
   if (!calGrid) return;
 
   document.getElementById('monthLabel').textContent = monthLabel();
-  document.getElementById('planPermNote').textContent = isOwnerCeoVodja() ? '' : '';
+  document.getElementById('planPermNote').textContent = !isOwnerOrCeo()&&me?.canLeadTeam?'Prikazani so samo člani in projekti tvoje ekipe. Skupne plane več ekip ureja Owner ali CEO.':'';
 
   const first = new Date(calMonth); first.setDate(1);
   const firstWeekday = (first.getDay()+6)%7;               // pon=0
@@ -4893,7 +4976,7 @@ function drawCalendar(){
           ${it.note ? `<div class="text-[11px] italic mt-0.5 truncate">${it.note}</div>` : ''}
           ${planMaterialsSummary(it)}
           ${statusLine}
-          ${isOwnerCeoVodja() ? `
+          ${isOwnerCeoVodja()&&!it.teamShared ? `
             <div class="flex justify-end gap-1 mt-1">
               <button class="btn btn-outline !py-0.5 !px-1.5 text-[11px]" onclick="event.stopPropagation(); editPlanItem('${key}', ${idx})"><i class="fas fa-pen"></i></button>
               <button class="btn btn-danger  !py-0.5 !px-1.5 text-[11px]" onclick="event.stopPropagation(); removePlanItem('${key}', ${idx})"><i class="fas fa-trash"></i></button>
@@ -4901,7 +4984,7 @@ function drawCalendar(){
           }
         </div>`;
       }).join('');
-      const listLeaves = (monthLeavesByDay[key]||[]).map(l => `<div class="cal-item cal-progress"><i class="fas fa-umbrella-beach mr-1"></i>Dopust: ${escapeHtml(l.name)}</div>`).join('');
+      const listLeaves = (monthLeavesByDay[key]||[]).map(l => `<div class="cal-item cal-progress"><i class="fas fa-umbrella-beach mr-1"></i>${l.type==='sick'?'Bolniška':'Dopust'}: ${escapeHtml(l.name)}</div>`).join('');
 
       const addBtn = (isOwnerCeoVodja() && !past)
         ? `<button class="btn btn-outline !py-1 !px-2 mt-2" onclick="addPlanItem('${key}')"><i class="fas fa-plus"></i> dodaj plan</button>`
@@ -5038,13 +5121,17 @@ document.getElementById('pmObject').addEventListener('change',()=>refreshPlanTod
 function pm_fillPeople(selectedEmails=[]){
   const box = document.getElementById('pmPeople');
   const arr = Object.entries(usersDir)
-    .map(([email,u])=>({email, name:u?.name||email}))
+    .filter(([,u])=>!u.disabled&&(u.roles||[]).some(r=>['CEO','vodja','zaposlen','zaposleni','student','študent','sp','s.p.'].includes(r)))
+    .map(([email,u])=>({email, name:u?.name||email,team:(window.planningTeams||[]).find(t=>t.members.includes(email))?.name||'Brez ekipe'}))
     .sort((a,b)=>a.name.localeCompare(b.name));
   box.innerHTML = arr.map(u=>`
     <label class="flex items-center gap-2 border rounded-lg px-2 py-1 cursor-pointer" style="min-height:38px;">
       <input type="checkbox" value="${u.email}" ${selectedEmails.includes(u.email)?'checked':''} style="flex-shrink:0;">
-      <span class="truncate">${u.name} <span class="text-xs" style="color:var(--muted)">• ${u.email}</span></span>
-    </label>`).join('');
+      <span class="truncate">${escapeHtml(u.name)} <span class="text-xs" style="color:var(--muted)">• ${escapeHtml(u.email)}${isOwnerOrCeo()?` · ${escapeHtml(u.team)}`:``}</span></span>
+    </label>`).join('')||'<p class="pm-people-hint">Ni aktivnih sodelavcev z delovno vlogo.</p>';
+  let hint=document.getElementById('pmPeopleHint');if(!hint){hint=document.createElement('p');hint.id='pmPeopleHint';hint.className='pm-people-hint';box.after(hint);}
+  const disabled=Object.values(usersDir).filter(u=>u.disabled).length;
+  hint.textContent=isOwnerOrCeo()?`Na voljo so samo aktivni sodelavci z delovno vlogo.${disabled?' Onemogočeni računi ('+disabled+') niso vključeni.':''}`:'Na voljo so samo aktivni člani tvoje ekipe.';
 }
 
 /* ---- helperji za razpon datumov ---- */
@@ -5067,6 +5154,7 @@ function splitTimeRange(str){
 
 
 function openPlanModal(dayKey, idx=null){
+  if(idx!==null&&planMonth.days?.[dayKey]?.[idx]?.teamShared)return toast('Skupni plan več ekip lahko ureja Owner ali CEO.',true);
   pm_ctx = { dayKey, index: idx, isEdit: idx!==null, planId:null };
 
   pm_fillProjects();
@@ -5131,12 +5219,13 @@ async function refreshPlanTodos(planId = pm_ctx.planId) {
       <input type="checkbox" ${pmSelectedTodoIds.has(t.id) ? 'checked' : ''} onchange="pmToggleTodo('${t.id}', this.checked)" />
       <span class="flex-1 ${t.done ? 'line-through opacity-60' : ''}">${escapeHtml(t.text)}<small class="block">${escapeHtml(objectName(t.projectId,t.objectId)||'Celoten projekt')}</small></span>
       ${priorityBadge(computeEffectivePriority(t)||t.priority, 'ml-1')}
-      <button type="button" class="btn btn-outline !py-1 !px-2 text-xs" onclick="pmEditTodo('${t.id}')"><i class="fas fa-pen"></i></button>
-      <button type="button" class="btn btn-danger !py-1 !px-2 text-xs" onclick="pmDeleteTodo('${t.id}')"><i class="fas fa-trash"></i></button>
+      ${HTTodoPolicy.canEdit(me)?`<button type="button" class="btn btn-outline !py-1 !px-2 text-xs" onclick="pmEditTodo('${t.id}')"><i class="fas fa-pen"></i></button>
+      <button type="button" class="btn btn-danger !py-1 !px-2 text-xs" onclick="pmDeleteTodo('${t.id}')"><i class="fas fa-trash"></i></button>`:``}
     </li>`).join('');
 }
 
 function pmShowTodoEditor(todo=null){
+  if(todo&&!HTTodoPolicy.canEdit(me))return;
   pmTodoEditingId = todo?.id || null;
   document.getElementById('pmTodoEditor')?.classList.remove('hidden');
   document.getElementById('pmTodoText').value = todo?.text || '';
@@ -5266,6 +5355,7 @@ document.getElementById('pmSave').addEventListener('click', HTSaveGuard.wrap(asy
 },'ops:save-plan-entry'));
 
 function removePlanItem(dayKey, idx){
+  if(planMonth.days?.[dayKey]?.[idx]?.teamShared)return toast('Skupni plan več ekip lahko izbriše Owner ali CEO.',true);
   if(!confirm('Odstrani postavko?')) return;
   (planMonth.days[dayKey]||[]).splice(idx,1);
   drawCalendar();
@@ -5300,85 +5390,59 @@ function weekRange(d){ // vrne pon..sob
   const days=[]; for(let i=0;i<6;i++){ const dd=new Date(mon); dd.setDate(mon.getDate()+i); days.push(dd); }
   return days;
 }
+let weekRenderVersion=0;
 async function renderWeek(){
-  await loadPlanMonth();
-  const days = weekRange(weekRef);
-  document.getElementById('weekLabel').textContent =
-    `${days[0].toLocaleDateString('sl-SI')} – ${days[5].toLocaleDateString('sl-SI')}`;
-
-  const wg = document.getElementById('weekGrid');
-  wg.innerHTML = days.map(d => {
-    const key = ymd(d);
-
-
-    const dayItems = planMonth.days[key] || [];
-    const mine = [];
-    dayItems.forEach((it, originalIdx) => {
-      if ((it.people || []).includes(me.email)) {
-        mine.push({ it, originalIdx });
-      }
-    });
-
-    const list = mine.map(({ it, originalIdx }) => {
-      const proj = projects.find(p => p.id === it.projectId)?.name || '—';
-      const myStatus = (it.statuses || {})[me.email] || 'V teku';
-      const teamArr = (it.people || []).filter(e => e && e !== me.email)
-                        .map(e => usersDir[e]?.name || e);
-      const teamLine = teamArr.length ? `Ekipa: ${teamArr.join(', ')}` : `Ekipa: — (samo ti)`;
-      const locked = myStatus === 'Opravljeno' ? 'disabled' : '';
-
-      return `
-        <div class="p-2 border rounded-lg mb-1">
-          <div class="font-medium">${proj}</div>
-${it.time
-      ? `<div class="text-xs" style="color:var(--muted)">
-           <i class="far fa-clock mr-1"></i>${it.time}
-         </div>`
-      : ``}
-          ${it.note ? `<div class="text-xs italic" style="color:var(--muted)">${it.note}</div>` : ''}
-          <div class="text-xs mt-1" style="color:var(--muted)">${teamLine}</div>
-          <div class="mt-2 flex items-center gap-2">
-            <label class="text-xs">Status:</label>
-            <select class="text-xs border rounded px-2 py-1"
-                    onchange="updatePersonalStatus('${key}', ${originalIdx}, this.value)" ${locked}>
-              <option value="V teku" ${myStatus==='V teku'?'selected':''}>V teku</option>
-              <option value="Opravljeno" ${myStatus==='Opravljeno'?'selected':''}>Opravljeno</option>
-            </select>
-            ${locked ? '<i class="fas fa-lock text-xs" title="Opravljeno – zaklenjeno"></i>' : ''}
-          </div>
-        </div>`;
-    }).join('') || `<div class="text-xs italic" style="color:var(--muted)">Ni planirano</div>`;
-
-    return `
-      <div class="border rounded-lg p-2">
-        <div class="font-semibold mb-1">${d.toLocaleDateString('sl-SI',{weekday:'short', day:'2-digit', month:'2-digit'})}</div>
-        ${list}
-      </div>`;
-  }).join('');
-
-  document.getElementById('weekPrev').onclick = async ()=>{ weekRef.setDate(weekRef.getDate()-7); await renderWeek(); };
-  document.getElementById('weekNext').onclick = async ()=>{ weekRef.setDate(weekRef.getDate()+7); await renderWeek(); };
+  const version=++weekRenderVersion,days=weekRange(weekRef);
+  const wg=document.getElementById('weekGrid');
+  document.getElementById('weekLabel').textContent=`${days[0].toLocaleDateString('sl-SI')} – ${days[5].toLocaleDateString('sl-SI')}`;
+  wg.setAttribute('aria-busy','true');
+  wg.innerHTML='<p class="week-empty">Nalagam tedenski plan …</p>';
+  document.getElementById('weekPrev').onclick=()=>{weekRef.setDate(weekRef.getDate()-7);renderWeek();};
+  document.getElementById('weekNext').onclick=()=>{weekRef.setDate(weekRef.getDate()+7);renderWeek();};
+  document.getElementById('weekToday').onclick=()=>{weekRef=new Date();renderWeek();};
+  try{
+    const months=[...new Set(days.map(d=>ymd(d).slice(0,7)))];
+    const [rows,absences]=await Promise.all([Promise.all(months.map(month=>fetchJSON('/workplan/month?start='+month+'-01',{toastError:false}))),fetchJSON('/leaves?status=approved',{toastError:false})]);
+    if(version!==weekRenderVersion)return;
+    const weekDays=Object.assign({},...rows.map(row=>row.days||{}));
+    wg.innerHTML=days.map(d=>{
+      const key=ymd(d),today=key===todayYMD();
+      const mine=(weekDays[key]||[]).filter(it=>(it.people||[]).includes(me.email));
+      const ownAbsences=(absences||[]).filter(l=>l.email===me.email&&l.from<=key&&(l.to||l.from)>=key);
+      const absenceHtml=ownAbsences.map(l=>`<p class="week-absence"><i class="fas fa-calendar-xmark" aria-hidden="true"></i> ${l.type==='sick'?'Bolniška':'Dopust'} · odobreno</p>`).join('');
+      const list=mine.map(it=>{
+        const proj=projects.find(p=>p.id===it.projectId)?.name||'Neznan projekt';
+        const object=objectName(it.projectId,it.objectId);
+        const status=(it.statuses||{})[me.email]||'V teku';
+        const team=(it.people||[]).filter(email=>email!==me.email).map(email=>usersDir[email]?.name||email);
+        return `<article class="week-assignment">
+          <h4>${escapeHtml(proj)}</h4>${object?`<p class="week-object">${escapeHtml(object)}</p>`:''}
+          ${it.time?`<p class="week-time"><i class="far fa-clock" aria-hidden="true"></i> ${escapeHtml(it.time)}</p>`:''}
+          ${it.note?`<p class="week-note">${escapeHtml(it.note)}</p>`:''}
+          <p class="week-team">Ekipa: ${escapeHtml(team.join(', ')||'Samo ti')}</p>
+          <label class="week-status">Status<select aria-label="Status: ${escapeHtml(proj)}" onchange="updatePersonalStatus('${key}','${escapeHtml(it.id)}',this.value,this)" ${status==='Opravljeno'?'disabled':''}>
+            <option value="V teku" ${status==='V teku'?'selected':''}>V teku</option>
+            <option value="Opravljeno" ${status==='Opravljeno'?'selected':''}>Opravljeno</option>
+          </select></label></article>`;
+      }).join('')||'<p class="week-empty">Ni načrtovanega dela.</p>';
+      return `<section class="week-day ${today?'week-day-today':''}"><header><h3>${d.toLocaleDateString('sl-SI',{weekday:'long'})}</h3><span>${d.toLocaleDateString('sl-SI',{day:'numeric',month:'numeric'})}${today?' · Danes':''}</span></header>${absenceHtml}${list}</section>`;
+    }).join('');
+  }catch(e){if(version===weekRenderVersion)wg.innerHTML=`<p role="alert" class="week-empty">Plana ni mogoče naložiti: ${escapeHtml(e.message)} <button class="btn btn-outline" onclick="renderWeek()">Poskusi znova</button></p>`;}
+  finally{if(version===weekRenderVersion)wg.setAttribute('aria-busy','false');}
 }
-
-
-window.updatePersonalStatus = async (dayKey, idx, val)=>{
-  (planMonth.days[dayKey] ||= []);
-  const it = planMonth.days[dayKey][idx]; if(!it) return;
-
-  it.statuses ||= {};
-  if (val === 'Opravljeno'){
-    // pravilni projekt in predizpolnjen opis + čas iz plana
-    const projId   = it.projectId || '';
-    const planDesc = (it.note || it.category || '').trim();
-    const timeStr  = (it.time || '').trim();
-    const activity = `${planDesc || ''}`.trim();
-
-    qjOpen(projId, activity);
-  }
-  it.statuses[me.email] = val;
-  await savePlanMonth();
-  await renderWeek();
-};
+window.updatePersonalStatus=HTSaveGuard.wrap(async(dayKey,id,val,select)=>{
+  if(select)select.disabled=true;
+  try{
+    const start=dayKey.slice(0,7)+'-01';
+    const month=await fetchJSON('/workplan/month?start='+start);
+    const it=(month.days?.[dayKey]||[]).find(item=>item.id===id);
+    if(!it||!(it.people||[]).includes(me.email))throw new Error('Postavka plana se je spremenila. Osveži plan.');
+    it.statuses||={};it.statuses[me.email]=val;
+    await fetchJSON('/workplan/month',{method:'PUT',body:{start,days:month.days}});
+    if(val==='Opravljeno')qjOpen(it.projectId||'',(it.note||it.category||'').trim());
+  }catch(e){toast(e.message,true);}
+  finally{await renderWeek();}
+},'ops:personal-plan-status');
 
 function todayYMD(){
   const d = new Date(); d.setHours(0,0,0,0);
@@ -5401,13 +5465,18 @@ function splitPeopleByStatus(it){
 /* ===== DNEVNIKI (manager) ===== */
 function setDefaultDates(idFrom, idTo){
   const from = document.getElementById(idFrom), to=document.getElementById(idTo);
-  const now=new Date(); const fm=new Date(now.getFullYear(), now.getMonth(), 1); const tm=new Date(now.getFullYear(), now.getMonth()+1, 1);
-  from.value = fm.toISOString().slice(0,10); to.value = tm.toISOString().slice(0,10);
+  const now=new Date(); const fm=new Date(now.getFullYear(), now.getMonth(), 1); const tm=new Date(now.getFullYear(), now.getMonth()+1, 0);
+  from.value = ymd(fm); to.value = ymd(tm);
 }
+let journalsInitialized=false,journalsRenderVersion=0;
 function renderJournalsInit(){
-  setDefaultDates('jnFrom','jnTo');
-  document.getElementById('jnRefresh').onclick = renderJournals;
-  renderJournals();
+  if(!journalsInitialized){
+    journalsInitialized=true;setDefaultDates('jnFrom','jnTo');
+    if(window.matchMedia('(max-width:899px)').matches)document.getElementById('jnMaterialsPanel').open=false;
+    document.getElementById('jnRefresh').onclick=renderJournals;
+    for(const id of ['jnFrom','jnTo','jnProject','jnEmployee','jnAgg','jnPageSize'])document.getElementById(id).addEventListener('change',renderJournals);
+  }
+  return renderJournals();
 }
 async function fetchJobsRange(fromIso, toIso, projectId, email){
   const from=new Date(fromIso).getTime(); const to=new Date(toIso).getTime()+86399999;
@@ -5434,49 +5503,59 @@ function groupMaterials(logs, mode){
   return result;
 }
 async function renderJournals(){
-  const from = document.getElementById('jnFrom').value;
-  const to   = document.getElementById('jnTo').value;
-  const projectId = document.getElementById('jnProject').value || '';
-  const email     = document.getElementById('jnEmployee').value || '';
-  const mode = document.getElementById('jnAgg').value; // all | month | day
-
-  const params=new URLSearchParams({from:new Date(from).getTime(),to:new Date(to).getTime()+86399999,...(projectId?{projectId}:{}),...(email?{email}:{})});
-  const logs=await htPageRows('journals','/jobs?'+params,'jnLogs',renderJournals);
-  const agg=await fetchJSON('/jobs?'+params+'&summary=materials&mode='+encodeURIComponent(mode));
-  const matDiv = document.getElementById('jnMaterials');
-  matDiv.innerHTML = Object.keys(agg).length ? Object.entries(agg).map(([pid, buckets])=>{
-    const pname = projectName(pid) || pid;
-    const blocks = Object.entries(buckets).map(([bucket, mats])=>{
-      const rows = Object.entries(mats).map(([name,info])=>`<tr><td class="border px-2 py-1">${name}</td><td class="border px-2 py-1 text-right">${(Math.round(info.qty*100)/100).toString()}</td><td class="border px-2 py-1">${info.uom}</td></tr>`).join('');
-      return `<div class="mb-3">
-        <div class="font-medium mb-1">${bucket}</div>
-        <table class="w-full text-xs border"><thead><tr><th class="border px-2 py-1 text-left">Material</th><th class="border px-2 py-1 text-right">Količina</th><th class="border px-2 py-1">EM</th></tr></thead><tbody>${rows || `<tr><td colspan="3" class="border px-2 py-1 italic text-[var(--muted)]">Ni materiala</td></tr>`}</tbody></table>
-      </div>`;
-    }).join('');
-    return `<div class="mb-4"><div class="text-sm text-[var(--muted)]">Projekt</div><div class="font-semibold mb-2">${pname}</div>${blocks}</div>`;
-  }).join('') : `<div class='text-sm italic' style="color:var(--muted)">Ni podatkov.</div>`;
-
-  // desni: vsi dnevniki
-  const right = document.getElementById('jnLogs');
-  right.innerHTML = logs.map(j=>`
-    <div class="p-3 rounded-lg border">
-      <div class="flex items-start justify-between">
-    <!-- KPI chips -->
-    <div id="authKpis" class="ml-auto mr-3 flex flex-wrap gap-2 items-center"></div>
-        <div class="flex-1">
-          <div class="font-medium"><i class="fas fa-folder text-yellow-500 mr-2"></i>${projectName(j.projectId)}</div>
-          ${journalWorkDetails(j)}
-          <div class="mt-2 text-sm">${escapeHtml(j.employee)} • <strong>${j.hours||0} h skupaj</strong></div>
-          ${journalTimeRange(j)}
-          ${Array.isArray(j.photos)&&j.photos.length ? `<div class="media-grid mt-2">
-            ${j.photos.map(p=> p.mime?.startsWith('video') ? `
-              <div class="media-thumb"><video src="${p.url}" preload="none" controls></video></div>` : `
-              <div class="media-thumb"><a href="${p.url}" target="_blank"><img src="${p.url}" loading="lazy" decoding="async" alt="${p.name}"></a></div>`).join('')}
-          </div>`:''}
-        </div>
-        <div class="text-xs" style="color:var(--muted)">${dmy(j.ts)}</div>
-      </div>
-    </div>`).join('') || `<div class='text-sm italic' style="color:var(--muted)">Ni dnevnikov.</div>`;
+  const version=++journalsRenderVersion;
+  const from=document.getElementById('jnFrom').value,to=document.getElementById('jnTo').value;
+  const projectId=document.getElementById('jnProject').value||'',email=document.getElementById('jnEmployee').value||'',mode=document.getElementById('jnAgg').value;
+  const status=document.getElementById('jnStatus'),right=document.getElementById('jnLogs'),matDiv=document.getElementById('jnMaterials'),panel=document.querySelector('.journals-panel');
+  if(!from||!to||to<from){
+    status.textContent='Izberi veljavno obdobje: datum Do ne sme biti pred datumom Od.';
+    right.innerHTML=matDiv.innerHTML='';for(const id of ['jnCount','jnHours','jnMaterialCount'])document.getElementById(id).textContent='—';
+    htPageInvalidate('journals');panel.setAttribute('aria-busy','false');return;
+  }
+  const params=new URLSearchParams({from:new Date(from+'T00:00:00').getTime(),to:new Date(to+'T23:59:59.999').getTime(),...(projectId?{projectId}:{}),...(email?{email}:{})});
+  panel.setAttribute('aria-busy','true');status.textContent='Nalagam dnevnike …';
+  try{
+    const [logs,agg,hours]=await Promise.all([
+      htPageRows('journals','/jobs?'+params,'jnLogs',renderJournals,{limit:Number(document.getElementById('jnPageSize').value)||5}),
+      fetchJSON('/jobs?'+params+'&summary=materials&mode='+encodeURIComponent(mode)),
+      fetchJSON('/jobs?'+params+'&summary=hours')
+    ]);
+    if(version!==journalsRenderVersion)return;
+    const format=n=>(Number(n)||0).toLocaleString('sl-SI',{maximumFractionDigits:2});
+    const total=window.htPageMeta?.journals?.total??logs.length;
+    document.getElementById('jnCount').textContent=format(total);
+    document.getElementById('jnHours').textContent=format(Object.values(hours).reduce((sum,n)=>sum+Number(n||0),0))+' h';
+    const kinds=new Set();
+    matDiv.innerHTML=Object.entries(agg).map(([pid,buckets])=>{
+      const blocks=Object.entries(buckets).map(([bucket,mats])=>{
+        const rows=Object.entries(mats).map(([name,info])=>{
+          kinds.add(name+'|'+info.uom);
+          return `<tr><td>${escapeHtml(name)}</td><td>${format(info.qty)}</td><td>${escapeHtml(info.uom||'kos')}</td></tr>`;
+        }).join('');
+        if(!rows)return '';
+        const label=bucket==='Skupno'?bucket:mode==='day'?leaveDateLabel(bucket):bucket;
+        return `<div class="journals-material-bucket"><h5>${escapeHtml(label)}</h5><table><thead><tr><th>Material</th><th>Količina</th><th>EM</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      }).join('');
+      return blocks?`<section class="journals-material-project"><h4>${escapeHtml(projectName(pid)||'Neznan projekt')}</h4>${blocks}</section>`:'';
+    }).join('')||'<p class="journals-empty">V izbranem obdobju ni vpisanega materiala.</p>';
+    document.getElementById('jnMaterialCount').textContent=format(kinds.size);
+    right.innerHTML=logs.map(j=>`<article class="journals-log-card">
+      <header><h4><i class="fas fa-folder" aria-hidden="true"></i> ${escapeHtml(projectName(j.projectId)||'Neznan projekt')}</h4><time>${escapeHtml(j.dateISO?leaveDateLabel(j.dateISO):dmy(j.ts))}</time></header>
+      <div class="journals-log-meta"><span><i class="fas fa-user" aria-hidden="true"></i> ${escapeHtml(j.employee||usersDir[j.email]?.name||j.email||'')}</span><strong>${format(j.hours)} h skupaj</strong></div>
+      ${journalTimeRange(j)}${journalWorkDetails(j)}
+      ${Array.isArray(j.photos)&&j.photos.length?`<details class="journals-attachments"><summary>Fotografije in videi (${j.photos.length})</summary><div class="media-grid">${j.photos.map(p=>{
+        let url;try{const parsed=new URL(p.url,location.href);if(!['http:','https:'].includes(parsed.protocol))return '';url=escapeHtml(parsed.href);}catch{return '';}
+        return (p.mime||p.type||'').startsWith('video')?`<div class="media-thumb"><video src="${url}" preload="none" controls aria-label="${escapeHtml(p.name||'Video dnevnika')}"></video></div>`:`<div class="media-thumb"><a href="${url}" target="_blank" rel="noopener noreferrer"><img src="${url}" loading="lazy" decoding="async" alt="${escapeHtml(p.name||'Fotografija dnevnika')}"></a></div>`;
+      }).join('')}</div></details>`:''}
+    </article>`).join('')||'<p class="journals-empty">Za izbrane filtre ni dnevnikov.</p>';
+    status.textContent=`${leaveDateLabel(from)} – ${leaveDateLabel(to)} · ${total?`Stran ${window.htPageMeta?.journals?.page||1} / ${window.htPageMeta?.journals?.pages||1} · ${logs.length} od ${total} dnevnikov`:'Ni zadetkov'}`;
+  }catch(e){
+    if(version!==journalsRenderVersion)return;
+    status.textContent='Nalaganje ni uspelo. Poskusi ponovno z gumbom Osveži.';
+    right.innerHTML=`<p class="journals-empty" role="alert">${escapeHtml(e.message)}</p>`;matDiv.innerHTML='';
+    for(const id of ['jnCount','jnHours','jnMaterialCount'])document.getElementById(id).textContent='—';
+    htPageInvalidate('journals');
+  }finally{if(version===journalsRenderVersion)panel.setAttribute('aria-busy','false');}
 }
 
 
@@ -5538,104 +5617,76 @@ const wrap=document.getElementById('authKpis');
   if(wrap) wrap.innerHTML=pills.join('');
 }
 
-// Leave modals
-document.addEventListener('click', (e)=>{
-  if(e.target && e.target.id==='btnLeave'){
-    const t = document.getElementById('leaveModal');
-    const today = new Date(); today.setHours(0,0,0,0);
-    const min = new Date(today); min.setDate(min.getDate()+7);
-    const iso = min.toISOString().slice(0,10);
-    const f=document.getElementById('leaveFrom'), to=document.getElementById('leaveTo');
-    if(f){ f.min = iso; f.value = iso; }
-    if(to){ to.min = iso; to.value = iso; }
-    t?.classList.remove('hidden');
-  }
-  if(e.target && e.target.id==='btnSick'){
-    const t = document.getElementById('sickModal');
-    const today = new Date(); today.setHours(0,0,0,0);
-    const iso = today.toISOString().slice(0,10);
-    const f=document.getElementById('sickFrom'), to=document.getElementById('sickTo');
-    if(f){ f.max = iso; f.value = iso; }
-    if(to){ to.max = iso; to.value = iso; }
-    t?.classList.remove('hidden');
-  }
-});
-function closeLeaveModal(){ document.getElementById('leaveModal')?.classList.add('hidden'); }
-function closeSickModal(){  document.getElementById('sickModal')?.classList.add('hidden'); }
-
+// Leave requests and management panel
+function leaveToday(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+function openLeaveRequest(type){
+  if(!me)return;
+  if((me.roles||[]).some(r=>['sp','s.p.','student','študent'].includes(r)))return alert('Za to vlogo dopust in bolniška nista na voljo.');
+  const prefix=type==='sick'?'sick':'leave',today=leaveToday();
+  const initial=type==='sick'?today:new Date(Date.parse(today+'T12:00:00Z')+7*86400000).toISOString().slice(0,10);
+  for(const suffix of ['From','To']){const field=document.getElementById(prefix+suffix);field.value=initial;if(type==='sick')field.max=today;else field.min=initial;}
+  document.getElementById(prefix+'Reason').value='';document.getElementById(prefix+'Modal').classList.remove('hidden');document.body.classList.add('overflow-hidden');document.getElementById(prefix+'From').focus();
+}
+document.addEventListener('click',event=>{const button=event.target.closest('#btnLeave,#btnSick');if(button)openLeaveRequest(button.id==='btnSick'?'sick':'leave');});
+function closeLeaveModal(){document.getElementById('leaveModal')?.classList.add('hidden');document.body.classList.remove('overflow-hidden');}
+function closeSickModal(){document.getElementById('sickModal')?.classList.add('hidden');document.body.classList.remove('overflow-hidden');}
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.querySelector('.leave-request-dialog:not(.hidden)')){event.preventDefault();closeLeaveModal();closeSickModal();}});
 async function submitLeave(type){
-  if((me?.roles||[]).some(r=>['sp','s.p.','student','študent'].includes(r))) return alert('Za to vlogo dopust in bolniška nista na voljo.');
-  const fromEl = (type==='leave' ? document.getElementById('leaveFrom') : document.getElementById('sickFrom'));
-  const toEl   = (type==='leave' ? document.getElementById('leaveTo')   : document.getElementById('sickTo'));
-  const reason = (type==='leave' ? document.getElementById('leaveReason') : document.getElementById('sickReason')).value;
-
-  const from = fromEl.value; const to = toEl.value;
-  if(!from){ alert("Izberi datum 'Od'."); return; }
-
-  // VALIDACIJE
-  const today = new Date(); today.setHours(0,0,0,0);
-  const dFrom = new Date(from+'T00:00:00'); const dTo = new Date((to||from)+'T00:00:00');
-
-  if(type==='sick'){
-    // bolniška ne v prihodnost
-    if(dFrom > today || dTo > today){ alert("Bolniške ni mogoče prijaviti v prihodnost."); return; }
-  }else{
-    // dopust: ne v preteklost in ne v tekoči teden; najmanj 7 dni vnaprej
-    const minStart = new Date(today); minStart.setDate(today.getDate()+7);
-    if(dFrom < minStart){ alert("Dopusta ni mogoče prijaviti za preteklost ali tekoči teden. Pošlji vsaj 1 teden vnaprej."); return; }
-  }
-
-  (async()=>{
-    try{
-      await fetchJSON('/leaves', { method:'POST', body:{ type, from, to, reason } });
-      closeLeaveModal(); closeSickModal();
-      refreshAuthKpis(); refreshLeavesBadge();
-      if (document.getElementById('tab-leaves') && !document.getElementById('tab-leaves').classList.contains('hidden')){
-        refreshLeavesPanel();
-      }
-      // če je zavihek Plan odprt, osveži koledar
-      if(!document.getElementById('tab-plan')?.classList.contains('hidden')){
-        renderCalendar();
-      }
-    }catch(err){
-      alert("Napaka pri pošiljanju.");
-    }
-  })();
+  if((me?.roles||[]).some(r=>['sp','s.p.','student','študent'].includes(r)))return alert('Za to vlogo dopust in bolniška nista na voljo.');
+  const prefix=type==='leave'?'leave':'sick',from=document.getElementById(prefix+'From').value,to=document.getElementById(prefix+'To').value||from,reason=document.getElementById(prefix+'Reason').value;
+  if(!from)return alert('Izberi datum Od.');
+  if(to<from)return alert('Datum Do ne sme biti pred datumom Od.');
+  const today=leaveToday(),minimum=new Date(Date.parse(today+'T12:00:00Z')+7*86400000).toISOString().slice(0,10);
+  if(type==='sick'&&(from>today||to>today))return alert('Bolniške ni mogoče prijaviti v prihodnost.');
+  if(type==='leave'&&from<minimum)return alert('Dopust pošlji najmanj 7 dni vnaprej.');
+  try{await fetchJSON('/leaves',{method:'POST',body:{type,from,to,reason}});}
+  catch(error){alert(error.message||'Prošnje ni bilo mogoče poslati.');return;}
+  closeLeaveModal();closeSickModal();toast(type==='leave'?'Prošnja za dopust je poslana.':'Bolniška je poslana v obravnavo.');
+  const updates=[refreshAuthKpis(),refreshLeavesBadge()];
+  if(!document.getElementById('tab-leaves')?.classList.contains('hidden'))updates.push(refreshLeavesPanel());
+  if(!document.getElementById('tab-plan')?.classList.contains('hidden'))updates.push(renderCalendar());
+  await Promise.allSettled(updates);
 }
-
+let leavesPanelRows=[],leavesPanelInitialized=false;
+function leaveDateLabel(day){const parts=String(day||'').split('-');return parts.length===3?Number(parts[2])+'. '+Number(parts[1])+'. '+parts[0]:'—';}
+function renderLeavesRows(){
+  const table=document.getElementById('leavesTable');if(!table)return;
+  const status=document.getElementById('leavesStatusFilter').value,type=document.getElementById('leavesTypeFilter').value,email=document.getElementById('leavesEmployeeFilter').value;
+  const rows=leavesPanelRows.filter(row=>(!status||row.status===status)&&(!type||row.type===type)&&(!email||row.email===email)).slice().sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending')||Number(b.ts)-Number(a.ts));
+  const labels={pending:'V obravnavi',approved:'Odobreno',rejected:'Zavrnjeno'};
+  for(const [key,id]of [['pending','leavesPendingCount'],['approved','leavesApprovedCount'],['rejected','leavesRejectedCount']])document.getElementById(id).textContent=leavesPanelRows.filter(row=>row.status===key).length;
+  document.getElementById('leavesResultInfo').textContent='Prikazanih '+rows.length+' od '+leavesPanelRows.length+' prošenj';
+  const manager=(me?.roles||[]).some(role=>['Owner','CEO','vodja'].includes(role));
+  table.innerHTML=rows.map(row=>`<tr class="leave-row">
+    <td class="leave-person" data-label="Zaposleni"><strong>${escapeHtml(row.name||row.email)}</strong><small>${escapeHtml(row.email||'')}</small></td>
+    <td data-label="Vrsta">${row.type==='leave'?'Dopust':'Bolniška'}</td>
+    <td class="leave-period" data-label="Obdobje"><span>${leaveDateLabel(row.from)}</span><span>do ${leaveDateLabel(row.to||row.from)}</span></td>
+    <td class="leave-reason" data-label="Opomba">${escapeHtml(row.reason||'—')}</td>
+    <td data-label="Status"><span class="leave-status leave-status-${['pending','approved','rejected'].includes(row.status)?row.status:'pending'}">${labels[row.status]||'V obravnavi'}</span></td>
+    <td class="leave-actions">${manager&&row.status==='pending'?`<button type="button" class="btn btn-primary" onclick="setLeaveStatus('${row.id}','approved')">Odobri</button><button type="button" class="btn btn-outline" onclick="setLeaveStatus('${row.id}','rejected')">Zavrni</button>`:'<span class="leave-reviewed">Obravnavano</span>'}</td>
+  </tr>`).join('')||'<tr class="leave-empty"><td colspan="6">Ni prošenj za izbrane filtre.</td></tr>';
+}
 async function refreshLeavesPanel(){
-  let list = [];
-  try { list = await fetchJSON('/leaves'); }
-  catch (e) { list = []; }
-  const roles = me?.roles||[];
-  const isMgr = roles.includes('Owner') || roles.includes('CEO') || roles.includes('vodja');
-  const tb = document.getElementById('leavesTable');
-  if(!tb) return;
-  tb.innerHTML = (list.map(it=>{
-    const canAct = (isMgr && it.status==='pending');
-  refreshLeavesBadge();
-    const typeLabel = it.type==='leave' ? 'Dopust' : 'Bolniška';
-    const statusColor = it.status==='approved' ? 'bg-green-100 text-green-700' : (it.status==='rejected' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700');
-    const safeReason = (it.reason||'').replace(/[<>&]/g,s=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[s]));
-    return `<tr>
-      <td>${it.name || it.email}</td>
-      <td>${typeLabel}</td>
-      <td>${it.from}</td>
-      <td>${it.to}</td>
-      <td><span class="badge ${statusColor}">${it.status}</span></td>
-      <td>${safeReason}</td>
-      <td>
-        ${canAct ? `
-          <button class="btn btn-primary !py-1 !px-2" onclick="setLeaveStatus('${it.id}','approved')"><i class="fas fa-check"></i></button>
-          <button class="btn btn-outline !py-1 !px-2" onclick="setLeaveStatus('${it.id}','rejected')"><i class="fas fa-times"></i></button>
-        ` : ''}
-      </td>
-    </tr>`;
-  }).join('')) || `<tr><td colspan="7" class="italic" style="color:var(--muted)">Ni prošenj.</td></tr>`;
+  const version=refreshLeavesPanel.version=(refreshLeavesPanel.version||0)+1;
+  const table=document.getElementById('leavesTable');if(!table)return;
+  if(!leavesPanelInitialized){
+    leavesPanelInitialized=true;
+    for(const id of ['leavesStatusFilter','leavesTypeFilter','leavesEmployeeFilter'])document.getElementById(id).addEventListener('change',renderLeavesRows);
+    document.getElementById('leavesRefresh').addEventListener('click',HTSaveGuard.wrap(refreshLeavesPanel,'leaves:refresh'));
+  }
+  document.getElementById('leavesNewRequest').classList.toggle('hidden',(me?.roles||[]).some(r=>['sp','s.p.','student','študent'].includes(r)));
+  document.getElementById('leavesResultInfo').textContent='Nalagam prošnje …';
+  let rows;try{rows=await fetchJSON('/leaves');}catch(error){if(version!==refreshLeavesPanel.version)return;table.innerHTML='<tr class="leave-empty"><td colspan="6">'+escapeHtml(error.message||'Prošenj ni mogoče naložiti.')+'</td></tr>';document.getElementById('leavesResultInfo').textContent='Nalaganje ni uspelo. Poskusi znova z Osveži.';return;}
+  if(version!==refreshLeavesPanel.version)return;
+  leavesPanelRows=Array.isArray(rows)?rows:[];
+  const select=document.getElementById('leavesEmployeeFilter'),previous=select.value;
+  const people=[...new Map(leavesPanelRows.map(row=>[row.email,row.name||row.email])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
+  select.innerHTML='<option value="">Vsi zaposleni</option>'+people.map(([email,name])=>`<option value="${escapeHtml(email)}">${escapeHtml(name)}</option>`).join('');select.value=people.some(([email])=>email===previous)?previous:'';
+  renderLeavesRows();
 }
-async function setLeaveStatus(id, status){
-  await fetchJSON('/leaves/'+id, { method:'PATCH', body:{ status } });
-  refreshLeavesPanel(); refreshAuthKpis(); refreshLeavesBadge();
+async function setLeaveStatus(id,status){
+  try{await fetchJSON('/leaves/'+encodeURIComponent(id),{method:'PATCH',body:{status}});toast(status==='approved'?'Prošnja je odobrena.':'Prošnja je zavrnjena.');await Promise.allSettled([refreshLeavesPanel(),refreshAuthKpis(),refreshLeavesBadge()]);}
+  catch(error){toast(error.message||'Sprememba statusa ni uspela.',true);}
 }
 
 /* ===== Leaves badge (pending) ===== */
@@ -5670,7 +5721,7 @@ holidaysSet = new Set();
 
 // ... leaves:
 const all = await fetchJSON('/leaves', { toastError:false });
-const appr = (all||[]).filter(l => l.status==='approved' && l.type==='leave');
+const appr = (all||[]).filter(l => l.status==='approved' && ['leave','sick'].includes(l.type));
 const inRange = appr.filter(l => (l.from <= to && (l.to||l.from) >= from));
 inRange.forEach(l => {
   const start = new Date(l.from + 'T12:00:00'); // sredi dneva = brez UTC drifta
@@ -5678,7 +5729,7 @@ inRange.forEach(l => {
   for(let d=new Date(start); d<=end; d.setDate(d.getDate()+1)){
     const iso = ymdLocal(d);
     if(!monthLeavesByDay[iso]) monthLeavesByDay[iso]=[];
-    monthLeavesByDay[iso].push({ name: l.name || (usersDir[l.email]?.name) || l.email });
+    monthLeavesByDay[iso].push({ type:l.type,name: l.name || (usersDir[l.email]?.name) || l.email });
   }
 });
 
@@ -5724,8 +5775,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const fromIso = fromEl.value || new Date().toISOString().slice(0, 10);
     const toIso   = toEl.value   || new Date().toISOString().slice(0, 10);
 
-    const from = new Date(fromIso).getTime();
-    const to   = new Date(toIso).getTime() + 86399999;
+    if(toIso<fromIso){alert('Datum Do ne sme biti pred datumom Od.');return null;}
+    const from = new Date(fromIso+'T00:00:00').getTime();
+    const to   = new Date(toIso+'T23:59:59.999').getTime();
 
     const params = new URLSearchParams({ from, to });
 
