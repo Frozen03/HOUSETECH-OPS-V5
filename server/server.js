@@ -149,7 +149,7 @@ function authRequired(req, res, next) {
     const current=users[payload.sub];
     if(!current||current.disabled|| (payload.scope&&payload.scope!=='access') || (payload.ver||0)!==(current.authVersion||0))return res.status(401).json({error:'AUTH_REQUIRED'});
     req.user = { email: payload.sub, roles: testRole.effective(current,payload.testRole) };
-    req.testRole=payload.testRole||null;
+    req.testRole=testRole.enabled()?(payload.testRole||null):null;
     req.accessToken=token;res.set('Cache-Control','no-store');
     next();
   } catch {
@@ -549,6 +549,7 @@ app.get('/health',(_req,res)=>res.json({ok:true}));
 function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0};}
 app.get('/auth/session',authRequired,(req,res)=>{setSessionCookie(res,req.accessToken);res.json(sessionUser(req));});
 app.post('/auth/test-role',authRequired,(req,res)=>{
+  if(!testRole.enabled())return res.status(404).json({error:'Testiranje vlog ni na voljo.'});
   const current=users[req.user.email];
   if(!testRole.allowed(current))return res.status(403).json({error:'Testni preklop je na voljo samo Owner računu.'});
   const role=req.body.role;
