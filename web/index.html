@@ -414,7 +414,7 @@ body:not(.dark-mode) .project-card [class*="bg-gray-700"]{background:#e9e5de!imp
 body:not(.dark-mode) .card{border-color:#34312d}
 body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color:#171512}body:not(.dark-mode) .project-card [class*="text-blue"]{color:#1d4ed8}body:not(.dark-mode) .project-card [class*="text-green"]{color:#166534}</style>
 <link rel="stylesheet" href="./day-theme.css">
-<script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script><script src="./team-admin.js"></script>
+<script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script><script src="./team-admin.js"></script><script src="./missing-journals.js"></script>
 </head>
 <body>
 <!-- Toast obvestilo o shranjevanju -->
@@ -443,6 +443,8 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
   </div>
   <!-- vrstica z informacijami o prijavljenem -->
   <p id="authInfo" class="text-sm mb-4" style="color:var(--muted)"></p>
+  <div id="journalAlertPreviewControls" class="journal-alert-preview-controls hidden"><strong>Lokalni predogled opozoril</strong><p>Izmišljeni primeri, ki se ne shranjujejo in niso na voljo online.</p><div><button type="button" class="btn btn-outline" onclick="previewJournalAlerts('personal')">Opozorilo sodelavcu</button><button type="button" class="btn btn-outline" onclick="previewJournalAlerts('organization')">Pregled CEO / Owner</button><button type="button" id="journalAlertPreviewClose" class="btn btn-outline hidden" onclick="closeJournalAlertPreview()">Zapri predogled</button></div></div>
+  <details id="missingJournalAlert" class="missing-journal-alert hidden" open><summary id="missingJournalTitle">Neoddani dnevniki</summary><p id="missingJournalDemo" class="hidden">TESTNI PREDOGLED – izmišljeni podatki</p><p id="missingJournalInfo"></p><ul id="missingJournalList"></ul><button type="button" id="missingJournalAction" class="btn btn-primary" onclick="openJournalReminder()">Vpiši dnevnik</button><button type="button" class="btn btn-outline" onclick="refreshMissingJournalAlert(true)">Osveži prikaz</button></details><details id="dismissedJournalAlerts" class="journal-dismissed-panel hidden"><summary id="dismissedJournalTitle">Prezrta opozorila</summary><ul id="dismissedJournalList"></ul></details>
   <div id="testRolePanel" class="hidden mb-4" style="border:1px solid var(--border);border-radius:12px;padding:12px">
     <label for="testRoleSelect" class="text-sm font-semibold">Testiranje vlog</label>
     <select id="testRoleSelect" onchange="switchTestRole(this)" style="width:100%;margin-top:8px;font-size:16px">
@@ -621,9 +623,10 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 
 <!-- ===== Projekti ===== -->
 <section id="tab-projects" class="hidden section-center">
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <div class="projects-mobile-switch" role="group" aria-label="Pregled projektov"><button type="button" id="projectsOverviewTab" class="btn btn-primary" onclick="projectShowPage('overview')" aria-pressed="true">Pregled projektov</button><button type="button" id="projectsManageTab" class="btn btn-outline" onclick="projectShowPage('manage')" aria-pressed="false">Upravljanje</button></div>
+  <div class="projects-columns grid grid-cols-1 lg:grid-cols-3 gap-4">
     <!-- glavni mobile/desktop seznam -->
-    <div class="card lg:col-span-2 space-y-4">
+    <div class="card projects-overview-panel lg:col-span-2 space-y-4">
       <h2 class="text-lg font-semibold flex items-center gap-2">
         <i class="fas fa-folder-open text-blue-500"></i>
         Projekti
@@ -1204,7 +1207,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
           <th>Zaposleni</th><th>Vrsta</th><th>Obdobje</th><th>Opomba</th><th>Status</th><th>Dejanja</th>
         </tr></thead>
         <tbody id="leavesTable"></tbody>
-      </table>
+      </table><nav id="leavesPagination" class="leaves-pagination" aria-label="Strani odsotnosti" hidden><button id="leavesPrev" type="button" class="btn btn-outline">← Prejšnja</button><span id="leavesPageLabel" role="status"></span><button id="leavesNext" type="button" class="btn btn-outline">Naslednja →</button></nav>
     </div>
   </div>
 </section>
@@ -1533,6 +1536,8 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     </div>
   </section>
 
+
+<dialog id="journalDismissDialog" class="project-edit-dialog" aria-labelledby="journalDismissTitle"><form id="journalDismissForm"><header class="project-edit-header"><h2 id="journalDismissTitle">Prezri opozorilo</h2><p>Opozorilo skriješ samo zase. Plan in dnevniki ostanejo nespremenjeni. CEO/Owner lahko vidi razlog sodelavčevega prezrtja.</p></header><div class="project-edit-fields"><label for="journalDismissReason">Razlog *</label><textarea id="journalDismissReason" required minlength="3" maxlength="500" rows="3" placeholder="Npr. bil sem napačno vpisan v plan in na tem projektu nisem delal."></textarea><p id="journalDismissError" class="project-edit-error" role="alert" hidden></p></div><footer class="project-edit-footer"><button type="button" class="btn btn-outline" onclick="closeJournalDismiss()">Prekliči</button><button type="submit" class="btn btn-primary">Prezri opozorilo</button></footer></form></dialog>
 <dialog id="teamEditDialog" class="project-edit-dialog team-edit-dialog" aria-labelledby="teamEditTitle">
   <form id="teamEditForm">
     <header class="project-edit-header"><button type="button" class="project-edit-close" onclick="closeTeamEditor()" aria-label="Zapri">×</button><h2 id="teamEditTitle">Dodaj ekipo</h2><p>Določi vodjo, člane in dostop do projektov.</p></header>
@@ -2260,6 +2265,7 @@ function applyRoleUI(){
   const btnTodo = document.getElementById('tabBtnTodo');
   if (btnTodo) btnTodo.classList.remove('hidden');
   document.getElementById('prAddWrap')?.classList.toggle('hidden', !isMgr);
+  if(!isMgr)projectShowPage('overview');
   const todoControls = document.getElementById('todoManagerControls');
   if (todoControls) todoControls.classList.remove('hidden');
 
@@ -2645,6 +2651,7 @@ async function switchTestRole(select){
   }catch(e){select.value=me?.testRole||'';select.disabled=false;toast(e.message,true);}
 }
 function showAppAfterLogin(){
+  document.getElementById('journalAlertPreviewControls')?.classList.toggle('hidden',!me?.canPreviewJournalAlerts);
   document.getElementById('testRolePanel')?.classList.toggle('hidden',!me?.canTestRoles);
   document.getElementById('testRoleSelect').value=me?.testRole||'';
   document.getElementById('testRoleNotice').textContent=me?.testRole
@@ -2687,6 +2694,8 @@ function showAppAfterLogin(){
 
 window.addEventListener('storage',e=>{if(e.key==='jwt'&&!e.newValue){accessToken=null;me=null;showLoggedOut();}});
 function showLoggedOut(){
+  document.getElementById('missingJournalAlert')?.classList.add('hidden');
+  document.getElementById('journalAlertPreviewControls')?.classList.add('hidden');
   document.getElementById('testRolePanel')?.classList.add('hidden');
   document.getElementById('myHoursPanel')?.classList.add('hidden');
   document.getElementById('Prijava')?.classList.remove('hidden');
@@ -3137,7 +3146,7 @@ function matPct(m){
 function renderMatSelectOptions(){
   const opts = (matStock||[])
     .slice()
-    .sort((a,b)=>(a.category||'').localeCompare(b.category||'') || (a.name||'').localeCompare(b.name||''))
+    .sort((a,b)=>(b.usageCount||0)-(a.usageCount||0))
     .map(m=>`<option value="${m.id}">${escapeHtml(m.category||'Ostalo')} • ${escapeHtml(m.name)} (${Number(m.qty||0)} ${escapeHtml(m.uom||'kos')})</option>`)
     .join('');
 
@@ -3153,7 +3162,7 @@ function renderMaterialTable(){
   const tb = document.getElementById('matTbody');
   if(!tb) return;
   const total=window.htPageMeta?.stock?.total??matStock.length;
-  const results=document.getElementById('matResults');if(results)results.textContent=`Prikazanih ${matStock.length} od ${total} materialov`;
+  const results=document.getElementById('matResults');if(results)results.textContent=`Prikazanih ${matStock.length} od ${total} materialov · najpogosteje uporabljeni najprej`;
   const selected=matStock.find(m=>m.id===matSelectedId);
   if(!selected)matSelectedId=null;
   const hint=document.getElementById('matSelectionHint');if(hint)hint.textContent=selected?'Izbrano: '+selected.name:'Za hitra dejanja izberi material.';
@@ -3666,6 +3675,10 @@ function updatePresenceButtons(entries){
 
 // === Projekti ===
 let prCache = [];            // seznam projektov
+function projectShowPage(page){
+  const manage=page==='manage'&&isOwnerCeoVodja();document.getElementById('tab-projects').classList.toggle('projects-show-manage',manage);
+  for(const [id,active]of [['projectsOverviewTab',!manage],['projectsManageTab',manage]]){const button=document.getElementById(id);button.classList.toggle('btn-primary',active);button.classList.toggle('btn-outline',!active);button.setAttribute('aria-pressed',String(active));}
+}
 let prOpenId = null;         // trenutno odprt projekt v modalu
 let prFilter = "all";        // all | active | paused | done
 
@@ -4557,6 +4570,21 @@ function resetLogForm(){
   if(saveBtn){ saveBtn.innerHTML = `<i class="fas fa-save mr-1"></i> Shrani vnos`; }
   document.getElementById("cancelEditLog")?.classList.add("hidden");
 }
+
+// Start the missing-day entry without silently overwriting an unfinished journal.
+window.prefillJournalReminder=function(date,projectId){
+  const project=projects.find(p=>p.id===projectId);
+  if(!project||!/^\d{4}-\d{2}-\d{2}$/.test(date))return toast('Projekt ali datum opozorila ni več na voljo. Osveži aplikacijo.',true);
+  const selector=document.getElementById('logProject'),dateInput=document.getElementById('logDate');
+  if(!editingLogId&&selector.value===projectId&&dateInput.value===date){selectTab('jobs');return true;}
+  const draft=editingLogId||Object.values(logObjectData).some(entry=>(entry.activity||'').trim()||(entry.materials||[]).some(m=>(m.name||'').trim()||Number(m.qty)>0))||['logTimeFrom','logTimeTo'].some(id=>document.getElementById(id)?.value)||document.getElementById('logMedia')?.files?.length;
+  if(draft&&!confirm('V obrazcu imaš nedokončan dnevnik. Ga zamenjam z vnosom za datum opozorila?'))return false;
+  resetLogForm();selectTab('jobs');
+  if(![...selector.options].some(option=>option.value===projectId)){const option=document.createElement('option');option.value=projectId;option.textContent=project.name;selector.append(option);}
+  selector.value=projectId;selector.dispatchEvent(new Event('change',{bubbles:true}));dateInput.value=date;
+  selector.closest('.card')?.scrollIntoView({behavior:'smooth',block:'start'});
+  document.querySelector('#logObjectEntries textarea')?.focus({preventScroll:true});return true;
+};
 
 // klik na Shrani/Posodobi
 document.getElementById("addLog")?.addEventListener("click", async ()=>{
@@ -5570,6 +5598,7 @@ function openMaterialFromAlert(){
 
 async function refreshAuthKpis(){
   if(!accessToken) return;
+  refreshMissingJournalAlert();
 
   // uporabi filter 'Moje ure' (če obstaja); drugače 5->5
   let fEl=document.getElementById('mhFrom'), tEl=document.getElementById('mhTo');
@@ -5647,17 +5676,23 @@ async function submitLeave(type){
   if(!document.getElementById('tab-plan')?.classList.contains('hidden'))updates.push(renderCalendar());
   await Promise.allSettled(updates);
 }
-let leavesPanelRows=[],leavesPanelInitialized=false;
+let leavesPanelRows=[],leavesPanelInitialized=false,leavesPage=1;
+const LEAVES_PAGE_SIZE=5;
 function leaveDateLabel(day){const parts=String(day||'').split('-');return parts.length===3?Number(parts[2])+'. '+Number(parts[1])+'. '+parts[0]:'—';}
 function renderLeavesRows(){
   const table=document.getElementById('leavesTable');if(!table)return;
   const status=document.getElementById('leavesStatusFilter').value,type=document.getElementById('leavesTypeFilter').value,email=document.getElementById('leavesEmployeeFilter').value;
   const rows=leavesPanelRows.filter(row=>(!status||row.status===status)&&(!type||row.type===type)&&(!email||row.email===email)).slice().sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending')||Number(b.ts)-Number(a.ts));
+  const pages=Math.max(1,Math.ceil(rows.length/LEAVES_PAGE_SIZE));leavesPage=Math.max(1,Math.min(leavesPage,pages));
+  const visibleRows=rows.slice((leavesPage-1)*LEAVES_PAGE_SIZE,leavesPage*LEAVES_PAGE_SIZE);
+  const nav=document.getElementById('leavesPagination');nav.hidden=pages<=1;
+  document.getElementById('leavesPageLabel').textContent=`Stran ${leavesPage} / ${pages} · ${rows.length} prošenj`;
+  document.getElementById('leavesPrev').disabled=leavesPage<=1;document.getElementById('leavesNext').disabled=leavesPage>=pages;
   const labels={pending:'V obravnavi',approved:'Odobreno',rejected:'Zavrnjeno'};
   for(const [key,id]of [['pending','leavesPendingCount'],['approved','leavesApprovedCount'],['rejected','leavesRejectedCount']])document.getElementById(id).textContent=leavesPanelRows.filter(row=>row.status===key).length;
-  document.getElementById('leavesResultInfo').textContent='Prikazanih '+rows.length+' od '+leavesPanelRows.length+' prošenj';
+  document.getElementById('leavesResultInfo').textContent='Prikazanih '+visibleRows.length+' od '+rows.length+' ustreznih prošenj';
   const manager=(me?.roles||[]).some(role=>['Owner','CEO','vodja'].includes(role));
-  table.innerHTML=rows.map(row=>`<tr class="leave-row">
+  table.innerHTML=visibleRows.map(row=>`<tr class="leave-row">
     <td class="leave-person" data-label="Zaposleni"><strong>${escapeHtml(row.name||row.email)}</strong><small>${escapeHtml(row.email||'')}</small></td>
     <td data-label="Vrsta">${row.type==='leave'?'Dopust':'Bolniška'}</td>
     <td class="leave-period" data-label="Obdobje"><span>${leaveDateLabel(row.from)}</span><span>do ${leaveDateLabel(row.to||row.from)}</span></td>
@@ -5671,12 +5706,13 @@ async function refreshLeavesPanel(){
   const table=document.getElementById('leavesTable');if(!table)return;
   if(!leavesPanelInitialized){
     leavesPanelInitialized=true;
-    for(const id of ['leavesStatusFilter','leavesTypeFilter','leavesEmployeeFilter'])document.getElementById(id).addEventListener('change',renderLeavesRows);
+    for(const id of ['leavesStatusFilter','leavesTypeFilter','leavesEmployeeFilter'])document.getElementById(id).addEventListener('change',()=>{leavesPage=1;renderLeavesRows();});
+    document.getElementById('leavesPrev').onclick=()=>{leavesPage--;renderLeavesRows();};document.getElementById('leavesNext').onclick=()=>{leavesPage++;renderLeavesRows();};
     document.getElementById('leavesRefresh').addEventListener('click',HTSaveGuard.wrap(refreshLeavesPanel,'leaves:refresh'));
   }
   document.getElementById('leavesNewRequest').classList.toggle('hidden',(me?.roles||[]).some(r=>['sp','s.p.','student','študent'].includes(r)));
   document.getElementById('leavesResultInfo').textContent='Nalagam prošnje …';
-  let rows;try{rows=await fetchJSON('/leaves');}catch(error){if(version!==refreshLeavesPanel.version)return;table.innerHTML='<tr class="leave-empty"><td colspan="6">'+escapeHtml(error.message||'Prošenj ni mogoče naložiti.')+'</td></tr>';document.getElementById('leavesResultInfo').textContent='Nalaganje ni uspelo. Poskusi znova z Osveži.';return;}
+  let rows;try{rows=await fetchJSON('/leaves');}catch(error){if(version!==refreshLeavesPanel.version)return;document.getElementById('leavesPagination').hidden=true;table.innerHTML='<tr class="leave-empty"><td colspan="6">'+escapeHtml(error.message||'Prošenj ni mogoče naložiti.')+'</td></tr>';document.getElementById('leavesResultInfo').textContent='Nalaganje ni uspelo. Poskusi znova z Osveži.';return;}
   if(version!==refreshLeavesPanel.version)return;
   leavesPanelRows=Array.isArray(rows)?rows:[];
   const select=document.getElementById('leavesEmployeeFilter'),previous=select.value;
