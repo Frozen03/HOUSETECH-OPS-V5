@@ -110,13 +110,10 @@ let materials = readJSON(P.materials, []);
 let materialTx = readJSON(P.materialTx, []);
 let materialNfcPending = readJSON(P.materialNfcPending, []);
 let presence  = readJSON(P.presence, []);
-// Migrate legacy object duplicates once, with an original backup; never hide a damaged jobs file.
-const journalLoad = require('./journal-migration').loadAndMigrateJobs(P.jobs, projects);
-let jobs      = journalLoad.jobs;
-if (journalLoad.changed) {
-  durable.record(P.jobs,jobs);
-  console.log('Dnevniki: pretvorba po projektih', JSON.stringify(journalLoad.report));
-}
+// Deployment inspection proposes changes; startup never rewrites journals.
+const journalParsed=fs.existsSync(P.jobs)?require('./journal-migration').parseJobs(fs.readFileSync(P.jobs,'utf8')):{jobs:[],recovered:false};
+let jobs=journalParsed.jobs;
+let journalReview;
 let leaves    = readJSON(P.leaves, []);
 let holidays  = readJSON(P.holidays, []);
 let todos     = readJSON(P.todos, []);
@@ -532,6 +529,7 @@ app.post("/auth/google/verify", async (req, res) => {
 
     const token = signJWT(email, u.roles || []);
     setSessionCookie(res,token);
+    journalReview.claim({email,roles:u.roles||[]});
     res.json({ access_token: token, user: { email, name: u.name || email, roles: u.roles || [] } });
   } catch (e) {
     console.error("Google verify error:", e.message);
@@ -546,8 +544,15 @@ app.get('/auth/config',(req,res)=>{
   res.json({googleClientId:GOOGLE_CLIENT_ID});
 });
 app.get('/health',(_req,res)=>res.json({ok:true}));
-function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0};}
+function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0,journalReviewPending:journalReview.claim(req.user)};}
 app.get('/auth/session',authRequired,(req,res)=>{setSessionCookie(res,req.accessToken);res.json(sessionUser(req));});
+app.get('/journal-alerts/missing-yesterday',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
+  res.json(require('./missing-journals').check({users,projects,jobs,leaves,readPlan:date=>readJSON(path.join(P.workplans,'plan-'+date.slice(0,7)+'.json'),{days:{}})}));
+});
+app.get('/journal-review',authRequired,requireRole(['Owner','CEO']),(req,res)=>res.json(journalReview.view(req.user)));
+app.post('/journal-review/confirm',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
+  try{res.json(journalReview.confirm(req.user,req.body));}catch(e){res.status(e.status||500).json({error:e.message});}
+});
 app.post('/auth/test-role',authRequired,(req,res)=>{
   if(!testRole.enabled())return res.status(404).json({error:'Testiranje vlog ni na voljo.'});
   const current=users[req.user.email];
@@ -892,7 +897,7 @@ app.get("/materials", authRequired, (req, res) => {
   // ohrani nazaj kompatibilnost, hkrati pa zagotovi polja za inventar
   materials = (materials || []).map(m => ensureMaterialShape(m));
   saveMaterials();
-  const q=String(req.query.q||'').toLowerCase();require('./paging').send(req,res,materials.filter(m=>!q||String(m.name||'').toLowerCase().includes(q)));
+  const q=String(req.query.q||'').toLowerCase();require('./paging').send(req,res,require('./material-usage').rank(materials,materialTx,jobs).filter(m=>!q||String(m.name||'').toLowerCase().includes(q)));
 });
 
 // obstojeÄŤi katalog upsert (za datalist pri dnevnikih)
@@ -914,7 +919,8 @@ app.get("/materials/stock", authRequired, (req, res) => {
   let list = (materials || []).map(m => ensureMaterialShape(m));
   if (category) list = list.filter(m => String(m.category || "").toLowerCase() === category.toLowerCase());
   if (q) list = list.filter(m => String(m.name || "").toLowerCase().includes(q));
-  list = list.sort((a,b)=> String(a.category||"").localeCompare(String(b.category||"")) || String(a.name||"").localeCompare(String(b.name||"")));
+  const selectedIds=new Set(list.map(m=>m.id));
+  list = require('./material-usage').rank(materials,materialTx,jobs).filter(m=>selectedIds.has(m.id));
   require('./paging').send(req,res,list,{categories:[...new Set(materials.map(m=>m.category||'Ostalo'))]});
 });
 
@@ -3039,6 +3045,17 @@ app.use((err,req,res,next)=>{if(!err)return next();res.status(400).json({error:e
 app.get("/nfc/material/:materialId", (req, res) => res.redirect(302,'/index.html?nfcMaterial='+encodeURIComponent(req.params.materialId)));
 app.use("/", express.static(WEB_DIR, { index: "index.html" }));
 app.get("/", (req, res) => res.sendFile(path.join(WEB_DIR, "index.html")));
+
+journalReview=require('./journal-review').create({
+  getJobs:()=>jobs,setJobs:rows=>{writeJSON(P.jobs,rows);jobs=rows;},getProjects:()=>projects,
+  getProtectedIds:()=>new Set([...finDocs,...workSettlements].flatMap(d=>d.sourceJobIds||[])),getUsers:()=>users,
+  readState:()=>readJSON(path.join(DATA_DIR,'journal-review.json'),null),
+  saveState:state=>writeJSON(path.join(DATA_DIR,'journal-review.json'),state),
+  backup:payload=>{const file=path.join(DATA_DIR,'backups','journal-review',payload.review.id+'.json');fs.mkdirSync(path.dirname(file),{recursive:true});writeJSON(file,payload);return file;},
+  deploymentId:process.env.RENDER_GIT_COMMIT||crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),
+  recovered:journalParsed.recovered
+});
+journalReview.start();
 
 durable.finishStartup().then(()=>app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
