@@ -18,6 +18,8 @@ const todoPolicy = require('../web/todo-policy');
 const journalDuplicates = require('./journal-duplicates');
 const journalGrouping = require('./journal-grouping');
 const createOnce=require('./create-once').create();
+const testRole=require('./test-role');
+const teamPolicy=require('./team-access');
 const {journalDay,workTimestamp,validDate}=require('./journal-date');
 const aiProvider=require('./v5-ai');
 const { contractor, noLeave, prepareJournalMaterials,materialPermissions } = require('./worker-policy');
@@ -76,6 +78,7 @@ fs.mkdirSync(path.join(DATA_DIR, "uploads"), { recursive: true });
 
 const P = {
   users:      path.join(DATA_DIR, "users.json"),
+  teams:      path.join(DATA_DIR, "teams.json"),
   projects:   path.join(DATA_DIR, "projects.json"),
   materials:  path.join(DATA_DIR, "materials.json"),
   materialTx: path.join(DATA_DIR, "material_tx.json"),
@@ -99,6 +102,9 @@ function writeJSON(file, data) {
 }
 
 let users     = readJSON(P.users, {});
+let teams=readJSON(P.teams,[]);
+const teamAccess=teamPolicy.create(()=>teams);
+const saveTeams=()=>writeJSON(P.teams,teams);
 let projects  = readJSON(P.projects, []);
 let materials = readJSON(P.materials, []);
 let materialTx = readJSON(P.materialTx, []);
@@ -142,7 +148,8 @@ function authRequired(req, res, next) {
     const payload = jwt.verify(token, JWT_SECRET,{algorithms:['HS256']});
     const current=users[payload.sub];
     if(!current||current.disabled|| (payload.scope&&payload.scope!=='access') || (payload.ver||0)!==(current.authVersion||0))return res.status(401).json({error:'AUTH_REQUIRED'});
-    req.user = { email: payload.sub, roles: current.roles || [] };
+    req.user = { email: payload.sub, roles: testRole.effective(current,payload.testRole) };
+    req.testRole=payload.testRole||null;
     req.accessToken=token;res.set('Cache-Control','no-store');
     next();
   } catch {
@@ -158,7 +165,7 @@ function requireRole(rolesAllowed) {
 }
 function hasManagerRole(user) {
   const roles = user?.roles || [];
-  return roles.includes("Owner") || roles.includes("CEO") || roles.includes("vodja");
+  return roles.includes("Owner") || roles.includes("CEO") || (roles.includes("vodja")&&teamAccess.led(user).length>0);
 }
 function hasAccountantRole(user){
   const roles = user?.roles || [];
@@ -366,6 +373,12 @@ const storage = multer.diskStorage({
 const upload = multer({ storage, limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
 app.use("/uploads",authRequired,(req,res,next)=>{
   if(/^\/(finance|incoming|generated)/i.test(req.path))return financeAccess(req,res,next);
+  if(teamPolicy.leaderRole(req.user)){
+    const projectId=req.path.match(/^\/projects\/([^/]+)/)?.[1];
+    if(projectId&&!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Ni dovoljenja.'});
+    const refs=jobs.filter(j=>(j.photos||[]).some(ph=>ph.url==='/uploads'+req.path));
+    if(refs.length&&!refs.some(j=>teamAccess.journal(req.user,j)))return res.status(403).json({error:'Ni dovoljenja.'});
+  }
   const ext=path.extname(req.path).toLowerCase();if(['.html','.htm','.svg','.js','.xml'].includes(ext))res.set('Content-Disposition','attachment');next();
 }, driveArchive.serve, express.static(path.join(DATA_DIR, "uploads"),{dotfiles:'deny',index:false}));
 
@@ -533,13 +546,38 @@ app.get('/auth/config',(req,res)=>{
   res.json({googleClientId:GOOGLE_CLIENT_ID});
 });
 app.get('/health',(_req,res)=>res.json({ok:true}));
-app.get('/auth/session',authRequired,(req,res)=>{setSessionCookie(res,req.accessToken);res.json({email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles});});
+function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0};}
+app.get('/auth/session',authRequired,(req,res)=>{setSessionCookie(res,req.accessToken);res.json(sessionUser(req));});
+app.post('/auth/test-role',authRequired,(req,res)=>{
+  const current=users[req.user.email];
+  if(!testRole.allowed(current))return res.status(403).json({error:'Testni preklop je na voljo samo Owner računu.'});
+  const role=req.body.role;
+  if(role!==null&&!testRole.roles.includes(role))return res.status(400).json({error:'Neveljavna testna vloga.'});
+  const token=jwt.sign({sub:req.user.email,scope:'access',ver:current.authVersion||0,...(role?{testRole:role}:{})},JWT_SECRET,{expiresIn:'12h',algorithm:'HS256'});
+  req.user.roles=testRole.effective(current,role);req.testRole=role;
+  setSessionCookie(res,token);res.json({access_token:token,user:sessionUser(req)});
+});
 app.post('/auth/logout',authRequired,(req,res)=>{users[req.user.email].authVersion=(users[req.user.email].authVersion||0)+1;saveUsers();res.clearCookie('housetech_session',{path:'/'});res.clearCookie('housetech_finance',{path:'/'});res.json({ok:true});});
 app.get('/tv/access',authRequired,(req,res)=>{
-  const allowed=(users[req.user.email]?.roles||[]).includes('TV');
+  const allowed=(req.user.roles||[]).includes('TV');
   res.status(allowed?200:403).json({allowed});
 });
-app.get("/users", authRequired, (req, res) => res.json(Object.fromEntries(Object.entries(users).map(([email,u])=>[email,{name:u.name||email,roles:u.roles||[],...(hasManagerRole(req.user)?{finance2faResetRequestedAt:u.finance2faResetRequestedAt}: {})}]))));
+app.get("/users",authRequired,(req,res)=>res.json(Object.fromEntries(Object.entries(users).filter(([email])=>!teamPolicy.leaderRole(req.user)||teamAccess.person(req.user,email)).map(([email,u])=>[email,{name:u.name||email,roles:u.roles||[],disabled:!!u.disabled,...(teamPolicy.globalAccess(req.user)?{finance2faResetRequestedAt:u.finance2faResetRequestedAt}:{})}]))));
+app.get('/teams',authRequired,(req,res)=>res.json(teamPolicy.globalAccess(req.user)?teams:teamAccess.led(req.user)));
+app.post('/teams',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
+  try{const row=teamPolicy.validate(req.body,teams,users,projects,crypto.randomUUID());teams.push(row);saveTeams();res.status(201).json(row);}catch(e){res.status(400).json({error:e.message});}
+});
+app.put('/teams/:id',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
+  const i=teams.findIndex(t=>t.id===req.params.id);if(i<0)return res.status(404).json({error:'Ekipa ne obstaja.'});
+  try{const row=teamPolicy.validate(req.body,teams,users,projects,req.params.id);teams[i]=row;saveTeams();res.json(row);}catch(e){res.status(400).json({error:e.message});}
+});
+app.delete('/teams/:id',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
+  const i=teams.findIndex(t=>t.id===req.params.id);if(i<0)return res.status(404).json({error:'Ekipa ne obstaja.'});teams.splice(i,1);saveTeams();res.status(204).end();
+});
+// Authorize direct project and journal URLs as well as list endpoints.
+app.use('/projects/:id',authRequired,(req,res,next)=>teamAccess.project(req.user,req.params.id)?next():res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'}));
+app.use('/jobs/:id',authRequired,(req,res,next)=>{const row=jobs.find(j=>j.id===req.params.id);return !row||teamAccess.journal(req.user,row)?next():res.status(403).json({error:'Dnevnik ne pripada tvoji ekipi.'});});
+
 app.post('/users/:email/finance-2fa/reset',authRequired,requireRole(['Owner','CEO']),(req,res,next)=>FINANCE_REQUIRE_2FA?finance2faRequired(req,res,next):next(),(req,res)=>{
   const email=String(req.params.email).toLowerCase(),u=users[email];
   if(!u)return res.status(404).json({error:'Uporabnik ne obstaja.'});
@@ -563,6 +601,7 @@ app.patch("/users/:email", authRequired, requireRole(["Owner", "CEO"]), (req, re
   const { name, roles } = req.body || {};
   if(Array.isArray(roles)&&roles.some(r=>typeof r!=='string'||!['Owner','CEO','vodja','zaposlen','zaposleni','študent','student','sp','s.p.','racunovodja','računovodja','Admin','admin','finance','TV'].includes(r)))return res.status(400).json({error:'Neveljavna pravica.'});
   if(Array.isArray(roles)&&(users[email].roles||[]).includes('Owner')&&!roles.includes('Owner')&&!Object.entries(users).some(([e,u])=>e!==email&&(u.roles||[]).includes('Owner')))return res.status(400).json({error:'Zadnjega Ownerja ni dovoljeno odstraniti.'});
+  if(Array.isArray(roles)&&teams.some(t=>t.leaderEmail===email)&&!roles.includes('vodja'))return res.status(400).json({error:'Uporabnik vodi ekipo. Najprej zamenjaj vodjo ekipe.'});
   if (typeof name === "string") users[email].name = name;
   if (Array.isArray(roles)) users[email].roles = roles;
   saveUsers();
@@ -573,6 +612,7 @@ app.delete("/users/:email", authRequired, requireRole(["Owner", "CEO"]), (req, r
   const email = decodeURIComponent(req.params.email).toLowerCase();
   if (!users[email]) return res.status(404).json({ error: "Ni uporabnika" });
   if ((users[email].roles || []).includes("Owner")) return res.status(403).json({ error: "Ownerja ni dovoljeno izbrisati." });
+  if(teams.some(t=>(t.members||[]).includes(email)))return res.status(400).json({error:'Uporabnik je član ekipe. Najprej ga odstrani iz ekipe.'});
   delete users[email];
   saveUsers();
   res.status(204).end();
@@ -586,7 +626,7 @@ function projectState(project){
   return 'active';
 }
 app.get("/projects", authRequired, (req,res)=>{
-  let rows=projects.filter(p=>hasManagerRole(req.user)||hasAccountantRole(req.user)||!p.locked);
+  let rows=projects.filter(p=>teamAccess.project(req.user,p.id)).filter(p=>hasManagerRole(req.user)||hasAccountantRole(req.user)||!p.locked);
   if(req.query.state&&req.query.state!=='all')rows=rows.filter(p=>projectState(p)===req.query.state);
   const order={active:0,paused:1,done:2};
   rows.sort((a,b)=>order[projectState(a)]-order[projectState(b)]);
@@ -662,7 +702,7 @@ app.delete("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, r
 app.get("/projects/:id/media", authRequired, (req, res) => {
   const id = req.params.id;
   const list = jobs
-    .filter(j => j.projectId === id)
+    .filter(j => j.projectId === id&&teamAccess.journal(req.user,j))
     .flatMap(j => Array.isArray(j.photos) ? j.photos.map(ph => ({ ...ph, __jts: j.ts, __jmail: j.email })) : [])
     .filter(ph => typeof ph?.url === "string" && (((ph.type || ph.mime || "").startsWith("image/")) || ((ph.type || ph.mime || "").startsWith("video/"))))
     .map(ph => ({
@@ -793,14 +833,15 @@ app.patch("/projects/:id/todos/:tid", authRequired, (req,res)=>{
   const i = todos.findIndex(t=>t.id===req.params.tid && t.projectId===req.params.id);
   if(i===-1) return res.status(404).json({ error:"Ni naloge" });
   if(typeof req.body?.text==='string'&&!req.body.text.trim())return res.status(400).json({error:'Vnesi besedilo naloge.'});
-  const reopenError=todoPolicy.transitionError(todos[i],req.body?.done);
+  if(!todoPolicy.canEdit(req.user)&&Object.keys(req.body||{}).some(key=>key!=='done'))return res.status(403).json({error:'Študent ne more urejati To-Do nalog.'});
+  const reopenError=todoPolicy.transitionError(todos[i],req.body?.done,Date.now(),req.user);
   if(reopenError)return res.status(403).json({error:reopenError,code:'TODO_REOPEN_WINDOW_CLOSED'});
   if(req.body.objectId!==undefined){if(!hasManagerRole(req.user))return res.status(403).json({error:'Objekt naloge določi vodja.'});const objectId=String(req.body.objectId||'');if(!projects.some(p=>p.id===req.params.id&&(!objectId||(p.objects||[]).some(o=>o.id===objectId))))return res.status(400).json({error:'Objekt ne pripada projektu.'});todos[i].objectId=objectId;}
 
   const { text, done } = req.body || {};
   if (typeof text === "string") todos[i].text = text.trim();
   if (typeof done === "boolean") {
-    todoPolicy.setDone(todos[i],done);
+    todoPolicy.setDone(todos[i],done,Date.now(),req.user);
   }
   if (req.body?.due)      todos[i].due      = new Date(req.body.due).getTime();
   if (typeof req.body?.priority !== "undefined") todos[i].priority = normalizePriority(req.body.priority);
@@ -1057,7 +1098,8 @@ app.get("/presence", authRequired, (req, res) => {
   const email = String(req.query.email || "");
   const projectId = String(req.query.projectId || "");
   const list = presence
-    .filter(p=>hasManagerRole(req.user)||hasAccountantRole(req.user)||p.email===req.user.email)
+    .filter(p=>(hasManagerRole(req.user)||hasAccountantRole(req.user)||p.email===req.user.email)&&(!teamPolicy.leaderRole(req.user)||teamAccess.person(req.user,p.email)))
+    .filter(p => !teamPolicy.leaderRole(req.user)||teamAccess.person(req.user,p.email))
     .filter(p => p.ts >= from && p.ts <= to)
     .filter(p => !email || p.email === email)
     .filter(p => !projectId || p.projectId === projectId)
@@ -1129,6 +1171,14 @@ function computePresenceHours(records){
   return { byProject, byEmployee, rows };
 }
 
+function visibleDuplicateConflicts(req,conflicts){
+  if(!teamPolicy.leaderRole(req.user))return conflicts;
+  return conflicts.map(c=>({...c,matches:c.matches.map(match=>{
+    const row=jobs.find(j=>j.id===match.jobId);
+    return row&&teamAccess.journal(req.user,row)?match:{employee:'Drug sodelavec',name:match.name,qty:match.qty,uom:match.uom,date:match.date};
+  })}));
+}
+
 // ---- JOURNALS EXPORT ----
 const ExcelJS = require("exceljs");
 
@@ -1143,6 +1193,7 @@ function filterJobsForExport(req) {
   const myEmail = req.user.email;
 
   let list = jobs
+    .filter(j => teamAccess.journal(req.user,j))
     .filter(j => j.ts >= from && j.ts <= to)
     .filter(j => !projectId || j.projectId === projectId);
 
@@ -1603,6 +1654,7 @@ function buildReportsPayload(req) {
 
   // prisotnost
   const presList = presence
+    .filter(p => !teamPolicy.leaderRole(req.user)||teamAccess.person(req.user,p.email))
     .filter(p => p.ts >= from && p.ts <= to)
     .filter(p => !projectId || p.projectId === projectId)
     .filter(p => !email || p.email === email);
@@ -1611,6 +1663,7 @@ function buildReportsPayload(req) {
 
   // dnevnik
   const jobsList = jobs
+    .filter(j => teamAccess.journal(req.user,j))
     .filter(j => j.ts >= from && j.ts <= to)
     .filter(j => !projectId || j.projectId === projectId)
     .filter(j => !email || j.email === email);
@@ -1635,7 +1688,7 @@ function buildReportsPayload(req) {
   const fromISOq = ymdLocalFromTs(from);
   const toISOq   = ymdLocalFromTs(to);
 
-  const leavesApproved = leaves.filter(l => l.status === "approved");
+  const leavesApproved = leaves.filter(l => l.status === "approved"&&teamAccess.person(req.user,l.email)&&(!email||l.email===email));
   const leavesInRange = leavesApproved.filter(l => {
     const lf = l.from;
     const lt = l.to || l.from;
@@ -1920,6 +1973,7 @@ app.post("/leaves", authRequired, (req, res) => {
   const { type, from, to, reason } = req.body || {};
   if (!['leave','sick'].includes(type || '')) return res.status(400).json({ error: "type mora biti 'leave' ali 'sick'" });
   if (!from) return res.status(400).json({ error: "Manjka 'from' (YYYY-MM-DD)" });
+  if(!validDate(from)||!validDate(to||from)||(to||from)<from)return res.status(400).json({error:'Izberi veljavno obdobje. Datum Do ne sme biti pred datumom Od.'});
   const item = { id: crypto.randomUUID(), email: req.user.email, name: (users[req.user.email]?.name) || req.user.email, type, from, to: to || from, reason: String(reason||'').slice(0, 500), status: 'pending', ts: Date.now() };
   leaves.push(item); saveLeaves();
   res.status(201).json(item);
@@ -1928,18 +1982,20 @@ app.post("/leaves", authRequired, (req, res) => {
 app.get("/leaves", authRequired, (req, res) => {
   const { status } = req.query || {};
   const isMgr = hasManagerRole(req.user);
-  let list = isMgr ? leaves.slice() : leaves.filter(l => l.email === req.user.email);
+  let list = leaves.filter(l=>teamAccess.person(req.user,l.email));
   if (status) list = list.filter(l => l.status === status);
   list.sort((a,b)=> b.ts - a.ts);
   res.json(list);
 });
 
 app.patch("/leaves/:id", authRequired, requireRole(["Owner","CEO","vodja"]), (req,res) => {
+  if(!hasManagerRole(req.user))return res.status(403).json({error:'Odsotnosti obravnava vodja ekipe ali skrbnik.'});
   const id = req.params.id;
   const { status } = req.body || {};
   if (!['approved','rejected','pending'].includes(status||'')) return res.status(400).json({ error: "status mora biti approved/rejected/pending" });
   const i = leaves.findIndex(l => l.id === id);
   if (i === -1) return res.status(404).json({ error: "Ni proĹˇnje" });
+  if(!teamAccess.person(req.user,leaves[i].email))return res.status(403).json({error:'Odsotnost ne pripada tvoji ekipi.'});
   leaves[i].status = status;
   leaves[i].moderatedBy = req.user.email;
   leaves[i].moderatedTs = Date.now();
@@ -2064,6 +2120,7 @@ app.post("/jobs", authRequired, (req, res) => {
   if (!projectId || !activity) return res.status(400).json({ error: "Manjka projectId ali activity" });
   if(!Number.isFinite(Number(hours))||Number(hours)<=0||Number(hours)>24)return res.status(400).json({error:'Vnesi veljavno število ur (več kot 0 in največ 24).'});
 
+  if(!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
   const isMgr = hasManagerRole(req.user);
   if (!isMgr && isProjectLocked(projectId)) {
     return res.status(403).json({ error: "Projekt je zaklenjen." });
@@ -2078,7 +2135,7 @@ app.post("/jobs", authRequired, (req, res) => {
   if(dateISO){if(!validDate(dateISO))return res.status(400).json({error:'Neveljaven datum dnevnika.'});tsVal=workTimestamp(dateISO);}
 
   const duplicateReview=journalDuplicates.review({fields,projectId,email,jobs,decisions:req.body.materialDuplicateDecisions});
-  if(duplicateReview.conflicts.length)return res.status(409).json({error:'Drug sodelavec je za ta objekt že vpisal enak ali podoben material. Preveri porabo.',code:'JOURNAL_MATERIAL_REVIEW_REQUIRED',conflicts:duplicateReview.conflicts});
+  if(duplicateReview.conflicts.length)return res.status(409).json({error:'Drug sodelavec je za ta objekt že vpisal enak ali podoben material. Preveri porabo.',code:'JOURNAL_MATERIAL_REVIEW_REQUIRED',conflicts:visibleDuplicateConflicts(req,duplicateReview.conflicts)});
   fields=duplicateReview.fields;
   const mats=fields.materials;
 
@@ -2134,6 +2191,7 @@ app.get("/jobs", authRequired, (req, res) => {
   const myEmail = req.user.email;
 
   let list = jobs
+    .filter(j => teamAccess.journal(req.user,j))
     .filter(j => j.ts >= from && j.ts <= to)
     .filter(j => !projectId || j.projectId === projectId);
 
@@ -2166,6 +2224,7 @@ app.put("/jobs/:id", authRequired, (req, res) => {
     if (!admin && !owner) return res.status(403).json({ error: "Ni dovoljenja" });
 
     const { projectId, objectId, activity, hours, materials: mats, photos, dateISO, timeFrom, timeTo } = req.body || {};
+    if(projectId&&!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
     if(dateISO&&!validDate(dateISO.trim()))return res.status(400).json({error:'Neveljaven datum dnevnika.'});
     let fields;
     try { fields = journalFields(prepareJournalMaterials({...j,...req.body}, {email:j.email,canUseOwn:contractor(users[j.email])||(j.materials||[]).some(m=>m.ownership==='own'),companyPrice:companyJournalPrice}), projects, { allowHistoricalProject: !projectId || projectId === j.projectId }); }
@@ -2181,7 +2240,7 @@ app.put("/jobs/:id", authRequired, (req, res) => {
     if(collision)return res.status(409).json({error:'Za isti projekt, datum in termin že obstaja drug dnevnik tega zaposlenega. Uredi obstoječi dnevnik.',code:'JOURNAL_INTERVAL_EXISTS',jobIds:[collision.id]});
 
     const duplicateReview=journalDuplicates.review({fields,projectId:projectId||j.projectId,email:j.email,jobs,baseline:j,decisions:req.body.materialDuplicateDecisions});
-    if(duplicateReview.conflicts.length)return res.status(409).json({error:'Drug sodelavec je za ta objekt že vpisal enak ali podoben material. Preveri porabo.',code:'JOURNAL_MATERIAL_REVIEW_REQUIRED',conflicts:duplicateReview.conflicts});
+    if(duplicateReview.conflicts.length)return res.status(409).json({error:'Drug sodelavec je za ta objekt že vpisal enak ali podoben material. Preveri porabo.',code:'JOURNAL_MATERIAL_REVIEW_REQUIRED',conflicts:visibleDuplicateConflicts(req,duplicateReview.conflicts)});
     fields=duplicateReview.fields;
 
     if (typeof projectId === "string" && projectId.trim()) j.projectId = projectId.trim();
@@ -2254,6 +2313,7 @@ function toEmailLike(val) {
 // ---- Workplan (meseÄŤni plan) ----
 
 function planTodoVisible(todo, user){
+  if(!teamAccess.project(user,todo.projectId))return false;
   if (isOwnerOrCEO(user) || hasManagerRole(user)) return true;
   const email = String(user?.email || "").toLowerCase();
   if (String(todo.by || "").toLowerCase() === email) return true;
@@ -2275,6 +2335,7 @@ app.post("/workplan/todos", authRequired, (req, res) => {
   const planId = String(req.body?.planId || "").trim();
   const projectId = String(req.body?.projectId || "").trim();
   const text = String(req.body?.text || "").trim();
+  if(!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
   if (!planId) return res.status(400).json({ error: "Manjka planId" });
   if (!text) return res.status(400).json({ error: "Manjka text" });
   const objectId=String(req.body.objectId||'');
@@ -2303,11 +2364,12 @@ app.patch("/workplan/todos/:tid", authRequired, (req, res) => {
   if (i === -1) return res.status(404).json({ error: "Ni naloge" });
   if (!planTodoVisible(todos[i], req.user)) return res.status(403).json({ error: "Ni dovoljenja" });
   if(typeof req.body?.text==='string'&&!req.body.text.trim())return res.status(400).json({error:'Vnesi besedilo naloge.'});
-  const reopenError=todoPolicy.transitionError(todos[i],req.body?.done);
+  if(!todoPolicy.canEdit(req.user)&&Object.keys(req.body||{}).some(key=>key!=='done'))return res.status(403).json({error:'Študent ne more urejati To-Do nalog.'});
+  const reopenError=todoPolicy.transitionError(todos[i],req.body?.done,Date.now(),req.user);
   if(reopenError)return res.status(403).json({error:reopenError,code:'TODO_REOPEN_WINDOW_CLOSED'});
   if (typeof req.body?.text === "string") todos[i].text = req.body.text.trim();
   if (typeof req.body?.done === "boolean") {
-    todoPolicy.setDone(todos[i],req.body.done);
+    todoPolicy.setDone(todos[i],req.body.done,Date.now(),req.user);
   }
   if (typeof req.body?.priority !== "undefined") todos[i].priority = normalizePriority(req.body.priority);
   saveTodos();
@@ -2315,8 +2377,10 @@ app.patch("/workplan/todos/:tid", authRequired, (req, res) => {
 });
 
 app.delete("/workplan/todos/:tid", authRequired, (req, res) => {
+  if(!todoPolicy.canEdit(req.user))return res.status(403).json({error:"Študent ne more brisati To-Do nalog."});
   const i = todos.findIndex(t => t.id === req.params.tid && t.planId);
   if (i === -1) return res.status(404).json({ error: "Ni naloge" });
+  if(!planTodoVisible(todos[i],req.user))return res.status(403).json({error:'Ni dovoljenja.'});
   const owner = String(todos[i].by || "").toLowerCase() === String(req.user.email || "").toLowerCase();
   if (!owner && !hasManagerRole(req.user) && !isOwnerOrCEO(req.user)) return res.status(403).json({ error: "Ni dovoljenja" });
   todos.splice(i, 1);
@@ -2346,7 +2410,7 @@ app.get("/workplan/month", authRequired, (req, res) => {
         }
         if (changed) writeJSON(planFile, raw);
       }
-      return res.json(raw || { days: {} });
+      return res.json(teamAccess.viewPlan(req.user,raw || { days: {} }));
     }
     res.json({ days: {} });
   } catch (e) {
@@ -2367,6 +2431,12 @@ app.put("/workplan/month", authRequired, (req, res) => {
     if (!current.days) current.days = {};
 
     const isManager = hasManagerRole(req.user);
+    if(teamPolicy.leaderRole(req.user)&&teamAccess.led(req.user).length){
+      try{
+        for(const items of Object.values(days))for(const item of items||[])if(!item.id)item.id=crypto.randomUUID();
+        const merged=teamAccess.mergePlan(req.user,current,days,yearMonth);writeJSON(planFile,merged);return res.json({success:true,mode:'team-merge'});
+      }catch(e){return res.status(403).json({error:e.message});}
+    }
     if (isManager) {
       const normalized = { days: {} };
       for (const dayKey of Object.keys(days)) {
@@ -2387,7 +2457,9 @@ app.put("/workplan/month", authRequired, (req, res) => {
       const max = Math.min(incomingArr.length, existingArr.length);
       for (let i = 0; i < max; i++) {
         const inc = incomingArr[i] || {};
-        const ex  = existingArr[i] || {};
+        const matched=existingArr.findIndex(item=>item.id&&item.id===inc.id);
+        if(matched<0)continue;
+        const ex  = existingArr[matched] || {};
         ex.people = Array.isArray(ex.people) ? ex.people.map(toEmailLike) : [];
         if (ex.people.includes(email)) {
           const incStatuses = inc.statuses || {};
@@ -2398,7 +2470,7 @@ app.put("/workplan/month", authRequired, (req, res) => {
             if (!(current === 'Opravljeno' && incoming !== 'Opravljeno')) {
               ex.statuses[email] = incoming;
             }
-            existingArr[i] = ex;
+            existingArr[matched] = ex;
           }
         }
       }
