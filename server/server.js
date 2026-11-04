@@ -14,6 +14,10 @@ const multer = require("multer");
 const crypto = require("crypto");
 
 const { journalFields } = require('./journal-core');
+const todoPolicy = require('../web/todo-policy');
+const journalDuplicates = require('./journal-duplicates');
+const journalGrouping = require('./journal-grouping');
+const createOnce=require('./create-once').create();
 const {journalDay,workTimestamp,validDate}=require('./journal-date');
 const aiProvider=require('./v5-ai');
 const { contractor, noLeave, prepareJournalMaterials,materialPermissions } = require('./worker-policy');
@@ -103,7 +107,10 @@ let presence  = readJSON(P.presence, []);
 // Migrate legacy object duplicates once, with an original backup; never hide a damaged jobs file.
 const journalLoad = require('./journal-migration').loadAndMigrateJobs(P.jobs, projects);
 let jobs      = journalLoad.jobs;
-if (journalLoad.changed) console.log('Dnevniki: pretvorba po projektih', JSON.stringify(journalLoad.report));
+if (journalLoad.changed) {
+  durable.record(P.jobs,jobs);
+  console.log('Dnevniki: pretvorba po projektih', JSON.stringify(journalLoad.report));
+}
 let leaves    = readJSON(P.leaves, []);
 let holidays  = readJSON(P.holidays, []);
 let todos     = readJSON(P.todos, []);
@@ -572,10 +579,21 @@ app.delete("/users/:email", authRequired, requireRole(["Owner", "CEO"]), (req, r
 });
 
 // ---- PROJECTS ----
-app.get("/projects", authRequired, (req,res)=>{let rows=projects.filter(p=>hasManagerRole(req.user)||hasAccountantRole(req.user)||!p.locked);if(req.query.state&&req.query.state!=='all')rows=rows.filter(p=>{const s=(p.status||p.state||'').toLowerCase(),state=p.completed||p.done||['done','completed','zaključen'].includes(s)?'done':p.paused||p.onHold||['paused','pavziran'].includes(s)?'paused':'active';return state===req.query.state;});require('./paging').send(req,res,rows);
+function projectState(project){
+  const status=(project.status||project.state||'').toLowerCase();
+  if(project.completed||project.done||['done','completed','zaključen'].includes(status))return 'done';
+  if(project.paused||project.onHold||['paused','pavziran'].includes(status))return 'paused';
+  return 'active';
+}
+app.get("/projects", authRequired, (req,res)=>{
+  let rows=projects.filter(p=>hasManagerRole(req.user)||hasAccountantRole(req.user)||!p.locked);
+  if(req.query.state&&req.query.state!=='all')rows=rows.filter(p=>projectState(p)===req.query.state);
+  const order={active:0,paused:1,done:2};
+  rows.sort((a,b)=>order[projectState(a)]-order[projectState(b)]);
+  require('./paging').send(req,res,rows);
 });
 
-app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
+app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), createOnce, (req, res) => {
   const name = String(req.body?.name || "").trim();
   const address = String(req.body?.address || "").trim();
   if (!name) return res.status(400).json({ error: "Manjka name" });
@@ -613,6 +631,16 @@ app.patch("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, re
   if (typeof paused !== "undefined") p.paused = !!paused;
   if (typeof status === "string")    p.status = status;
   if (typeof done !== "undefined")   p.done   = !!done;
+  // Keep current and legacy status flags consistent when closing or reopening.
+  if (typeof done === 'boolean') {
+    p.done = done;
+    p.completed = done;
+    p.paused = !done && paused === true;
+    p.onHold = false;
+    p.status = done ? 'done' : p.paused ? 'paused' : 'active';
+    p.state = p.status;
+    p.completedAt = done ? (p.completedAt || new Date().toISOString()) : null;
+  }
   if (Array.isArray(objects)) {
     p.objects = objects.map(o => ({ id: String(o?.id || crypto.randomUUID()), name: String(o?.name || "").trim() })).filter(o => o.name);
   }
@@ -723,7 +751,7 @@ if (isOwnerOrCEO(req.user)) {
 if(req.query.summary==='1')return res.json({total:visible.length,done:visible.filter(t=>t.done).length});let sorted=visible.filter(t=>!req.query.open||!t.done).filter(t=>!req.query.objectId||!t.objectId||t.objectId===req.query.objectId).sort((a,b)=>Number(a.done)-Number(b.done)||require('../web/task-priority').rank(require('../web/task-priority').effective(a))-require('../web/task-priority').rank(require('../web/task-priority').effective(b))||a.ts-b.ts);require('./paging').send(req,res,sorted);
 });
 
-app.post("/projects/:id/todos", authRequired, (req, res) => {
+app.post("/projects/:id/todos", authRequired, createOnce, (req, res) => {
   const text = String(req.body?.text || "").trim();
   if (!text) return res.status(400).json({ error: "Manjka text" });
   const objectId=String(req.body.objectId||'');if(!projects.some(p=>p.id===req.params.id&&(!objectId||(p.objects||[]).some(o=>o.id===objectId))))return res.status(400).json({error:'Izberi veljaven projekt in objekt.'});
@@ -764,13 +792,15 @@ app.post("/projects/:id/todos", authRequired, (req, res) => {
 app.patch("/projects/:id/todos/:tid", authRequired, (req,res)=>{
   const i = todos.findIndex(t=>t.id===req.params.tid && t.projectId===req.params.id);
   if(i===-1) return res.status(404).json({ error:"Ni naloge" });
+  if(typeof req.body?.text==='string'&&!req.body.text.trim())return res.status(400).json({error:'Vnesi besedilo naloge.'});
+  const reopenError=todoPolicy.transitionError(todos[i],req.body?.done);
+  if(reopenError)return res.status(403).json({error:reopenError,code:'TODO_REOPEN_WINDOW_CLOSED'});
   if(req.body.objectId!==undefined){if(!hasManagerRole(req.user))return res.status(403).json({error:'Objekt naloge določi vodja.'});const objectId=String(req.body.objectId||'');if(!projects.some(p=>p.id===req.params.id&&(!objectId||(p.objects||[]).some(o=>o.id===objectId))))return res.status(400).json({error:'Objekt ne pripada projektu.'});todos[i].objectId=objectId;}
 
   const { text, done } = req.body || {};
   if (typeof text === "string") todos[i].text = text.trim();
   if (typeof done === "boolean") {
-    todos[i].done = done;
-    todos[i].doneAt = done ? Date.now() : null;
+    todoPolicy.setDone(todos[i],done);
   }
   if (req.body?.due)      todos[i].due      = new Date(req.body.due).getTime();
   if (typeof req.body?.priority !== "undefined") todos[i].priority = normalizePriority(req.body.priority);
@@ -2030,8 +2060,9 @@ app.post("/jobs", authRequired, (req, res) => {
   try { fields = journalFields(prepareJournalMaterials(req.body || {}, {email:req.user.email,canUseOwn:contractor(req.user),companyPrice:companyJournalPrice}), projects); }
   catch(e){ return res.status(400).json({error:e.message}); }
   const { projectId, hours, photos: photosBody, timeFrom, timeTo } = req.body || {};
-  const { objectId, activity, materials: mats } = fields;
+  const { objectId, activity } = fields;
   if (!projectId || !activity) return res.status(400).json({ error: "Manjka projectId ali activity" });
+  if(!Number.isFinite(Number(hours))||Number(hours)<=0||Number(hours)>24)return res.status(400).json({error:'Vnesi veljavno število ur (več kot 0 in največ 24).'});
 
   const isMgr = hasManagerRole(req.user);
   if (!isMgr && isProjectLocked(projectId)) {
@@ -2046,12 +2077,18 @@ app.post("/jobs", authRequired, (req, res) => {
   const dateISO = (req.body && typeof req.body.dateISO === "string") ? req.body.dateISO.trim() : "";
   if(dateISO){if(!validDate(dateISO))return res.status(400).json({error:'Neveljaven datum dnevnika.'});tsVal=workTimestamp(dateISO);}
 
+  const duplicateReview=journalDuplicates.review({fields,projectId,email,jobs,decisions:req.body.materialDuplicateDecisions});
+  if(duplicateReview.conflicts.length)return res.status(409).json({error:'Drug sodelavec je za ta objekt že vpisal enak ali podoben material. Preveri porabo.',code:'JOURNAL_MATERIAL_REVIEW_REQUIRED',conflicts:duplicateReview.conflicts});
+  fields=duplicateReview.fields;
+  const mats=fields.materials;
+
   const service=centralCatalog.items.find(c=>c.id===req.body?.serviceCatalogId&&c.kind!=='MATERIAL'&&['h','ura'].includes(c.uom.toLowerCase()))||centralCatalog.items.find(c=>c.defaultWorkRate);
   if(req.body?.serviceCatalogId&&service?.id!==req.body.serviceCatalogId)return res.status(400).json({error:'Izbrana storitev ne obstaja v centralnem ceniku.'});
   const item = {
     id: crypto.randomUUID(),
     projectId,
     ...fields,
+    materialDuplicateReviews:duplicateReview.audit,
     objectId: String(objectId || ""),
     activity: String(activity).trim(),
     hours: Number(hours || 0),
@@ -2066,18 +2103,24 @@ app.post("/jobs", authRequired, (req, res) => {
     dateISO: dateISO || journalDay({ts:tsVal}),createdAt:Date.now()
   };
 
-  jobs.push(item);
+  const protectedIds=new Set([...finDocs,...workSettlements].flatMap(d=>d.sourceJobIds||[]));
+  const grouping=journalGrouping.planAppend(item,jobs,projects,protectedIds);
+  if(grouping.action==='conflict')return res.status(409).json({error:grouping.error,code:'JOURNAL_INTERVAL_EXISTS',jobIds:grouping.ids});
+  if(grouping.action==='unchanged')return res.status(200).json(grouping.job);
+  const savedItem=grouping.job;
+  if(grouping.action==='append')jobs[jobs.findIndex(j=>j.id===savedItem.id)]=savedItem;
+  else jobs.push(savedItem);
   saveJobs();
-  upsertMaterialsFromLogs(item.materials);
+  upsertMaterialsFromLogs(savedItem.materials);
 
   // samodejno odĹˇtej zalogo na podlagi materialov v dnevniku
   try {
-    applyJobMaterialsDelta([], item.materials, email, { jobId: item.id, projectId: item.projectId });
+    applyJobMaterialsDelta(grouping.previous?.materials||[], savedItem.materials, email, { jobId: savedItem.id, projectId: savedItem.projectId });
   } catch (e) {
     console.error("applyJobMaterialsDelta POST", e);
   }
 
-  res.status(201).json(item);
+  res.status(grouping.action==='append'?200:201).json(savedItem);
 });
 
 app.get("/jobs", authRequired, (req, res) => {
@@ -2133,6 +2176,14 @@ app.put("/jobs/:id", authRequired, (req, res) => {
       return res.status(403).json({ error: "Projekt je zaklenjen." });
     }
 
+    const updatedSlot={...j,...req.body,email:j.email,projectId:projectId||j.projectId};
+    const collision=jobs.find(other=>other.id!==j.id&&journalGrouping.sameInterval(updatedSlot,other));
+    if(collision)return res.status(409).json({error:'Za isti projekt, datum in termin že obstaja drug dnevnik tega zaposlenega. Uredi obstoječi dnevnik.',code:'JOURNAL_INTERVAL_EXISTS',jobIds:[collision.id]});
+
+    const duplicateReview=journalDuplicates.review({fields,projectId:projectId||j.projectId,email:j.email,jobs,baseline:j,decisions:req.body.materialDuplicateDecisions});
+    if(duplicateReview.conflicts.length)return res.status(409).json({error:'Drug sodelavec je za ta objekt že vpisal enak ali podoben material. Preveri porabo.',code:'JOURNAL_MATERIAL_REVIEW_REQUIRED',conflicts:duplicateReview.conflicts});
+    fields=duplicateReview.fields;
+
     if (typeof projectId === "string" && projectId.trim()) j.projectId = projectId.trim();
     if (typeof objectId === "string") j.objectId = objectId.trim();
     if (typeof activity === "string") j.activity = activity.trim();
@@ -2142,6 +2193,7 @@ app.put("/jobs/:id", authRequired, (req, res) => {
     if (Array.isArray(mats)) j.materials = mats;
     if (Array.isArray(photos)) j.photos = photos;
     if (fields) Object.assign(j, fields);
+    if(duplicateReview.audit.length)j.materialDuplicateReviews=[...(j.materialDuplicateReviews||[]),...duplicateReview.audit.map(a=>({...a,reviewedBy:req.user.email}))];
 
     if (typeof dateISO === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateISO.trim())) {
       j.dateISO=dateISO.trim();j.ts=workTimestamp(j.dateISO);
@@ -2250,10 +2302,12 @@ app.patch("/workplan/todos/:tid", authRequired, (req, res) => {
   const i = todos.findIndex(t => t.id === req.params.tid && t.planId);
   if (i === -1) return res.status(404).json({ error: "Ni naloge" });
   if (!planTodoVisible(todos[i], req.user)) return res.status(403).json({ error: "Ni dovoljenja" });
+  if(typeof req.body?.text==='string'&&!req.body.text.trim())return res.status(400).json({error:'Vnesi besedilo naloge.'});
+  const reopenError=todoPolicy.transitionError(todos[i],req.body?.done);
+  if(reopenError)return res.status(403).json({error:reopenError,code:'TODO_REOPEN_WINDOW_CLOSED'});
   if (typeof req.body?.text === "string") todos[i].text = req.body.text.trim();
   if (typeof req.body?.done === "boolean") {
-    todos[i].done = req.body.done;
-    todos[i].doneAt = req.body.done ? Date.now() : null;
+    todoPolicy.setDone(todos[i],req.body.done);
   }
   if (typeof req.body?.priority !== "undefined") todos[i].priority = normalizePriority(req.body.priority);
   saveTodos();

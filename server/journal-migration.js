@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { journalFields } = require('./journal-core');
+const {journalDay}=require('./journal-date');
 
 function parseJobs(raw) {
   const text = raw.replace(/^\uFEFF/, '').trim();
@@ -24,14 +25,14 @@ function parseJobs(raw) {
   return { jobs: parsed, recovered };
 }
 
-const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Ljubljana', year:'numeric', month:'2-digit', day:'2-digit' });
 const totalHours = jobs => Math.round(jobs.reduce((s,j) => s + Number(j.hours || 0), 0) * 100) / 100;
 function mergeLegacyJobs(jobs, projects, protectedIds = new Set()) {
   const buckets = new Map(), replacements = new Map(), removed = new Set(), groups = [], skipped = [];
   for (const j of jobs) {
     if (Array.isArray(j.objectEntries) || !j.objectId || !j.email || !j.projectId || !j.activity?.trim() || Number(j.hours) <= 0 ||
         !/^\d{2}:\d{2}$/.test(j.timeFrom || '') || !/^\d{2}:\d{2}$/.test(j.timeTo || '')) continue;
-    const key = JSON.stringify([j.email,j.projectId,dayFormat.format(new Date(Number(j.ts))),j.timeFrom,j.timeTo,Number(j.hours)]);
+    if(!journalDay(j))continue;
+    const key = JSON.stringify([j.email,j.projectId,journalDay(j),j.timeFrom,j.timeTo,Number(j.hours)]);
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(j);
   }
@@ -52,7 +53,7 @@ function mergeLegacyJobs(jobs, projects, protectedIds = new Set()) {
     replacements.set(first.id, { ...first, ...fields, photos, mergedJobIds:ids, journalMigrationVersion:1 });
     group.slice(1).forEach(j => removed.add(j.id));
     groups.push({ id:first.id, sourceIds:ids, employee:first.employee || first.email, email:first.email,
-      projectId:first.projectId, date:dayFormat.format(new Date(Number(first.ts))),
+      projectId:first.projectId, date:journalDay(first),
       hoursBefore:totalHours(group), hoursAfter:Number(first.hours) });
   }
   const result = jobs.filter(j => !removed.has(j.id)).map(j => replacements.get(j.id) || j);
@@ -64,9 +65,11 @@ function loadAndMigrateJobs(file, projects, { apply = true } = {}) {
   if (!fs.existsSync(file)) return { jobs:[], report:{ groups:[], skipped:[] }, changed:false };
   const raw = fs.readFileSync(file, 'utf8');
   const parsed = parseJobs(raw);
-  const docsFile = path.join(path.dirname(file), 'finance_docs.json');
   // Refuse migration if finance references cannot be checked.
-  const docs = fs.existsSync(docsFile) ? JSON.parse(fs.readFileSync(docsFile,'utf8').replace(/^\uFEFF/,'')) : [];
+  const docs = ['finance_docs.json','finance_work_settlements.json'].flatMap(name=>{
+    const source=path.join(path.dirname(file),name);
+    return fs.existsSync(source)?JSON.parse(fs.readFileSync(source,'utf8').replace(/^\uFEFF/,'')):[];
+  });
   const protectedIds = new Set(docs.flatMap(d => d.sourceJobIds || []));
   const result = mergeLegacyJobs(parsed.jobs, projects, protectedIds);
   result.changed = parsed.recovered || result.report.groups.length > 0;
