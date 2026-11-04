@@ -113,7 +113,7 @@ let presence  = readJSON(P.presence, []);
 // Deployment inspection proposes changes; startup never rewrites journals.
 const journalParsed=fs.existsSync(P.jobs)?require('./journal-migration').parseJobs(fs.readFileSync(P.jobs,'utf8')):{jobs:[],recovered:false};
 let jobs=journalParsed.jobs;
-let journalReview;
+let journalReminders;
 let leaves    = readJSON(P.leaves, []);
 let holidays  = readJSON(P.holidays, []);
 let todos     = readJSON(P.todos, []);
@@ -529,7 +529,6 @@ app.post("/auth/google/verify", async (req, res) => {
 
     const token = signJWT(email, u.roles || []);
     setSessionCookie(res,token);
-    journalReview.claim({email,roles:u.roles||[]});
     res.json({ access_token: token, user: { email, name: u.name || email, roles: u.roles || [] } });
   } catch (e) {
     console.error("Google verify error:", e.message);
@@ -544,15 +543,19 @@ app.get('/auth/config',(req,res)=>{
   res.json({googleClientId:GOOGLE_CLIENT_ID});
 });
 app.get('/health',(_req,res)=>res.json({ok:true}));
-function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0,journalReviewPending:journalReview.claim(req.user)};}
+function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0,canPreviewJournalAlerts:testRole.allowed(users[req.user.email])};}
 app.get('/auth/session',authRequired,(req,res)=>{setSessionCookie(res,req.accessToken);res.json(sessionUser(req));});
-app.get('/journal-alerts/missing-yesterday',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
-  res.json(require('./missing-journals').check({users,projects,jobs,leaves,readPlan:date=>readJSON(path.join(P.workplans,'plan-'+date.slice(0,7)+'.json'),{days:{}})}));
+app.get('/journal-alerts',authRequired,(req,res)=>res.json(journalReminders.view(req.user)));
+app.post('/journal-alerts/dismiss',authRequired,(req,res)=>{try{res.json(journalReminders.dismiss(req.user,req.body||{}));}catch(error){res.status(error.status||500).json({error:error.message});}});
+app.post('/journal-alerts/restore',authRequired,(req,res)=>{try{res.json(journalReminders.restore(req.user,req.body||{}));}catch(error){res.status(error.status||500).json({error:error.message});}});
+app.get('/journal-alerts/preview',authRequired,(req,res)=>{
+  if(!testRole.allowed(users[req.user.email]))return res.status(404).json({error:'Predogled je na voljo samo v lokalnem testiranju.'});
+  const scope=req.query.scope==='personal'?'personal':'organization',date=require('./journal-reminders').addDays(require('./journal-reminders').localDay(Date.now()),scope==='personal'?-1:-2);
+  const sample=[{email:'test-worker@example.invalid',name:'TEST – Zaposleni',projectIds:['test-project'],projectNames:['TEST – Naselje'],date},{email:'test-manager@example.invalid',name:'TEST – Vodja',projectIds:['test-project'],projectNames:['TEST – Prenova'],date},{email:'test-student@example.invalid',name:'TEST – Študent',projectIds:['test-project'],projectNames:['TEST – Naselje'],date},{email:'test-sp@example.invalid',name:'TEST – s.p.',projectIds:['test-project'],projectNames:['TEST – Montaža'],date}];
+  const alerts=scope==='personal'?[{...sample[0],name:'TEST – Tvoj manjkajoči dnevnik'}]:sample;
+  res.json({demo:true,scope,delayDays:scope==='personal'?1:2,count:alerts.length,alerts:alerts.map((a,i)=>({...a,id:'demo-'+i})),dismissedCount:0,dismissedAlerts:[],lastRunAt:Date.now(),nextRunAt:require('./journal-reminders').nextRun()});
 });
-app.get('/journal-review',authRequired,requireRole(['Owner','CEO']),(req,res)=>res.json(journalReview.view(req.user)));
-app.post('/journal-review/confirm',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
-  try{res.json(journalReview.confirm(req.user,req.body));}catch(e){res.status(e.status||500).json({error:e.message});}
-});
+app.all(['/journal-review','/journal-review/check','/journal-review/confirm','/journal-alerts/missing-yesterday'],authRequired,(req,res)=>res.status(410).json({error:'Ročni pregled je odstranjen. Samodejno preverjanje dnevnikov poteka ob 01:00 po slovenskem času.'}));
 app.post('/auth/test-role',authRequired,(req,res)=>{
   if(!testRole.enabled())return res.status(404).json({error:'Testiranje vlog ni na voljo.'});
   const current=users[req.user.email];
@@ -3046,19 +3049,19 @@ app.get("/nfc/material/:materialId", (req, res) => res.redirect(302,'/index.html
 app.use("/", express.static(WEB_DIR, { index: "index.html" }));
 app.get("/", (req, res) => res.sendFile(path.join(WEB_DIR, "index.html")));
 
-journalReview=require('./journal-review').create({
-  getJobs:()=>jobs,setJobs:rows=>{writeJSON(P.jobs,rows);jobs=rows;},getProjects:()=>projects,
-  getProtectedIds:()=>new Set([...finDocs,...workSettlements].flatMap(d=>d.sourceJobIds||[])),getUsers:()=>users,
-  readState:()=>readJSON(path.join(DATA_DIR,'journal-review.json'),null),
-  saveState:state=>writeJSON(path.join(DATA_DIR,'journal-review.json'),state),
-  backup:payload=>{const file=path.join(DATA_DIR,'backups','journal-review',payload.review.id+'.json');fs.mkdirSync(path.dirname(file),{recursive:true});writeJSON(file,payload);return file;},
-  deploymentId:process.env.RENDER_GIT_COMMIT||crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),
-  recovered:journalParsed.recovered
+const remindersModule=require('./journal-reminders');
+journalReminders=remindersModule.create({
+  getUsers:()=>users,getProjects:()=>projects,getJobs:()=>jobs,getLeaves:()=>leaves,
+  readPlan:date=>readJSON(path.join(P.workplans,'plan-'+date.slice(0,7)+'.json'),{days:{}}),
+  readState:()=>readJSON(path.join(DATA_DIR,'journal-reminders.json'),null),
+  saveState:state=>writeJSON(path.join(DATA_DIR,'journal-reminders.json'),state)
 });
-journalReview.start();
-
-durable.finishStartup().then(()=>app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
-  console.log(`Serving WEB from: ${WEB_DIR}`);
-  console.log(`DATA dir: ${DATA_DIR}`);
-})).catch(async e=>{console.error("Zagon baze ni uspel:",e.message);await durable.close().catch(()=>{});process.exitCode=1;});
+const reminderScheduler=remindersModule.scheduler({run:now=>journalReminders.runDue(now),exclusive:durable.exclusive,onError:error=>console.error('Preverjanje neoddanih dnevnikov ni uspelo:',error.message)});
+durable.finishStartup().then(async()=>{
+  await reminderScheduler.start();
+  return app.listen(PORT,()=>{
+    console.log(`Server running on http://localhost:${PORT}`);
+    console.log(`Serving WEB from: ${WEB_DIR}`);
+    console.log(`DATA dir: ${DATA_DIR}`);
+  });
+}).catch(async e=>{console.error('Zagon baze ni uspel:',e.message);await durable.close().catch(()=>{});process.exitCode=1;});
