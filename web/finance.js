@@ -105,6 +105,13 @@
     return data;
   }
 
+  // Each guarded action owns a specific save workflow; requests themselves stay unchanged.
+  saveDocument=HTSaveGuard.wrap(saveDocument,'finance:document',()=>[$('#saveDraftBtn'),$('#issueDocBtn')]);
+  saveSettings=HTSaveGuard.wrap(saveSettings,'finance:settings');
+  savePayroll=HTSaveGuard.wrap(savePayroll,'finance:payroll');
+  saveMaterialPrice=HTSaveGuard.wrap(saveMaterialPrice,'finance:material-price');
+  saveTransactions=HTSaveGuard.wrap(saveTransactions,'finance:transactions');
+  saveReceived=HTSaveGuard.wrap(saveReceived,'finance:received');
   let themeTimer=null;
   function applyTheme(){
     houseApplyTheme();
@@ -750,7 +757,7 @@
     $("#entityTitle").textContent = title;
     $("#entityBody").innerHTML = fields.map(f=>`<label class="field ${f.wide?"wide":""}"><span>${esc(f.label)}</span>${f.type==="textarea" ? `<textarea id="${f.id}" rows="3">${esc(f.value||"")}</textarea>` : `<input id="${f.id}" type="${f.type||"text"}" value="${esc(f.value||"")}" />`}</label>`).join("");
     $("#modalBackdrop").classList.remove("hidden"); $("#entityModal").classList.remove("hidden");
-    $("#entitySave").onclick = async()=>{try{await onSave();closeEntity();}catch(e){toast(e.data?.message||e.data?.error||e.message,true);}};
+    $("#entitySave").onclick = HTSaveGuard.wrap(async()=>{try{await onSave();closeEntity();}catch(e){toast(e.data?.message||e.data?.error||e.message,true);}},'finance:entity',()=>$('#entitySave'));
   }
   function closeEntity(){ $("#modalBackdrop").classList.add("hidden"); $("#entityModal").classList.add("hidden"); }
   function openCustomerModal(c={}){
@@ -883,7 +890,7 @@
   }
   document.addEventListener("DOMContentLoaded", init);
 
-  $('#addTxBtn')?.addEventListener('click',async()=>{ const description=prompt('Opis transakcije:'); if(!description)return; const amount=toNum(prompt('Znesek EUR:')); if(!amount)return; const type=(prompt('Tip: priliv ali odliv?','odliv')||'odliv').toLowerCase().startsWith('p')?'in':'out'; const category=prompt('Kategorija (material, gorivo, trgovina, plača, drugo):','drugo')||'drugo'; state.transactions.push({id:uid(),date:today(),description,amount:Math.abs(amount),type,category}); await saveTransactions(); });
+  $('#addTxBtn')?.addEventListener('click',HTSaveGuard.wrap(async()=>{ const description=prompt('Opis transakcije:'); if(!description)return; const amount=toNum(prompt('Znesek EUR:')); if(!amount)return; const type=(prompt('Tip: priliv ali odliv?','odliv')||'odliv').toLowerCase().startsWith('p')?'in':'out'; const category=prompt('Kategorija (material, gorivo, trgovina, plača, drugo):','drugo')||'drugo'; state.transactions.push({id:uid(),date:today(),description,amount:Math.abs(amount),type,category}); await saveTransactions(); },'finance:add-transaction'));
   document.addEventListener('click',async e=>{ const a=e.target.closest('[data-del-tx]'); if(a){state.transactions=state.transactions.filter(x=>x.id!==a.dataset.delTx);await saveTransactions();} const edit=e.target.closest('[data-edit-rec]');if(edit){openReceivedModal(state.received.find(x=>x.id===edit.dataset.editRec));return;}const b=e.target.closest('[data-del-rec]'); if(b){state.received=state.received.filter(x=>x.id!==b.dataset.delRec);await saveReceived();} });
   function openReceivedModal(data={}){
     if(data.source==='pdf'&&!data.recognizedInvoiceNo)data={...data,recognizedInvoiceNo:data.no||''};

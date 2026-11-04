@@ -414,7 +414,7 @@ body:not(.dark-mode) .project-card [class*="bg-gray-700"]{background:#e9e5de!imp
 body:not(.dark-mode) .card{border-color:#34312d}
 body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color:#171512}body:not(.dark-mode) .project-card [class*="text-blue"]{color:#1d4ed8}body:not(.dark-mode) .project-card [class*="text-green"]{color:#166534}</style>
 <link rel="stylesheet" href="./day-theme.css">
-<script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./day-theme.js"></script>
+<script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script>
 </head>
 <body>
 <!-- Toast obvestilo o shranjevanju -->
@@ -640,9 +640,9 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
       <h2 class="text-lg font-semibold mb-3">
         <i class="fas fa-sitemap mr-2 text-blue-500"></i>Projekti
       </h2>
-      <div class="flex gap-2 mb-3">
-        <input id="admProjectName" class="flex-1" placeholder="Dodaj nov projekt" />
-        <button id="admAddProject" class="btn btn-primary">
+      <div class="project-admin-add">
+        <input id="admProjectName" placeholder="Dodaj nov projekt" aria-label="Ime novega projekta" />
+        <button id="admAddProject" class="btn btn-primary" aria-label="Dodaj projekt" title="Dodaj projekt">
           <i class="fas fa-plus"></i>
         </button>
       </div>
@@ -652,6 +652,67 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 </section>
   
 
+<dialog id="journalMaterialDialog" class="project-edit-dialog journal-material-dialog" aria-labelledby="journalMaterialTitle">
+  <form id="journalMaterialForm">
+    <header class="project-edit-header">
+      <h2 id="journalMaterialTitle">Preveri porabo materiala</h2>
+      <p>Drug sodelavec je na istem objektu že vpisal enak ali podoben material. Preveri tudi datum prejšnjega vpisa.</p>
+    </header>
+    <div id="journalMaterialConflicts" class="journal-material-conflicts"></div>
+    <footer class="project-edit-footer">
+      <button type="button" class="btn btn-outline" onclick="document.getElementById('journalMaterialDialog').close()">Prekliči shranjevanje</button>
+      <button type="submit" class="btn btn-primary">Potrdi in shrani dnevnik</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="todoEditDialog" class="project-edit-dialog" aria-labelledby="todoEditTitle">
+  <form id="todoEditForm">
+    <header class="project-edit-header">
+      <button type="button" class="project-edit-close" onclick="closeTodoEditor()" aria-label="Zapri urejanje naloge">×</button>
+      <h2 id="todoEditTitle">Uredi nalogo</h2>
+      <p>Popravi besedilo, prioriteto in objekt naloge.</p>
+    </header>
+    <div class="project-edit-fields">
+      <label for="todoEditText">Besedilo naloge *</label>
+      <textarea id="todoEditText" required rows="3"></textarea>
+      <label for="todoEditPriority">Prioriteta</label>
+      <select id="todoEditPriority"><option>Nizka</option><option>Srednja</option><option>Visoka</option></select>
+      <div id="todoEditObjectWrap">
+        <label for="todoEditObject">Objekt</label>
+        <select id="todoEditObject"></select>
+      </div>
+      <p id="todoEditError" class="project-edit-error" role="alert" hidden></p>
+    </div>
+    <footer class="project-edit-footer">
+      <button type="button" class="btn btn-outline" onclick="closeTodoEditor()">Prekliči</button>
+      <button id="todoEditSave" type="submit" class="btn btn-primary">Shrani spremembe</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="projectEditDialog" class="project-edit-dialog" aria-labelledby="projectEditTitle" aria-describedby="projectEditDescription">
+  <form id="projectEditForm">
+    <header class="project-edit-header">
+      <div class="project-edit-icon"><i class="fas fa-pen" aria-hidden="true"></i></div>
+      <button type="button" class="project-edit-close" onclick="closeProjectEditor()" aria-label="Zapri urejanje">×</button>
+      <h2 id="projectEditTitle">Uredi projekt</h2>
+      <p id="projectEditDescription">Posodobi naziv in lokacijo projekta.</p>
+    </header>
+    <div class="project-edit-fields">
+      <label for="projectEditName">Naziv projekta <span aria-hidden="true">*</span></label>
+      <input id="projectEditName" name="name" required placeholder="Npr. Naselje Pod hribom" autocomplete="off" />
+      <label for="projectEditAddress">Naslov <span class="project-edit-optional">Neobvezno</span></label>
+      <input id="projectEditAddress" name="address" placeholder="Ulica, hišna številka in kraj" autocomplete="off" />
+      <p id="projectEditError" class="project-edit-error" role="alert" hidden></p>
+    </div>
+    <footer class="project-edit-footer">
+      <button id="projectEditCancel" type="button" class="btn btn-outline" onclick="closeProjectEditor()">Prekliči</button>
+      <button id="projectEditSave" type="submit" class="btn btn-primary">Shrani spremembe</button>
+    </footer>
+  </form>
+</dialog>
+
 <!-- Modal projekta: datoteke + media iz dnevnikov -->
 <div id="projectModal" class="fixed inset-0 z-[120] hidden">
   <button class="absolute inset-0 bg-black/50" onclick="closeProjectModal()"></button>
@@ -659,6 +720,10 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     <div class="w-full sm:max-w-4xl card relative rounded-t-2xl sm:rounded-2xl max-h-[90vh] overflow-y-auto">
       <button class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" onclick="closeProjectModal()"><i class="fas fa-times"></i></button>
       <h3 id="pmTitle" class="text-lg font-semibold mb-3"><i class="fas fa-folder-open mr-2 text-blue-500"></i></h3>
+      <div class="flex items-center gap-2 mb-4">
+        <span id="pmProjectStatus"></span>
+        <button id="pmCompleteProject" type="button" class="btn btn-outline hidden"></button>
+      </div>
 
       <div id="projObjectsWrap" class="mb-4 hidden">
         <div class="flex items-center justify-between gap-2 mb-2">
@@ -930,7 +995,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 
         <div class="flex justify-end gap-2">
           <button class="btn btn-outline" onclick="qjClose()"><i class="fas fa-ban mr-1"></i> Prekliči</button>
-          <button class="btn btn-primary" onclick="qjSave()"><i class="fas fa-save mr-1"></i> Shrani vnos</button>
+          <button id="qjSaveBtn" class="btn btn-primary" onclick="qjSave()"><i class="fas fa-save mr-1"></i> Shrani vnos</button>
         </div>
       </div>
     </div>
@@ -1468,7 +1533,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     </div>
   </section>
 
-  <footer class="mt-10 text-xs text-center" style="color:var(--muted)">© HOUSETECH</footer>
+  <footer id="appFooter" class="mt-10 text-xs text-center" style="color:var(--muted)">© HOUSETECH</footer>
 </div>
 
 <!-- ================= TV SCREEN (FULLSCREEN) ================= -->
@@ -1522,6 +1587,10 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 <!-- ================= /TV SCREEN ================= -->
 
 <script>
+// Lock only explicit save/delete actions, including their complete async workflow.
+for(const name of ['saveMatNew','saveMatOut','saveMatEdit','qjSave','addProjectObject','renameProjectObject','deleteProjectObject','deleteProjectFile','deleteLog','deleteTodo','setTodoObject','toggleTodo','pmSaveTodo','pmDeleteTodo','submitLeave','setLeaveStatus','admToggleTv','admReset2fa','admDelUser','admToggleLock','admTogglePause','admToggleComplete','admDelProject','confirmNfcPending','cancelNfcPending']){
+  if(typeof window[name]==='function')window[name]=HTSaveGuard.wrap(window[name],'ops:'+name);
+}
 /* ===== Samodejna dnevna tema ===== */
 let houseThemeTimer=null;
 function applyHouseTheme(){houseApplyTheme();if(houseThemeTimer)clearTimeout(houseThemeTimer);houseThemeTimer=setTimeout(applyHouseTheme,15*60*1000);}
@@ -1637,6 +1706,8 @@ function toast(message, isError=false) {
 
 async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toastError=true } = {}) {
   const h = { ...headers };
+  // Only these two create routes opt in to server-side replay protection.
+  if(method==='POST'&&(/^\/projects$/.test(url)||/^\/projects\/[^/]+\/todos$/.test(url)))h['Idempotency-Key']=h['Idempotency-Key']||HTSaveGuard.key();
   if (auth) h.Authorization = h.Authorization || ('Bearer ' + (accessToken || ''));
   const finToken=localStorage.getItem('finance_token');if(finToken)h['X-Finance-Token']=finToken;
   let b = body;
@@ -1670,6 +1741,11 @@ async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toast
     catch { data = { raw: text }; }
   }
 
+  if (res.status===409 && data.code==='JOURNAL_MATERIAL_REVIEW_REQUIRED') {
+    const decisions=await confirmJournalMaterials(data.conflicts);
+    if(!decisions)throw new Error('Shranjevanje preklicano. Dnevnik ni shranjen.');
+    return fetchJSON(url,{method,headers,auth,toastError,body:{...body,materialDuplicateDecisions:{...(body.materialDuplicateDecisions||{}),...decisions}}});
+  }
   if (!res.ok) {
     const err = new Error(data.error || data.message || res.statusText || ('HTTP ' + res.status));
     err.status = res.status;
@@ -1679,6 +1755,37 @@ async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toast
   }
 
   return data;
+}
+
+function confirmJournalMaterials(conflicts){
+  const dialog=document.getElementById('journalMaterialDialog');
+  if(dialog.open)throw new Error('Najprej preveri material v že odprtem oknu.');
+  const container=document.getElementById('journalMaterialConflicts');
+  container.innerHTML=conflicts.map((conflict,i)=>{
+    const object=projects.find(p=>(p.objects||[]).some(o=>o.id===conflict.objectId))?.objects.find(o=>o.id===conflict.objectId);
+    const material=conflict.material;
+    return `<fieldset class="journal-material-conflict"><legend>${escapeHtml(material.name)} · ${escapeHtml(String(material.qty))} ${escapeHtml(material.uom)}</legend>
+      <p class="journal-material-object">${escapeHtml(object?.name||'Celoten projekt')}</p>
+      <div class="journal-material-history">${conflict.matches.map(match=>`<p><strong>${escapeHtml(match.employee)}</strong> · ${escapeHtml(match.date||'Datum ni zabeležen')}<br>${escapeHtml(match.name)} · ${escapeHtml(String(match.qty))} ${escapeHtml(match.uom)}</p>`).join('')}</div>
+      <p class="journal-material-question">Je to dodatna poraba materiala?</p>
+      <label class="journal-material-choice"><input type="radio" name="material-${i}" value="yes" required><span><strong>Da, dodatna poraba</strong><small>Material ostane v mojem dnevniku in se dodatno odšteje od zaloge.</small></span></label>
+      <label class="journal-material-choice"><input type="radio" name="material-${i}" value="no" required><span><strong>Ne, material je že vpisan</strong><small>Ta material se izpusti iz mojega dnevnika. Ure in opis dela ostanejo.</small></span></label>
+    </fieldset>`;
+  }).join('');
+  return new Promise(resolve=>{
+    dialog.onclose=()=>{dialog.onclose=null;resolve(null);};
+    document.getElementById('journalMaterialForm').onsubmit=event=>{
+      event.preventDefault();
+      const decisions={};
+      for(let i=0;i<conflicts.length;i++){
+        const selected=container.querySelector(`input[name="material-${i}"]:checked`);
+        if(!selected)return;
+        decisions[conflicts[i].token]=selected.value==='yes';
+      }
+      dialog.onclose=null;dialog.close();resolve(decisions);
+    };
+    dialog.showModal();
+  });
 }
 
 async function fetchBlob(url, { method='GET', headers={}, body, auth=true, toastError=true } = {}) {
@@ -2746,7 +2853,7 @@ function admEditUser(email){
   document.getElementById('roleContractor').checked =(u.roles||[]).some(r=>r==='sp'||r==='s.p.');
   document.getElementById('roleAccountant').checked =(u.roles||[]).includes('racunovodja');
 }
-document.getElementById('admAddUser')?.addEventListener('click', async ()=>{
+document.getElementById('admAddUser')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
   if(!isOwnerOrCeo()) return alert('Samo Owner/CEO');
   const email=document.getElementById('admUserEmail').value.trim().toLowerCase();
   const name =document.getElementById('admUserName').value.trim();
@@ -2767,7 +2874,7 @@ document.getElementById('admAddUser')?.addEventListener('click', async ()=>{
   await adminReload();
   document.getElementById('admUserEmail').value=''; document.getElementById('admUserName').value='';
   ['roleOwner','roleCEO','roleManager','roleEmployee','roleStudent','roleContractor','roleAccountant','roleTV'].forEach(id=>document.getElementById(id).checked=false);
-});
+},'ops:add-user'));
 async function admDelUser(email){
   if(!isOwnerOrCeo()) return alert('Samo Owner/CEO');
   if(!confirm('Res izbrišem uporabnika '+email+'?')) return;
@@ -2792,6 +2899,9 @@ function renderProjectsAdmin(){
   ul.innerHTML = list.map(p=>{
     const state    = getProjectState(p);
     const isPaused = state === "paused";
+    const isDone = state === "done";
+    const objectCount = (p.objects||[]).length;
+    const objectLabel = objectCount%100===1 ? 'objekt' : objectCount%100===2 ? 'objekta' : [3,4].includes(objectCount%100) ? 'objekti' : 'objektov';
 
     const lockIcon  = p.locked ? "fa-lock-open" : "fa-lock";
     const lockTitle = p.locked ? "Odkleni" : "Zakleni";
@@ -2800,40 +2910,48 @@ function renderProjectsAdmin(){
     const pauseTitle = isPaused ? "Nastavi kot aktiven" : "Pavziraj";
 
     return `
-      <li class="p-3 rounded-lg flex items-center justify-between" style="border:1px solid var(--border);">
-        <div class="min-w-0">
-          <div class="font-medium truncate">
-            <i class="fas fa-folder text-yellow-500 mr-2"></i>${escapeHtml(p.name || "")}
-            ${p.locked ? '<span class="ml-2 text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full">Zaklenjen</span>' : ''}
-            ${isPaused ? '<span class="ml-2 text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">Pavziran</span>' : ''}
+      <li class="project-admin-item">
+        <div class="project-admin-info">
+          <div class="project-admin-name">
+            <i class="fas fa-folder text-yellow-500" aria-hidden="true"></i>
+            <span>${escapeHtml(p.name || "")}</span>
           </div>
-          ${p.address ? `<div class="text-xs" style="color:var(--muted)">${escapeHtml(p.address)}</div>` : ''}
+          ${p.address ? `<p class="project-admin-address">${escapeHtml(p.address)}</p>` : ''}
+          <div class="project-admin-meta">
+            <span class="project-admin-status project-admin-status-${state}">${projectStatusLabel(state).text}</span>
+            ${p.locked ? '<span class="project-admin-lock"><i class="fas fa-lock" aria-hidden="true"></i> Zaklenjen</span>' : ''}
+            <span>${objectCount} ${objectLabel}</span>
+          </div>
         </div>
 
-        <!-- samo IKONE: lock/ unlock, edit, pause/active, delete -->
-        <div class="flex gap-1">
-          <button class="btn btn-outline text-xs px-2"
-                  title="${lockTitle}"
+        <div class="project-admin-actions" role="group" aria-label="Dejanja projekta ${escapeHtml(p.name || '')}">
+          <button type="button" class="btn btn-outline project-admin-complete"
+                  onclick="admToggleComplete('${p.id}', ${!isDone})">
+            <i class="fas ${isDone ? 'fa-rotate-left' : 'fa-check'}"></i>
+            ${isDone ? 'Ponovno odpri' : 'Zaključi projekt'}
+          </button>
+          <button type="button" class="btn btn-outline project-admin-tool"
+                  title="${lockTitle}" aria-label="${lockTitle}"
                   onclick="admToggleLock('${p.id}', ${p.locked ? 'false' : 'true'})">
-            <i class="fas ${lockIcon}"></i>
+            <i class="fas ${lockIcon}" aria-hidden="true"></i><span>${lockTitle}</span>
           </button>
 
-          <button class="btn btn-outline text-xs px-2"
+          <button type="button" class="btn btn-outline project-admin-tool"
                   title="Uredi"
                   onclick="admEditProject('${p.id}')">
-            <i class="fas fa-pen"></i>
+            <i class="fas fa-pen" aria-hidden="true"></i><span>Uredi</span>
           </button>
 
-          <button class="btn btn-outline text-xs px-2"
+          <button type="button" class="btn btn-outline project-admin-tool"
                   title="${pauseTitle}"
                   onclick="admTogglePause('${p.id}', ${isPaused ? 'false' : 'true'})">
-            <i class="fas ${pauseIcon}"></i>
+            <i class="fas ${pauseIcon}" aria-hidden="true"></i><span>${isPaused ? 'Aktiviraj' : 'Pavziraj'}</span>
           </button>
 
-          <button class="btn btn-outline text-xs px-2 text-red-400 hover:text-red-500"
+          <button type="button" class="btn btn-outline project-admin-tool project-admin-delete"
                   title="Izbriši"
                   onclick="admDelProject('${p.id}')">
-            <i class="fas fa-trash"></i>
+            <i class="fas fa-trash" aria-hidden="true"></i><span>Izbriši</span>
           </button>
         </div>
       </li>
@@ -2850,6 +2968,7 @@ async function admTogglePause(id, toPause){
 
   const paused = !!JSON.parse(String(toPause));
   const body = {
+    done: false,
     paused,
     status: paused ? "paused" : "active"  // če backend uporablja status, ga tudi posodobimo
   };
@@ -2857,33 +2976,85 @@ async function admTogglePause(id, toPause){
   await fetchJSON('/projects/' + encodeURIComponent(id), { method:'PATCH', body });
   await adminReload();   // osveži admin seznam + glavne kartice projektov
 }
-document.getElementById('admAddProject')?.addEventListener('click', async ()=>{
+async function admToggleComplete(id, done){
+  if (!isOwnerOrCeo()) return;
+  const project = projects.find(p=>p.id===id) || prCache.find(p=>p.id===id);
+  if (!project) return;
+  const question = done
+    ? `Zaključim projekt »${project.name}«? Dnevniki, objekti in datoteke ostanejo shranjeni.`
+    : `Ponovno odprem projekt »${project.name}«?`;
+  if (!confirm(question)) return;
+  try {
+    await fetchJSON('/projects/'+encodeURIComponent(id), {method:'PATCH', body:{done}});
+    await adminReload();
+    await renderProjectsPanel();
+    if (prOpenId===id) renderProjectStatusControls();
+    toast(done ? 'Projekt je zaključen.' : 'Projekt je ponovno aktiven.');
+  } catch(e) { toast('Sprememba statusa ni uspela: '+e.message, true); }
+}
+document.getElementById('admAddProject')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
   if(!isOwnerOrCeo()) return alert('Samo Owner/CEO');
   const name=document.getElementById('admProjectName').value.trim(); if(!name) return;
   await fetchJSON('/projects',{method:'POST',body:{name}});
   document.getElementById('admProjectName').value=''; await adminReload();
-});
-  async function admEditProject(id){
-  if (!isOwnerOrCeo()) return alert('Samo Owner/CEO');
-
-  const proj = (projects || []).find(p => String(p.id) === String(id)) || {};
-  const currentName    = proj.name    || "";
-  const currentAddress = proj.address || "";
-
-  const newName = prompt("Ime projekta:", currentName);
-  if (newName === null) return; // preklic
-
-  const newAddress = prompt("Naslov (neobvezno):", currentAddress);
-  if (newAddress === null) return; // preklic
-
-  const body = {
-    name: (newName || "").trim(),
-    address: (newAddress || "").trim()
-  };
-
-  await fetchJSON('/projects/' + encodeURIComponent(id), { method:'PATCH', body });
-  await adminReload();
+},'ops:add-project',()=>[document.getElementById('admAddProject'),document.getElementById('prAddBtn')].filter(Boolean)));
+let projectEditId=null, projectEditSaving=false;
+function admEditProject(id){
+  if (!isOwnerOrCeo() || projectEditSaving) return;
+  const project=projects.find(p=>String(p.id)===String(id));
+  if (!project) return;
+  projectEditId=project.id;
+  document.getElementById('projectEditName').value=project.name||'';
+  document.getElementById('projectEditName').setCustomValidity('');
+  document.getElementById('projectEditAddress').value=project.address||'';
+  document.getElementById('projectEditError').hidden=true;
+  document.getElementById('projectEditDialog').showModal();
+  document.getElementById('projectEditName').focus();
 }
+function closeProjectEditor(){
+  if (projectEditSaving) return;
+  document.getElementById('projectEditDialog').close();
+  projectEditId=null;
+}
+document.getElementById('projectEditName').addEventListener('input',event=>event.target.setCustomValidity(''));
+document.getElementById('projectEditDialog').addEventListener('cancel',event=>{
+  event.preventDefault();closeProjectEditor();
+});
+document.getElementById('projectEditDialog').addEventListener('click',event=>{
+  const dialog=event.currentTarget,rect=dialog.getBoundingClientRect();
+  if(event.target===dialog&&(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom))closeProjectEditor();
+});
+document.getElementById('projectEditForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(projectEditSaving||!projectEditId||!isOwnerOrCeo())return;
+  const nameInput=document.getElementById('projectEditName');
+  const name=nameInput.value.trim();
+  if(!name){nameInput.setCustomValidity('Vnesi naziv projekta.');nameInput.reportValidity();return;}
+  const id=projectEditId,body={name,address:document.getElementById('projectEditAddress').value.trim()};
+  const error=document.getElementById('projectEditError'),save=document.getElementById('projectEditSave');
+  error.hidden=true;
+  projectEditSaving=true;
+  save.disabled=true;save.textContent='Shranjujem …';
+  document.getElementById('projectEditCancel').disabled=true;
+  document.querySelector('.project-edit-close').disabled=true;
+  let saved=false;
+  try{
+    await fetchJSON('/projects/'+encodeURIComponent(id),{method:'PATCH',body});
+    saved=true;
+  }catch(e){error.textContent='Shranjevanje ni uspelo: '+e.message;error.hidden=false;}
+  finally{
+    projectEditSaving=false;
+    save.disabled=false;save.textContent='Shrani spremembe';
+    document.getElementById('projectEditCancel').disabled=false;
+    document.querySelector('.project-edit-close').disabled=false;
+  }
+  if(saved){
+    closeProjectEditor();
+    if(prOpenId===id)document.getElementById('pmTitle').textContent=name;
+    try{await adminReload();await renderProjectsPanel();toast('Projekt je posodobljen.');}
+    catch(e){toast('Projekt je shranjen. Za osvežitev prikaza ponovno naloži stran.',true);}
+  }
+});
 async function admDelProject(id){
   if(!confirm('Izbrišem projekt?')) return;
   await fetchJSON('/projects/'+encodeURIComponent(id),{method:'DELETE'});
@@ -3339,13 +3510,13 @@ const typeMap = { prihod:'in', odhod:'out', 'malica-začetek':'break-start', 'ma
 
 ["clockIn","clockOut","breakStart","breakEnd"].forEach(id=>{
   const btn=document.getElementById(id);
-  if(btn){ btn.addEventListener('click', async ()=>{
+  if(btn){ btn.addEventListener('click', HTSaveGuard.wrap(async ()=>{
     if(!me) return alert("Najprej se prijavi.");
     const map={clockIn:'prihod',clockOut:'odhod',breakStart:'malica-začetek',breakEnd:'malica-konec'};
     const typ = typeMap[map[id]];
     await fetchJSON('/presence', { method:'POST', body:{ type:typ } });
     await renderTimeEntries(); // osveži seznam in gumbe
-  });}
+  },'ops:presence',[]));}
 });
 
 const fmt=ts=>new Date(ts).toLocaleTimeString('sl-SI',{hour:'2-digit',minute:'2-digit'});
@@ -3599,6 +3770,7 @@ async function openProjectModal(id, name){
   document.querySelectorAll(".project-card").forEach(c=>c.classList.toggle("project-selected",c.dataset.projectId===String(id)));
   document.getElementById('pmTitle').innerText = name;
   document.getElementById('projectModal').classList.remove('hidden');
+  renderProjectStatusControls();
 
   // upload + objekti vidni samo managerjem
   document.getElementById('projUploadWrap').classList.toggle('hidden', !isOwnerCeoVodja());
@@ -3606,6 +3778,20 @@ async function openProjectModal(id, name){
   renderProjectObjects();
 
   await refreshProjectMediaAndFiles();
+}
+
+function renderProjectStatusControls(){
+  const project = projects.find(p=>p.id===prOpenId) || prCache.find(p=>p.id===prOpenId);
+  const button = document.getElementById('pmCompleteProject');
+  if (!project) { button.classList.add('hidden'); return; }
+  const done = getProjectState(project)==='done';
+  const status = projectStatusLabel(getProjectState(project));
+  const label = document.getElementById('pmProjectStatus');
+  label.textContent = status.text;
+  label.className = status.cls;
+  button.classList.toggle('hidden', !isOwnerOrCeo());
+  button.textContent = done ? 'Ponovno odpri' : 'Zaključi projekt';
+  button.onclick = ()=>admToggleComplete(project.id, !done);
 }
 
 function renderProjectObjects(){
@@ -3675,7 +3861,7 @@ async function refreshProjectMediaAndFiles(){
 }
 
 // upload
-document.getElementById('projUploadBtn')?.addEventListener('click', async ()=>{
+document.getElementById('projUploadBtn')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
   const inp = document.getElementById('projUploadInput');
   if(!prOpenId || !inp.files?.length) return;
   const fd = new FormData();
@@ -3684,7 +3870,7 @@ document.getElementById('projUploadBtn')?.addEventListener('click', async ()=>{
   inp.value="";
   toast("Naloženo.");
   await refreshProjectMediaAndFiles();
-});
+},'ops:project-upload'));
 
 async function deleteProjectFile(fid){
   if(!confirm("Izbrišem datoteko?")) return;
@@ -3694,7 +3880,7 @@ async function deleteProjectFile(fid){
 }
 
 // dodaj projekt
-document.getElementById('prAddBtn')?.addEventListener('click', async ()=>{
+document.getElementById('prAddBtn')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
   const name = document.getElementById('prNewName').value.trim();
   if(!name) return;
   const res = await fetchJSON('/projects', { method:'POST', body:{ name } });
@@ -3702,14 +3888,13 @@ document.getElementById('prAddBtn')?.addEventListener('click', async ()=>{
   document.getElementById('prNewName').value="";
   toast("Projekt dodan.");
   await renderProjectsPanel();
-});
+},'ops:add-project',()=>[document.getElementById('admAddProject'),document.getElementById('prAddBtn')].filter(Boolean)));
 
 /* ===== Dnevnik (ONLINE + media) ===== */
 document.getElementById("addMaterialRow")?.addEventListener("click", ()=>{ materials.push({name:'',qty:'',uom:'kos'}); renderMaterials(); });
 
 
 function journalTimeRange(j){
-  if(!(me?.roles||[]).some(role=>['Owner','CEO','Admin','admin'].includes(role))) return '';
   const validTime=value=>/^([01]\d|2[0-3]):[0-5]\d$/.test(value||'');
   const label=validTime(j.timeFrom)&&validTime(j.timeTo)
     ? `Čas dela: ${j.timeFrom}–${j.timeTo}` : 'Čas dela: ni vpisan';
@@ -3718,6 +3903,15 @@ function journalTimeRange(j){
 
 window.htPageFetch=(url)=>fetchJSON(url);let materialLookupTimer;
 document.addEventListener('input',e=>{if(!e.target.matches('input[list="materialsCatalog"]'))return;clearTimeout(materialLookupTimer);const query=e.target.value;materialLookupTimer=setTimeout(async()=>{try{const data=await fetchJSON('/materials?page=1&limit=25&q='+encodeURIComponent(query));materialsCatalog={...materialsCatalog,...mapMaterialsToCatalog(data.items)};const list=document.getElementById('materialsCatalog');if(list)list.innerHTML=data.items.map(m=>'<option value="'+escapeHtml(m.name)+'"></option>').join('');}catch{}},250);});
+function journalWorkDetails(j){
+  const entries=Array.isArray(j.objectEntries)&&j.objectEntries.length?j.objectEntries:[{objectId:j.objectId||'',activity:j.activity,materials:j.materials||[]}];
+  return entries.map(entry=>`<section class="journal-object-detail">
+    ${entry.objectId?`<h4>${escapeHtml(entry.objectName||objectName(j.projectId,entry.objectId)||'Objekt')}:</h4>`:''}
+    <div class="journal-object-activity">${escapeHtml(entry.activity||'')}</div>
+    ${(entry.materials||[]).length?`<div class="journal-object-materials">Materiali: ${entry.materials.map(m=>journalMaterialLabel(m)).join(', ')}</div>`:''}
+  </section>`).join('');
+}
+
 async function renderJobLogs(){
   const wrap=document.getElementById('logList'); if(!wrap) return;
   let list = [];
@@ -3740,10 +3934,10 @@ async function renderJobLogs(){
     <!-- KPI chips -->
     <div id="authKpis" class="ml-auto mr-3 flex flex-wrap gap-2 items-center"></div>
         <div class="flex-1">
-          <div class="font-medium flex items-center"><i class="fas fa-folder text-yellow-500 mr-2"></i>${projectName(j.projectId)}${j.objectId ? ` / <span class="text-blue-400 ml-1">${escapeHtml(objectName(j.projectId,j.objectId)||'Objekt')}</span>` : ''}${tools}</div>
-          <div class="mt-1 text-sm whitespace-pre-line">${escapeHtml(j.activity)} • ${escapeHtml(j.employee)} • ${j.hours||0} h</div>
+          <div class="font-medium flex items-center"><i class="fas fa-folder text-yellow-500 mr-2"></i>${projectName(j.projectId)}${tools}</div>
+          ${journalWorkDetails(j)}
+          <div class="mt-2 text-sm">${escapeHtml(j.employee)} • <strong>${j.hours||0} h skupaj</strong></div>
           ${journalTimeRange(j)}
-          ${Array.isArray(j.materials)&&j.materials.length ? `<div class="mt-2 text-xs" style="color:var(--muted)">Materiali: ${j.materials.map(m=>journalMaterialLabel(m)).join(', ')}</div>`:''}
           ${Array.isArray(j.photos)&&j.photos.length ? `<div class="media-grid mt-2">
             ${j.photos.map(p=> p.mime?.startsWith('video') ? `
               <div class="media-thumb"><video src="${p.url}" preload="none" controls></video></div>` : `
@@ -3847,7 +4041,7 @@ const wrap = document.getElementById('todoAudienceWrap');
 if (wrap) wrap.style.display = isOwnerOrCeo() ? 'block' : 'none';
 
 
-  document.getElementById('todoAdd').addEventListener('click', async ()=>{
+  document.getElementById('todoAdd').addEventListener('click', HTSaveGuard.wrap(async ()=>{
     const pid  = document.getElementById('todoProject').value;
     const txt  = document.getElementById('todoText').value.trim();
     const prio = document.getElementById('todoPriority').value || 'Srednja';
@@ -3873,12 +4067,54 @@ const r = await fetchJSON(`/projects/${encodeURIComponent(pid)}/todos`, {
     document.getElementById('todoText').value="";
     await loadTodos();
     try { await loadTodayInfo(me.email); } catch {}
-  });
+  },'ops:add-todo'));
 
   document.getElementById('todoProject').addEventListener('change',()=>{fillTodoObjects();loadTodos();});
   document.getElementById('todoObject').addEventListener('change',loadTodos);
   loadTodos();
 }
+
+let todoEditRows=[],todoEditTask=null,todoEditSaving=false;
+function editTodo(projectId,tid){
+  if(todoEditSaving)return;
+  const task=todoEditRows.find(t=>t.id===tid&&t.projectId===projectId);
+  if(!task)return;
+  todoEditTask=task;
+  const text=document.getElementById('todoEditText');
+  text.value=task.text||'';text.setCustomValidity('');
+  document.getElementById('todoEditPriority').value=normalizePriority(task.priority);
+  document.getElementById('todoEditObjectWrap').hidden=!isOwnerCeoVodja();
+  const select=document.getElementById('todoEditObject');
+  const objects=projects.find(p=>p.id===projectId)?.objects||[];
+  select.innerHTML='<option value="">Celoten projekt</option>'+objects.map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('');
+  if(task.objectId&&!objects.some(o=>o.id===task.objectId)){
+    const option=document.createElement('option');option.value=task.objectId;option.textContent='Prejšnji objekt';select.appendChild(option);
+  }
+  select.value=task.objectId||'';
+  document.getElementById('todoEditError').hidden=true;
+  document.getElementById('todoEditDialog').showModal();text.focus();
+}
+function closeTodoEditor(){
+  if(todoEditSaving)return;
+  document.getElementById('todoEditDialog').close();todoEditTask=null;
+}
+document.getElementById('todoEditText').addEventListener('input',event=>event.target.setCustomValidity(''));
+document.getElementById('todoEditDialog').addEventListener('cancel',event=>{event.preventDefault();closeTodoEditor();});
+document.getElementById('todoEditForm').addEventListener('submit',async event=>{
+  event.preventDefault();if(todoEditSaving||!todoEditTask)return;
+  const input=document.getElementById('todoEditText'),text=input.value.trim();
+  if(!text){input.setCustomValidity('Vnesi besedilo naloge.');input.reportValidity();return;}
+  const task=todoEditTask,body={text,priority:document.getElementById('todoEditPriority').value};
+  const objectId=document.getElementById('todoEditObject').value;
+  if(isOwnerCeoVodja()&&objectId!==(task.objectId||''))body.objectId=objectId;
+  const error=document.getElementById('todoEditError'),button=document.getElementById('todoEditSave');
+  error.hidden=true;todoEditSaving=true;button.disabled=true;button.textContent='Shranjujem …';
+  let saved=false;
+  try{await fetchJSON(`/projects/${encodeURIComponent(task.projectId)}/todos/${encodeURIComponent(task.id)}`,{method:'PATCH',body});saved=true;}
+  catch(e){error.textContent='Shranjevanje ni uspelo: '+e.message;error.hidden=false;}
+  finally{todoEditSaving=false;button.disabled=false;button.textContent='Shrani spremembe';}
+  if(saved){closeTodoEditor();await loadTodos();try{await loadTodayInfo(me.email);}catch{}toast('Naloga je posodobljena.');}
+});
 
 async function loadTodos(){
   const listEl = document.getElementById("todoList");
@@ -3901,6 +4137,7 @@ async function loadTodos(){
     return;
   }
   const canDelete = isOwnerCeoVodja();   // samo Owner/CEO/vodja brišejo
+  todoEditRows=Array.isArray(data)?data:[];
 
   if (!Array.isArray(data) || !data.length){
     listEl.innerHTML = `<li class="text-muted">Ni nalog.</li>`;
@@ -3920,16 +4157,24 @@ async function loadTodos(){
       ? `<span class="ml-2 text-xs px-2 py-0.5 rounded-full border flex items-center gap-1 ${pNorm === 'Visoka' ? 'border-red-400 text-red-500' : pNorm === 'Srednja' ? 'border-yellow-400 text-yellow-500' : 'border-green-400 text-green-500'}"><i class="fas fa-flag"></i>${escapeHtml(pNorm)}</span>`
       : "";
 
-    const textClass = t.done ? "line-through text-gray-400" : "";
+    const textClass = t.done ? "todo-row-title todo-row-title-done" : "todo-row-title";
+    const reopenLocked = t.done && !HTTodoPolicy.canReopen(t);
+    const reopenHint = reopenLocked ? HTTodoPolicy.lockedMessage(t) : 'Ponovno odpri nalogo (v 7 dneh po zaključku).';
 
     return `
-      <li class="flex items-center justify-between border-b border-gray-700 py-1">
-        <label class="flex items-center gap-2 flex-1 cursor-pointer">
-          <input type="checkbox" ${t.done ? "checked" : ""} onchange="toggleTodo('${pid}','${t.id}', this.checked)" />
-          <span class="${textClass}">${escapeHtml(t.text)}<small class="block">${escapeHtml(objectName(pid,t.objectId)||'Celoten projekt')}</small></span>
-          ${priorityLabel}
+      <li class="todo-row">
+        <label class="todo-row-main">
+          <input type="checkbox" ${t.done ? "checked" : ""} ${reopenLocked ? 'disabled' : ''} title="${escapeHtml(t.done ? reopenHint : 'Označi kot opravljeno')}" onchange="toggleTodo('${pid}','${t.id}', this.checked)" />
+          <span class="todo-row-copy">
+            <span class="${textClass}">${escapeHtml(t.text)}</span>
+            <span class="todo-row-meta"><span>${escapeHtml(objectName(pid,t.objectId)||'Celoten projekt')}</span>${priorityLabel}</span>
+            ${t.done ? `<small class="todo-row-hint">${escapeHtml(reopenHint)}</small>` : ''}
+          </span>
         </label>
-        ${canDelete ? `<select aria-label="Objekt naloge" class="max-w-[180px]" onchange="setTodoObject('${pid}','${t.id}',this.value)"><option value="">Celoten projekt</option>${(projects.find(p=>p.id===pid)?.objects||[]).map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===t.objectId?'selected':''}>${escapeHtml(o.name)}</option>`).join('')}</select><button class="text-red-400" onclick="deleteTodo('${pid}','${t.id}')"><i class="fas fa-trash"></i></button>` : ""}
+        <div class="todo-row-actions">
+          <button type="button" class="todo-row-edit" title="Uredi nalogo" onclick="editTodo('${pid}','${t.id}')"><i class="fas fa-pen" aria-hidden="true"></i><span>Uredi</span></button>
+          ${canDelete ? `<select aria-label="Objekt naloge" class="todo-object-select" onchange="setTodoObject('${pid}','${t.id}',this.value)"><option value="">Celoten projekt</option>${(projects.find(p=>p.id===pid)?.objects||[]).map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===t.objectId?'selected':''}>${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="todo-row-delete" title="Izbriši nalogo" aria-label="Izbriši nalogo" onclick="deleteTodo('${pid}','${t.id}')"><i class="fas fa-trash" aria-hidden="true"></i></button>` : ""}
+        </div>
       </li>`;
   };
 
@@ -3937,12 +4182,13 @@ async function loadTodos(){
 }
 
 async function toggleTodo(projectId, tid, done){
-  await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(tid)}`, {
-    method:'PATCH',
-    body:{ done }
-  });
-await loadTodos();
-try { await loadTodayInfo(me.email); } catch {}
+  try {
+    await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(tid)}`, {
+      method:'PATCH', body:{ done }
+    });
+    try { await loadTodayInfo(me.email); } catch {}
+  } catch(e) { toast(e.message,true); }
+  await loadTodos();
 }
 async function setTodoObject(projectId,tid,objectId){try{await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(tid)}`,{method:'PATCH',body:{objectId}});await loadTodos();}catch(e){toast(e.message,true);}}
 
@@ -4105,6 +4351,9 @@ function qjToggleTodoSelect(btn){
 }
   
 async function qjSave(){
+  const saveButton=document.getElementById('qjSaveBtn');
+  if(saveButton?.disabled)return;
+  if(saveButton)saveButton.disabled=true;
   try{
     if(!me) return alert("Najprej se prijavi.");
     const pid = document.getElementById('qjProject').value;
@@ -4125,13 +4374,16 @@ async function qjSave(){
 
     // POST /jobs (enako kot glavni obrazec)
     await fetchJSON('/jobs',{method:'POST',body:{projectId:pid,objectEntries:entries,hours,photos:newFiles,timeFrom:document.getElementById('qjTimeFrom')?.value||'',timeTo:document.getElementById('qjTimeTo')?.value||''}});
-    await markTodosDone(pid, qjTodoSelectedIds);
+    let todoFailed=false;
+    try{await markTodosDone(pid, qjTodoSelectedIds);}catch{todoFailed=true;}
     qjTodoSelectedIds = [];
     qjClose();
-    showSaveNotification('Dnevnik uspešno shranjen!', true);
+    showSaveNotification(todoFailed?'Dnevnik shranjen. To-Do nalog ni bilo mogoče posodobiti.':'Dnevnik uspešno shranjen!', true);
     try{ renderJobLogs(); }catch{}
   }catch(e){
-    showSaveNotification('Napaka pri shranjevanju dnevnika.', false);
+    showSaveNotification('Dnevnik ni shranjen: '+(e.message||'Napaka pri shranjevanju.'), false);
+  }finally{
+    if(saveButton)saveButton.disabled=false;
   }
 }
 
@@ -4551,7 +4803,7 @@ let activeCategory = 'Vse';
 document.getElementById('monthPrev')?.addEventListener('click', async ()=>{ calMonth.setMonth(calMonth.getMonth()-1); await loadPlanMonth(); drawCalendar(); });
 document.getElementById('monthNext')?.addEventListener('click', async ()=>{ calMonth.setMonth(calMonth.getMonth()+1); await loadPlanMonth(); drawCalendar(); });
 document.getElementById('monthToday')?.addEventListener('click', async ()=>{ calMonth = new Date(); calMonth.setDate(1); await loadPlanMonth(); drawCalendar(); });
-document.getElementById('planSave')?.addEventListener('click', async ()=>{ if(!isOwnerCeoVodja()) return alert('Samo Owner/CEO/vodja.'); await savePlanMonth(); });
+document.getElementById('planSave')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{ if(!isOwnerCeoVodja()) return alert('Samo Owner/CEO/vodja.'); await savePlanMonth(); },'ops:save-plan-month'));
 
 function ymd(d){ return d.toISOString().slice(0,10); }
 function monthStartKey(){ const d=new Date(calMonth); d.setDate(1); return ymd(d); }
@@ -4985,7 +5237,7 @@ function editPlanItem(dayKey, idx){ openPlanModal(dayKey, idx); }
 /* === gumbi v modalu === */
 ['pmClose','pmCancel'].forEach(id => document.getElementById(id).addEventListener('click', closePlanModal));
 
-document.getElementById('pmSave').addEventListener('click', async ()=>{
+document.getElementById('pmSave').addEventListener('click', HTSaveGuard.wrap(async ()=>{
   const { fromISO, toISO, obj } = pm_collect();
   const days = daysBetweenInclusive(fromISO, toISO);
 
@@ -5011,7 +5263,7 @@ document.getElementById('pmSave').addEventListener('click', async ()=>{
   closePlanModal();
   drawCalendar();
   await savePlanMonth();
-});
+},'ops:save-plan-entry'));
 
 function removePlanItem(dayKey, idx){
   if(!confirm('Odstrani postavko?')) return;
@@ -5213,9 +5465,9 @@ async function renderJournals(){
     <div id="authKpis" class="ml-auto mr-3 flex flex-wrap gap-2 items-center"></div>
         <div class="flex-1">
           <div class="font-medium"><i class="fas fa-folder text-yellow-500 mr-2"></i>${projectName(j.projectId)}</div>
-          <div class="mt-1 text-sm">${escapeHtml(j.activity)} • ${escapeHtml(j.employee)} • ${j.hours||0} h</div>
+          ${journalWorkDetails(j)}
+          <div class="mt-2 text-sm">${escapeHtml(j.employee)} • <strong>${j.hours||0} h skupaj</strong></div>
           ${journalTimeRange(j)}
-          ${(j.materials||[]).length?`<div class="mt-2 text-xs" style="color:var(--muted)">Materiali: ${(j.materials||[]).map(m=>journalMaterialLabel(m)).join(', ')}</div>`:''}
           ${Array.isArray(j.photos)&&j.photos.length ? `<div class="media-grid mt-2">
             ${j.photos.map(p=> p.mime?.startsWith('video') ? `
               <div class="media-thumb"><video src="${p.url}" preload="none" controls></video></div>` : `

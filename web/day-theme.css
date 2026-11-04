@@ -31,3 +31,89 @@ body.auto-theme .topbar{padding:.8rem 1rem;border:1px solid rgba(35,31,28,.72);b
 #appRoot>footer{margin-top:auto!important;padding-top:1rem;padding-bottom:.75rem}
 #authCard>div:first-child{align-items:center;flex-wrap:wrap;gap:.75rem}
 .finance-page-footer{margin-top:auto;padding:1rem;text-align:center;font-size:.75rem}
+.write-pending{cursor:progress!important;opacity:.65}
+.write-pending::after{content:' …';font-weight:600}
+
+/* Project management stays readable even inside the narrow sidebar card. */
+#prAddWrap{min-width:0}
+.project-admin-add{display:flex;gap:.5rem;margin-bottom:1rem}
+.project-admin-add input{flex:1 1 0;width:0;min-width:0}
+.project-admin-add button{flex-shrink:0}
+.project-admin-item{display:flex;flex-direction:column;gap:1rem;min-width:0;padding:1rem;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--card)}
+.project-admin-name{display:flex;align-items:flex-start;gap:.6rem;font-size:.95rem;font-weight:650;line-height:1.4}
+.project-admin-name i{flex-shrink:0;margin-top:.2rem}
+.project-admin-name span{min-width:0;overflow-wrap:anywhere}
+.project-admin-address{margin:.35rem 0 0;font-size:.8rem;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.project-admin-meta{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin-top:.65rem;font-size:.72rem;color:var(--muted)}
+.project-admin-status{display:inline-flex;align-items:center;gap:.35rem;padding:.2rem .55rem;border-radius:999px;font-weight:600}
+.project-admin-status::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.project-admin-status-active{color:#15803d;background:rgba(34,197,94,.12)}
+.project-admin-status-paused{color:#a16207;background:rgba(234,179,8,.12)}
+.project-admin-status-done{color:var(--muted);background:var(--panel)}
+.dark-mode .project-admin-status-active{color:#86efac}
+.dark-mode .project-admin-status-paused{color:#fde047}
+.project-admin-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem;padding-top:.8rem;border-top:1px solid var(--border)}
+.project-admin-actions .btn{min-width:0;min-height:44px;margin:0;box-sizing:border-box;white-space:normal}
+.project-admin-actions .project-admin-complete{grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:.5rem;padding:.6rem;font-size:.8rem}
+.project-admin-actions .project-admin-tool{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.3rem;padding:.5rem .1rem;font-size:.85rem}
+.project-admin-tool span{font-size:.65rem;line-height:1.3}
+.project-admin-actions .project-admin-delete{color:#dc2626}
+.dark-mode .project-admin-actions .project-admin-delete{color:#f87171}
+
+/* Task text owns the flexible column; object selection keeps a compact width. */
+.project-edit-dialog{width:calc(100% - 2rem);max-width:500px;max-height:calc(100dvh - 2rem);margin:auto;padding:0;overflow-y:auto;border:1px solid var(--border);border-radius:1.25rem;background:var(--card);color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.35)}
+.project-edit-dialog::backdrop{background:rgba(2,6,23,.7);backdrop-filter:blur(5px)}
+.project-edit-header{position:relative;padding:1.5rem 1.5rem 0}
+.project-edit-icon{display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin-bottom:1rem;border-radius:.8rem;background:rgba(37,99,235,.12);color:var(--primary)}
+.project-edit-header h2{margin:0;font-size:1.3rem;font-weight:650;line-height:1.4}
+.project-edit-header p{margin:.4rem 0 0;color:var(--muted);font-size:.875rem;line-height:1.5}
+.project-edit-close{position:absolute;top:1rem;right:1rem;display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border:1px solid var(--border);border-radius:.7rem;color:var(--muted);background:transparent;font-size:1.5rem}
+.project-edit-fields{display:grid;gap:.6rem;padding:1.5rem}
+.project-edit-fields label{display:flex;align-items:center;gap:.4rem;font-size:.875rem;font-weight:600}
+.project-edit-fields label:not(:first-child){margin-top:.7rem}
+.project-edit-fields input{box-sizing:border-box;min-width:0}
+.project-edit-optional{margin-left:auto;color:var(--muted);font-size:.75rem;font-weight:400}
+.project-edit-error{margin:.5rem 0 0;color:#dc2626;font-size:.85rem;line-height:1.5;overflow-wrap:anywhere}
+.dark-mode .project-edit-error{color:#fca5a5}
+.project-edit-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.75rem;padding:1rem 1.5rem;border-top:1px solid var(--border);background:var(--panel)}
+.project-edit-dialog button:disabled{opacity:.6;cursor:wait}
+.journal-material-dialog{max-width:660px}
+.journal-material-conflicts{display:grid;gap:1rem;padding:1.5rem}
+.journal-material-conflict{min-width:0;margin:0;padding:1rem;border:1px solid var(--border);border-radius:.8rem}
+.journal-material-conflict legend{max-width:100%;padding:0 .4rem;font-weight:650;font-size:.95rem;overflow-wrap:anywhere}
+.journal-material-object{font-size:.8rem;color:var(--muted);margin:0 0 .6rem}
+.journal-material-history{max-height:180px;overflow-y:auto;background:var(--panel);padding:.75rem;border-radius:.6rem;font-size:.8rem;line-height:1.6;overflow-wrap:anywhere}
+.journal-material-history p+p{margin-top:.6rem}
+.journal-material-question{margin:1rem 0 .5rem;font-size:.9rem;font-weight:600}
+.journal-material-choice{display:flex;align-items:flex-start;gap:.6rem;padding:.75rem 0;cursor:pointer}
+.journal-material-choice input[type="radio"]{appearance:auto;width:18px;height:18px;min-height:18px;flex:0 0 18px;padding:0;margin-top:.2rem;accent-color:var(--primary)}
+.journal-material-choice strong{display:block;font-size:.85rem}
+.journal-material-choice small{display:block;margin-top:.2rem;color:var(--muted);font-size:.8rem;line-height:1.5}
+@media(max-width:400px){.project-edit-footer .btn{flex:1 1 100%}.project-edit-footer .btn-primary{order:-1}}
+
+/* Task text owns the flexible column; object selection keeps a compact width. */
+#todoList .todo-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:1rem;padding:1rem 0;border-bottom:1px solid var(--border)}
+#todoList .todo-row-main{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:start;gap:.75rem;min-width:0;cursor:pointer}
+#todoList .todo-row-main input[type="checkbox"]{width:20px;height:20px;min-height:20px;padding:0;margin-top:.15rem}
+#todoList .todo-row-main input:disabled{cursor:default}
+#todoList .todo-row-copy{display:block;min-width:0}
+#todoList .todo-row-title{display:block;font-size:.95rem;font-weight:500;line-height:1.55;color:var(--text);overflow-wrap:anywhere}
+#todoList .todo-row-title-done{text-decoration:line-through;text-decoration-thickness:1px}
+#todoList .todo-row-meta{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:.3rem;font-size:.8rem;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+#todoList .todo-row-meta>span{margin-left:0}
+#todoList .todo-row-hint{display:block;margin-top:.35rem;font-size:.75rem;line-height:1.5;color:var(--muted)}
+#todoList .todo-row-actions{display:flex;align-items:center;gap:.4rem;min-width:0}
+#todoList .todo-row-edit{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;flex-shrink:0;min-height:40px;padding:.5rem .65rem;border:1px solid var(--border);border-radius:var(--radius-md);color:var(--text);background:transparent;font-size:.8rem}
+#todoEditObjectWrap label{margin-bottom:.6rem}
+.journal-object-detail{margin-top:.85rem;min-width:0}
+.journal-object-detail h4{margin:0 0 .25rem;font-size:.85rem;font-weight:650;color:var(--text)}
+.journal-object-activity{font-size:.875rem;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+.journal-object-materials{margin-top:.4rem;font-size:.8rem;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+#todoList .todo-object-select{flex:0 1 200px;width:200px;max-width:200px;min-width:0;min-height:40px;padding:.5rem .65rem;font-size:.8rem;text-overflow:ellipsis}
+#todoList .todo-row-delete{display:inline-flex;align-items:center;justify-content:center;flex:0 0 40px;width:40px;height:40px;padding:0;border:1px solid var(--border);border-radius:var(--radius-md);color:var(--danger);background:transparent}
+.dark-mode #todoList .todo-row-delete{color:#f87171}
+@media(max-width:640px){
+  #todoList .todo-row{grid-template-columns:minmax(0,1fr);gap:.7rem}
+  #todoList .todo-row-actions{margin-left:2rem}
+  #todoList .todo-object-select{flex:1 1 0;width:0;max-width:240px}
+}

@@ -21,7 +21,7 @@
     if(button){const label=mode==='auto'?'Samodejno':mode==='light'?'Svetla':'Temna';button.title=button.ariaLabel='Tema: '+label+' · klik za naslednji način';button.innerHTML='<i class="fa-solid '+(mode==='auto'?'fa-circle-half-stroke':mode==='light'?'fa-sun':'fa-moon')+'"></i>';}
   };
   document.addEventListener('DOMContentLoaded',()=>{
-    const root=document.getElementById('appRoot'),footer=document.querySelector('body footer');
+    const root=document.getElementById('appRoot'),footer=document.getElementById('appFooter');
     if(root){document.querySelectorAll('body > [id^="tab-"]').forEach(section=>root.appendChild(section));if(footer)root.appendChild(footer);}
     document.getElementById('themeCycle')?.addEventListener('click',()=>{const mode=localStorage.getItem('theme')||'auto';localStorage.setItem('theme',mode==='auto'?'light':mode==='light'?'dark':'auto');houseApplyTheme();});
     houseApplyTheme();

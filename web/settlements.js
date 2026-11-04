@@ -36,7 +36,8 @@
   }
   async function preview(){draft=await api.fetchJSON('/finance/work-settlements/preview',{method:'POST',body:input()});saved=null;render();}
   async function history(){const rows=await api.fetchJSON('/finance/work-settlements');$('settleHistory').innerHTML=rows.map(r=>`<button type="button" class="settlement-history-row" data-settlement="${esc(r.id)}"><span><b>${esc(r.number)} · ${esc(r.title)}</b><small>${esc(r.from)} – ${esc(r.to)}</small></span><b>${money(r.totals.total)}</b></button>`).join('')||'<p class="muted">Še ni shranjenih obračunov.</p>';}
-  async function busy(fn){const buttons=[...document.querySelectorAll('#view-settlements .row-actions button')];buttons.forEach(b=>b.disabled=true);try{await fn();}catch(e){api.toast(e.message,true);}finally{buttons.forEach(b=>b.disabled=false);buttonsUpdate();}}
+  let busyRunning=false;
+  async function busy(fn){if(busyRunning)return;busyRunning=true;const buttons=[...document.querySelectorAll('#view-settlements .row-actions button')];buttons.forEach(b=>b.disabled=true);try{await fn();}catch(e){api.toast(e.message,true);}finally{busyRunning=false;buttons.forEach(b=>b.disabled=false);buttonsUpdate();}}
   function buttonsUpdate(){buttons();}
   async function pdf(){
     fontPromise ||= fetch('./vendor/fonts/DejaVuSans.ttf').then(r=>{if(!r.ok)throw new Error('Pisave za PDF ni mogoče naložiti.');return r.arrayBuffer();}).then(buffer=>{let raw='';const bytes=new Uint8Array(buffer);for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(raw);}).catch(e=>{fontPromise=null;throw e;});
