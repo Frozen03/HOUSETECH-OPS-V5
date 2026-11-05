@@ -5,6 +5,14 @@ function create({dataDir,readJSON,writeJSON,mutate}){
  const indexFile=path.join(dataDir,'onedrive-index.json');let index=fs.existsSync(indexFile)?JSON.parse(fs.readFileSync(indexFile,'utf8')):{},token=null,expires=0;
  const configured=()=>personal.status().personalConnected||!!(process.env.ONEDRIVE_CLIENT_ID&&process.env.ONEDRIVE_DRIVE_ID&&(process.env.ONEDRIVE_REFRESH_TOKEN||process.env.ONEDRIVE_CLIENT_SECRET));
  const folders=new Map();
+ let connectedFolders=()=>[],saveConnectedFolders=()=>{};
+ const inbound=require('./onedrive-inbound')(access,driveId);
+ async function pdfDestination(type){
+  const all=connectedFolders(),explicit=all.filter(f=>Array.isArray(f.outputTypes)&&f.outputTypes.includes(type)),matches=explicit.length?explicit:all.filter(f=>f.outputTypes==null&&f.purpose==='issued'&&type==='invoice');
+  if(matches.length!==1)throw new Error(matches.length?'Za to vrsto PDF-ja je določenih več map. V Uvoz in AI izberi eno ciljno mapo.':'Za to vrsto dokumenta ni določena ciljna mapa PDF. Določi jo v Uvoz in AI.');
+  const folder=matches[0];if(!folder.remote?.driveId||!folder.remote?.itemId){folder.remote=await inbound.resolveFolder(folder.link);saveConnectedFolders();}
+  return {folderId:folder.id,name:folder.name,driveId:folder.remote.driveId,itemId:folder.remote.itemId};
+ }
  async function access(){const delegated=await personal.access();if(delegated)return delegated;if(token&&Date.now()<expires)return token;
   const body=new URLSearchParams({client_id:process.env.ONEDRIVE_CLIENT_ID,client_secret:process.env.ONEDRIVE_CLIENT_SECRET||'',grant_type:process.env.ONEDRIVE_REFRESH_TOKEN?'refresh_token':'client_credentials'});
   if(process.env.ONEDRIVE_REFRESH_TOKEN){body.set('refresh_token',process.env.ONEDRIVE_REFRESH_TOKEN);body.set('scope','offline_access Files.ReadWrite');}else body.set('scope','https://graph.microsoft.com/.default');
@@ -20,9 +28,19 @@ function create({dataDir,readJSON,writeJSON,mutate}){
    if(!response.ok)throw new Error('OneDrive mape ni mogoče pripraviti ('+response.status+').');const folder=await response.json();if(!folder.folder)throw new Error('Pot OneDrive ni mapa.');parent=folder.id;folders.set(key,parent);
   }
  }
- async function archive(file,{folderParts}={}){if(!configured())return null;
+ async function archive(file,{folderParts,destination}={}){if(!configured())return null;
   const key=path.relative(path.join(dataDir,'uploads'),file.path).replace(/\\/g,'/');if(key.startsWith('../')||path.isAbsolute(key))throw new Error('Neveljavna pot datoteke.');
   const hash=crypto.createHash('sha256').update(fs.readFileSync(file.path)).digest('hex');
+  if(destination){
+   const filename=String(file.originalname||file.filename||'');if(!filename||/[<>:"/\\|?*\x00-\x1f]/.test(filename)||!destination.driveId||!destination.itemId)throw new Error('Neveljavna ciljna mapa ali ime PDF.');
+   const remoteKey='linked:'+destination.driveId+':'+destination.itemId+'/'+filename;if(index[key]?.hash===hash&&index[key]?.remoteKey===remoteKey)return index[key];
+   const response=await fetch('https://graph.microsoft.com/v1.0/drives/'+encodeURIComponent(destination.driveId)+'/items/'+encodeURIComponent(destination.itemId)+':/'+encodeURIComponent(filename)+':/content',{method:'PUT',headers:{Authorization:'Bearer '+await access(),'Content-Type':file.mimetype||'application/pdf'},body:fs.readFileSync(file.path),signal:AbortSignal.timeout(120000)});
+   if(!response.ok)throw new Error('PDF ni shranjen v povezano OneDrive mapo ('+response.status+').');
+   const item=await response.json();if(!item.id)throw new Error('OneDrive ni potrdil zapisa PDF.');
+   const entry={id:item.id,webUrl:item.webUrl||'',remoteKey,driveId:destination.driveId,name:filename,size:file.size,mime:file.mimetype,hash,etag:item.eTag,archivedAt:Date.now()};index[key]=entry;writeJSON(indexFile,index);
+   const folder=connectedFolders().find(f=>f.id===destination.folderId);if(folder){const listed={id:item.id,driveId:destination.driveId,name:filename,path:filename,size:file.size,etag:item.eTag||'',webUrl:item.webUrl||'',mime:file.mimetype},at=folder.files.findIndex(f=>f.id===item.id||f.path===filename);if(at>=0)folder.files[at]=listed;else folder.files.push(listed);saveConnectedFolders();}
+   return entry;
+  }
   const folder=(process.env.ONEDRIVE_FOLDER||'HOUSETECH').replace(/^\/+|\/+$/g,''),remoteKey=folderParts?folderParts.join('/'):key,target=(folder+'/'+remoteKey).split('/').map(encodeURIComponent).join('/');if(folderParts?.some(p=>!p||p==='.'||p==='..'||/[\\/]/.test(p)))throw new Error('Neveljavna ciljna mapa PDF.');if(index[key]?.hash===hash&&index[key]?.remoteKey===remoteKey)return index[key];
   await ensureFolders((folder+'/'+path.posix.dirname(remoteKey)).split('/').filter(p=>p!=='.'));
   const response=await fetch('https://graph.microsoft.com/v1.0/drives/'+encodeURIComponent(driveId())+'/root:/'+target+':/content',{method:'PUT',headers:{Authorization:'Bearer '+await access(),'Content-Type':'application/octet-stream'},body:fs.readFileSync(file.path),signal:AbortSignal.timeout(120000)});
@@ -38,6 +56,6 @@ function create({dataDir,readJSON,writeJSON,mutate}){
   const key=path.relative(path.join(dataDir,'uploads'),file.path).replace(/\\/g,'/');if(key.startsWith('../')||path.isAbsolute(key)||!remote?.driveId||!remote?.itemId)throw new Error('Neveljavna povezava izvorne priloge.');
   index[key]={id:remote.itemId,driveId:remote.driveId,name:file.originalname,size:fs.statSync(file.path).size,mime:file.mimetype||'application/octet-stream',hash:crypto.createHash('sha256').update(fs.readFileSync(file.path)).digest('hex'),etag:remote.etag||'',archivedAt:Date.now(),source:'existing-onedrive'};writeJSON(indexFile,index);
  }
- return {archive,archiveExisting,serve,linkExisting,personal,...require('./onedrive-inbound')(access),status:()=>({configured:configured(),...personal.status(),archivedFiles:Object.keys(index).length,mode:'onedrive-with-local-mirror'})};
+ return {archive,archiveExisting,serve,linkExisting,personal,...inbound,pdfDestination,setConnectedFolders:(provider,save)=>{connectedFolders=provider;saveConnectedFolders=save;},status:()=>({configured:configured(),...personal.status(),archivedFiles:Object.keys(index).length,mode:'onedrive-with-local-mirror'})};
 }
 module.exports={create};

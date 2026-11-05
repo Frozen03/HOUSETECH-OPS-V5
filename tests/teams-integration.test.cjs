@@ -1,0 +1,52 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),{spawn}=require('child_process'),jwt=require('jsonwebtoken');
+test('team administration, leader scope, mixed plans and personal absences are enforced by API',async t=>{
+ const root=fs.mkdtempSync(path.join(__dirname,'teams-api-')),secret='synthetic-team-api-secret-123456789';
+ const users={owner:{roles:['Owner','CEO']},ceo:{roles:['CEO']},lead:{roles:['vodja']},lead2:{roles:['vodja']},ordinary:{roles:['vodja']},worker:{roles:['zaposlen']},other:{roles:['zaposlen']},student:{roles:['študent']},accountant:{roles:['racunovodja']}};
+ const accounts=Object.fromEntries(Object.entries(users).map(([key,user])=>[key+'@example.invalid',{...user,name:key}]));
+ const email=key=>key+'@example.invalid';
+ const write=(name,data)=>fs.writeFileSync(path.join(root,name),JSON.stringify(data));
+ write('users.json',accounts);write('projects.json',['p','q','shared'].map(id=>({id,name:id,objects:[]})));
+ write('materials.json',[{id:'cold',name:'A Redko',category:'Drugo',qty:99},{id:'hot',name:'Z Pogosto',category:'Kabli',qty:3}]);
+ write('material_tx.json',[{materialId:'hot',qtyDelta:-1,ts:1},{materialId:'hot',qtyDelta:2,ts:2}]);
+ write('jobs.json',[['a','worker','p'],['b','other','q'],['c','other','shared']].map(([id,who,projectId])=>({id,email:email(who),employee:who,projectId,ts:1793750400000,dateISO:'2026-11-04',hours:2,activity:'Work',materials:[]})));
+ write('leaves.json',['worker','other','student','ordinary','accountant'].map(who=>({id:who,email:email(who),type:who==='worker'?'sick':'leave',status:'approved',from:'2026-11-05',to:'2026-11-06',ts:1})));
+ fs.mkdirSync(path.join(root,'workplans'));
+ const day='2026-11-05';const own={id:'own',projectId:'p',people:[email('worker')],note:'Own'},other={id:'other',projectId:'q',people:[email('other')],note:'Other'},mixed={id:'mixed',projectId:'shared',people:[email('worker'),email('other')],note:'Mixed'};
+ write('workplans/plan-2026-11.json',{days:{[day]:[own,other,mixed]}});
+ const child=spawn(process.execPath,['server/start.cjs'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:'18793',DATA_DIR:root,DATA_BACKEND:'local-json',NODE_ENV:'test',JWT_SECRET:secret},stdio:['ignore','pipe','pipe']});let errors='';child.stderr.on('data',x=>errors+=x);
+ t.after(async()=>{child.kill();await new Promise(resolve=>child.exitCode!==null?resolve():child.once('exit',resolve));assert.ok(path.resolve(root).startsWith(path.resolve(__dirname)+path.sep));fs.rmSync(root,{recursive:true,force:true});});
+ await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Startup timeout: '+errors)),15000);child.stdout.on('data',x=>{if(String(x).includes('Server running')){clearTimeout(timer);resolve();}});child.once('exit',code=>{clearTimeout(timer);reject(Error('Server exited '+code+' '+errors));});});
+ async function request(who,url,method='GET',body){const token=jwt.sign({sub:email(who),scope:'access'},secret,{expiresIn:'2m'});const res=await fetch('http://localhost:18793'+url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:res.status,data:res.status===204?null:await res.json()};}
+ for(const url of ['/materials/stock?page=1&limit=1','/materials?page=1&limit=1'])assert.equal((await request('owner',url)).data.items[0].id,'hot');
+ assert.equal((await request('owner','/materials/stock?category=Drugo&page=1&limit=1')).data.items[0].id,'cold');
+ const teamBody={name:'Ekipa A',leaderEmail:email('lead'),members:[email('worker'),email('student')],projectIds:['p','shared']};
+ assert.equal((await request('worker','/teams','POST',teamBody)).status,403);
+ const a=await request('owner','/teams','POST',teamBody);assert.equal(a.status,201,JSON.stringify(a.data));
+ const b=await request('owner','/teams','POST',{name:'Ekipa B',leaderEmail:email('lead2'),members:[email('other')],projectIds:['q','shared']});assert.equal(b.status,201);
+ assert.equal((await request('owner','/teams','POST',teamBody)).status,400);
+ for(const role of ['worker','student','ordinary'])assert.deepEqual((await request(role,'/teams')).data,[]);
+ assert.equal((await request('lead','/teams')).data.length,1);assert.equal((await request('lead','/auth/session')).data.canLeadTeam,true);
+ assert.deepEqual((await request('lead','/projects')).data.map(p=>p.id).sort(),['p','shared']);
+ assert.equal((await request('lead','/projects/q/files')).status,403);
+ assert.deepEqual(Object.keys((await request('lead','/users')).data).sort(),['lead','student','worker'].map(email).sort());
+ for(const role of ['lead','worker','student','ordinary','accountant']){const alert=await request(role,'/journal-alerts');assert.equal(alert.status,200);assert.equal(alert.data.scope,'personal');assert.ok(alert.data.alerts.every(a=>a.email===email(role)));}
+ for(const role of ['owner','ceo']){const alert=await request(role,'/journal-alerts');assert.equal(alert.status,200);assert.equal(alert.data.scope,'organization');}
+ assert.deepEqual((await request('lead','/jobs')).data.map(j=>j.id),['a']);
+ assert.equal((await request('lead','/jobs/b','DELETE')).status,403);
+ assert.equal((await request('lead','/jobs/a','PUT',{projectId:'q'})).status,403);
+ assert.deepEqual((await request('lead','/leaves')).data.map(l=>l.id).sort(),['student','worker']);
+ for(const role of ['worker','student','ordinary','accountant'])assert.deepEqual((await request(role,'/leaves')).data.map(l=>l.id),[role]);
+ assert.equal((await request('lead','/leaves/other','PATCH',{status:'rejected'})).status,403);
+ const report=await request('lead','/reports/summary?from=1793491200000&to=1796083200000');assert.equal(report.status,200);assert.deepEqual(Object.keys(report.data.jobs.byEmployee),[email('worker')]);assert.ok(!report.data.leavesSummary[email('other')]);
+ const plan=(await request('lead','/workplan/month?start=2026-11-01')).data;assert.deepEqual(plan.days[day].map(x=>x.id),['own','mixed']);assert.deepEqual(plan.days[day][1].people,[email('worker')]);
+ plan.days[day][0].note='Updated by leader';assert.equal((await request('lead','/workplan/month','PUT',{start:'2026-11-01',days:plan.days})).status,200);
+ const persisted=JSON.parse(fs.readFileSync(path.join(root,'workplans/plan-2026-11.json')));assert.ok(persisted.days[day].some(x=>x.id==='other'));assert.deepEqual(persisted.days[day].find(x=>x.id==='mixed').people,mixed.people);
+ assert.equal((await request('lead','/workplan/month','PUT',{start:'2026-11-01',days:{[day]:[{id:'invalid',projectId:'p',people:[email('other')]}]}})).status,403);
+ const mine=(await request('worker','/workplan/month?start=2026-11-01')).data;assert.ok(mine.days[day].every(it=>it.people.includes(email('worker'))));
+ mine.days[day][0].statuses={[email('worker')]:'Opravljeno'};assert.equal((await request('worker','/workplan/month','PUT',{start:'2026-11-01',days:mine.days})).status,200);
+ const all=(await request('owner','/workplan/month?start=2026-11-01')).data;all.days[day].push({id:'owner-mixed',projectId:'shared',people:[email('worker'),email('other')],note:'Owner cross team'});
+ assert.equal((await request('owner','/workplan/month','PUT',{start:'2026-11-01',days:all.days})).status,200);
+ assert.equal((await request('owner','/users/'+email('lead'),'PATCH',{roles:['zaposlen']})).status,400);
+ assert.equal((await request('owner','/teams/'+a.data.id,'DELETE')).status,204);assert.equal((await request('lead','/auth/session')).data.canLeadTeam,false);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(root,'jobs.json'))).length,3);
+});

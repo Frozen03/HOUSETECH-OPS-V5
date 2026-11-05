@@ -24,6 +24,26 @@ module.exports=function installV5(app,c){
  const register=require('./customer-register').create(c.dataDir);
  router.post('/customers/lookup',wrap(async(req,res)=>res.json(await register.lookup(req.body.query))));
  router.get('/workspace',(req,res)=>res.json(state()));
+ router.post('/document-plan',wrap(async(req,res)=>{
+  if(!['offer','proforma'].includes(req.body.type))throw new Error('Spisek načrtovanih del je namenjen ponudbi ali predračunu.');
+  const pzi=req.body.pziId?space.pzi.find(p=>p.id===req.body.pziId):null;
+  if(req.body.pziId&&!pzi)throw new Error('Izbrani PZI ne obstaja.');
+  let items;
+  if(pzi)items=core.cleanItems(pzi.items).map((i,index)=>({...i,sourcePziId:pzi.id,sourcePziLineId:pzi.items[index].id,source:'Načrtovani popis PZI: '+pzi.name}));
+  else{
+   const text=String(req.body.text||'').trim();if(!text)throw new Error('Vnesi spisek načrtovanih del ali izberi PZI.');
+   if(text.length>100000)throw new Error('Razdeli spisek na manjše dele.');
+   items=core.parsedLines(text,context().catalog).map(i=>({...i,source:'Spisek načrtovanih del'}));
+  }
+  if(!items.length)throw new Error('V izbranem popisu ni postavk.');
+  res.json({type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,questions:items.some(i=>i.qty==null||i.price==null)?['Dopolni manjkajoče načrtovane količine in cene.']:[]});
+ }));
+ router.post('/document-prepare',c.upload.array('files',5),wrap(async(req,res)=>{
+  try{
+   const project=c.projects().find(p=>p.id===req.body.projectId),person=c.users()[String(req.body.person||'')];
+   res.json(await require('./document-preparation').prepare({type:req.body.type,files:req.files||[],notes:req.body.notes,scope:{project:project?.name||'',person:person?.name||''}},ai));
+  }finally{for(const f of req.files||[])try{fs.unlinkSync(f.path);}catch{}}
+ }));
  router.post('/materials/review',wrap(async(req,res)=>{
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
   const review=require('./material-review'),materials=structuredClone(c.materials()),catalog=structuredClone(context().catalog);

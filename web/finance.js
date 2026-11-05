@@ -252,7 +252,7 @@
   }
 
   function hydrateSelects(){
-    $("#docType").innerHTML = DOC_TYPES.map(([v,l])=>`<option value="${v}">${l}</option>`).join("");
+    $("#docType").innerHTML = `<option value="">Izberi dokument …</option>` + DOC_TYPES.map(([v,l])=>`<option value="${v}">${l}</option>`).join("");
     $("#docFilterType").innerHTML = `<option value="all">Vsi tipi</option>` + DOC_TYPES.map(([v,l])=>`<option value="${v}">${l}</option>`).join("");
     $("#docStatus").innerHTML = STATUSES.map(s=>`<option>${s}</option>`).join("");
     $("#docFilterStatus").innerHTML = `<option value="all">Vsi statusi</option>` + STATUSES.map(s=>`<option>${s}</option>`).join("");
@@ -335,18 +335,13 @@
   function emptyDoc(){
     const payDays = toNum(state.settings.paymentDays || 8);
     return {
-      id:null, type:"invoice", status:"Osnutek", no:"", date:today(), dueDate:addDays(today(), payDays),
+      id:null, type:"", preparationMode:"manual", status:"Osnutek", no:"", date:today(), dueDate:addDays(today(), payDays),
       serviceDate:today(), serviceRange:{ from:today(), to:today() }, issuePlace:"Kamnik", payMethod:state.settings.payMethod || "TRR",
       customer:{}, project:"", projectId:"", referenceDocId:"", vatMode:"standard", notes:""
     };
   }
   let formDoc = emptyDoc();
-  function addItem(prefill={}){
-    const vat = ["reverse","zero","exempt"].includes($("#vatMode")?.value) ? 0 : toNum(state.settings.defaultVat || 22);
-    state.items.push({ id:uid(), refKind:"manual", refId:"", desc:"", qty:1, uom:"kos", price:0, discount:0, vat, ...prefill });
-    renderItems();
-    scheduleDraft();
-  }
+  let showDocumentErrors=false;
   function customerProjectIds(customer){ return Array.isArray(customer?.projectIds) ? customer.projectIds.map(String) : []; }
   function renderProjectOptions(customerId, selected=""){
     const c=state.customers.find(x=>String(x.id)===String(customerId));
@@ -371,8 +366,8 @@
     $('#builderIssuer').value=tax.issuerStatus||state.settings.vatIssuerStatus||'';
     $('#builderRecipient').value=tax.recipientStatus||formDoc.customer?.vatStatus||'unverified';$('#builderCountry').value=tax.country||'SI';
     $('#builderReverse').checked=tax.construction76a===true;$('#builderHousing').checked=tax.housingReducedConfirmed===true;
-    $("#builderHeading").textContent = editingDocId ? "Urejanje dokumenta" : "Nov dokument";
-    $("#docType").value = formDoc.type || "invoice";
+    $("#builderHeading").textContent = formDoc.type ? (editingDocId ? "Urejanje: " : "Priprava: ")+docTypeLabel(formDoc.type) : "Nov dokument";
+    $("#docType").value = formDoc.type || "";
     $("#docStatus").value = formDoc.status || "Osnutek";
     $("#docNo").value = formDoc.no || "";
     $("#docDate").value = formDoc.date || today();
@@ -389,61 +384,27 @@
     $("#notes").value = formDoc.notes || "";
     $$(".service-field").forEach(el => el.classList.toggle("hidden", !["invoice","credit"].includes(normalizeType($("#docType").value))));
     renderItems();
+    window.HTDocumentWorkflow?.render(formDoc);
   }
   function renderItems(){
-    const opts = priceOptions();
-    $("#itemsBody").innerHTML = state.items.map((row, idx)=>{
-      const r = recalcItem(row);
-      const selected = row.refKind && row.refId ? `${row.refKind}:${row.refId}` : "manual";
-      const sourceOptions = `<option value="manual">Ročni vnos</option>` + opts.map(o=>`<option value="${o.kind}:${o.id}" ${selected===`${o.kind}:${o.id}`?"selected":""}>${esc(o.label)}</option>`).join("");
-      return `<tr data-idx="${idx}">
-        <td><select data-k="source">${sourceOptions}</select></td>
-        <td><input data-k="desc" value="${esc(row.desc)}" placeholder="Postavka" /><details><summary>Dodaten opis</summary><textarea data-k="detail" rows="3">${esc(row.detail||'')}</textarea></details></td>
-        <td><input data-k="qty" class="num" type="number" step="0.01" value="${esc(row.qty)}" /></td>
-        <td><input data-k="uom" value="${esc(row.uom)}" /></td>
-        <td><input data-k="price" class="num" type="number" step="0.01" value="${esc(row.price)}" /></td>
-        <td><input data-k="discount" class="num" type="number" step="0.01" value="${esc(row.discount)}" /></td>
-        <td><select data-k="taxCategory"><option value="">Vrsta dobave</option>${[["goods","Material"],["service","Storitev"],["construction","Gradbena/inštalacijska"],["housing-installation","Stanovanjska izvedba"]].map(([v,l])=>`<option value="${v}" ${row.taxCategory===v?"selected":""}>${l}</option>`).join("")}</select><select data-k="vat">${VAT_RATES.map(v=>`<option value="${v}" ${toNum(row.vat)===v?"selected":""}>${String(v).replace(".",",")}%</option>`).join("")}</select></td>
-        <td class="num">${money(r.net)}</td>
-        <td class="num">${money(r.gross)}</td>
-        <td><button type="button" class="icon-btn btn-danger" data-remove="${idx}"><i class="fa-solid fa-trash"></i></button></td>
-      </tr>`;
-    }).join("") || `<tr><td colspan="10" class="muted">Dodaj prvo postavko.</td></tr>`;
-    $("#itemsBody").querySelectorAll("input,select").forEach(el => el.addEventListener("input", onItemInput));
-    $("#itemsBody").querySelectorAll("[data-remove]").forEach(btn => btn.addEventListener("click", () => { state.items.splice(Number(btn.dataset.remove),1); renderItems(); scheduleDraft(); }));
+    window.HTDocumentItems.render();
     const totals = calcTotals();
     $("#sumNet").textContent = money(totals.net);
     $("#sumVat").textContent = money(totals.vat);
     $("#sumGross").textContent = money(totals.gross);
-    $("#vatBreakdown").innerHTML = vatBreakdown().map(v=>`<div class="list-row"><div><b>DDV ${String(v.rate).replace(".",",")}%</b><small>Osnova ${money(v.net)}</small></div><b>${money(v.vat)}</b></div>`).join("") || `<div class="muted">Ni DDV postavk.</div>`;
     validate();
   }
-  function onItemInput(e){
-    const tr = e.target.closest("tr");
-    const row = state.items[Number(tr.dataset.idx)];
-    const k = e.target.dataset.k;
-    if(k === "source"){
-      const v = e.target.value;
-      if(v === "manual"){ Object.assign(row,{ refKind:"manual", refId:"" }); }
-      else {
-        const [kind,id] = v.split(":");
-        const opt = priceOptions().find(o => o.kind===kind && o.id===id);
-        if(opt) Object.assign(row, { refKind:kind, refId:id, desc:opt.desc, uom:opt.uom, price:opt.price, vat:["reverse","zero","exempt"].includes($("#vatMode").value) ? 0 : opt.vat });
-      }
-    } else if(["qty","price","discount","vat"].includes(k)) row[k] = toNum(e.target.value);
-    else row[k] = e.target.value;
-    renderItems();
-    scheduleDraft();
-  }
   function collectForm(){
-    const customer = state.customers.find(c => c.id === $("#customerSelect").value) || {};
+    const personEmail=$('#docType').value==='internal'?$('#builderPersonSelect').value:'';
+    const person=state.users[personEmail];
+    const customer = person?{id:personEmail,name:person.name||personEmail}:(state.customers.find(c => c.id === $("#customerSelect").value) || {});
     const project = state.projects.find(p => p.id === $("#projectSelect").value) || null;
-    const type = normalizeType($("#docType").value);
+    const type = $("#docType").value ? normalizeType($("#docType").value) : "";
     const totals = calcTotals();
     const vatMode = $("#vatMode").value;
     return {
       id: editingDocId || formDoc.id || uid(),
-      type, status: $("#docStatus").value, no: $("#docNo").value.trim(), date: $("#docDate").value || today(),
+      type, personEmail, preparationQuestions:formDoc.preparationQuestions||[], preparationMode:window.HTDocumentWorkflow.mode(), status: $("#docStatus").value, no: $("#docNo").value.trim(), date: $("#docDate").value || today(),
       dueDate: $("#dueDate").value || "", serviceDate: $("#serviceDate").value || "",
       serviceRange:{ from: $("#serviceFrom").value || "", to: $("#serviceTo").value || "" },
       issuePlace: $("#issuePlace").value || "", payMethod: $("#payMethod").value || "TRR",
@@ -455,20 +416,24 @@
       advanceDocIds:[...$('#builderAdvances').selectedOptions].map(o=>o.value),
       sourceKey:formDoc.sourceKey,sourcePziId:formDoc.sourcePziId,
       taxProfile:{issuerStatus:$('#builderIssuer').value,recipientStatus:$('#builderRecipient').value,country:$('#builderCountry').value,construction76a:$('#builderReverse').checked,housingReducedConfirmed:$('#builderHousing').checked},
+      createdAt:formDoc.createdAt??formDoc.ts??(editingDocId?(Date.parse(formDoc.date||'')||Date.now()):Date.now()),
       totals, sourceJobIds:formDoc.sourceJobIds||[], settingsSnapshot: state.settings, ts: formDoc.ts || Date.now(), updatedAt: Date.now()
     };
   }
   function validate(){
     const d = collectForm();
     const missing = [];
+    if(!d.type) missing.push("Izberi vrsto dokumenta.");
     if(officialStatus(d.status) && !d.no) missing.push("Za izdajo manjka številka dokumenta.");
     if(!d.date) missing.push("Manjka datum izdaje.");
-    if(!d.customer?.name) missing.push("Izberi stranko.");
+    if(d.type!=="internal"&&!d.customer?.name) missing.push("Izberi stranko.");
     if(!d.items.length) missing.push("Dodaj vsaj eno postavko.");
     if(d.items.some(i => !String(i.desc||"").trim())) missing.push("Vsaka postavka mora imeti opis.");
+    if(d.items.some(i=>i.price==null||i.price===''||!Number.isFinite(Number(i.price))||Number(i.price)<0)) missing.push("Dopolni cene postavk.");
+    if(d.items.some(i=>i.vat==null||i.vat==='')) missing.push("Preveri DDV pri vseh postavkah.");
     if(d.items.some(i => toNum(i.qty)<=0)) missing.push("Količina mora biti večja od 0.");
     if(normalizeType(d.type)==="credit" && !d.referenceDocId) missing.push("Dobropis naj ima vezavo na originalni račun.");
-    $("#validationBox").textContent = missing.join(" ");
+    $("#validationBox").textContent = showDocumentErrors ? missing.join(" ") : "";
     return missing;
   }
   async function ensureNumberIfNeeded(d){
@@ -479,6 +444,7 @@
     return d;
   }
   async function saveDocument({ issue=false } = {}){
+    showDocumentErrors=true;
     let d = collectForm();
     if(issue && d.status === "Osnutek") d.status = "Izdano";
     if(issue || officialStatus(d.status)) d = await ensureNumberIfNeeded(d);
@@ -493,7 +459,10 @@
     formDoc=state.docs.find(x=>x.id===d.id)||d;state.items=formDoc.items.map(i=>({...i}));
     localStorage.removeItem(DRAFT_KEY);
     renderAll();
-    toast(issue ? "Dokument je shranjen." : "Osnutek je shranjen.");
+    await window.HTInbound.load().catch(()=>{});
+    const archived=formDoc.pdfArchive;
+    if(archived?.status==='archived')toast((issue?'Dokument':'Osnutek')+' je shranjen. PDF: '+archived.folder+'.');
+    else toast('Podatki so shranjeni. PDF še čaka na OneDrive: '+(archived?.error||'preveri povezavo in ciljno mapo.'),true);
   }
   function previewDocument(d=collectForm(), mode="builder"){
     localStorage.setItem(DOCFLOW_PREVIEW_KEY, JSON.stringify(d));
@@ -510,10 +479,10 @@
     renderBuilder();
   }
   function resetBuilder(){
+    showDocumentErrors=false;
     editingDocId = null;
     formDoc = emptyDoc();
     state.items = [];
-    addItem();
     renderBuilder();
     scheduleDraft();
   }
@@ -521,7 +490,7 @@
   function scheduleDraft(){
     clearTimeout(draftTimer);
     draftTimer = setTimeout(()=> {
-      try{ localStorage.setItem(DRAFT_KEY, JSON.stringify({ formDoc: collectForm(), items: state.items })); $("#autosaveInfo").textContent = "Osnutek samodejno shranjen " + new Date().toLocaleTimeString("sl-SI"); }catch{}
+      try{ localStorage.setItem(DRAFT_KEY, JSON.stringify({ formDoc: collectForm(), items: state.items })); }catch{}
     }, 500);
   }
   function loadDraft(){
@@ -535,7 +504,7 @@
     }catch{}
     formDoc = emptyDoc();
     state.items = [];
-    addItem();
+    renderItems();
   }
 
   function renderDocs(){
@@ -543,13 +512,14 @@
     const ft = $("#docFilterType").value || "all";
     const fs = $("#docFilterStatus").value || "all";
     const yearFilter=$('#docFilterYear'),year=yearFilter.value||'all';yearFilter.innerHTML='<option value="all">Vsa leta</option>'+[...new Set([String(new Date().getFullYear()),...state.docs.map(d=>String(d.date||'').slice(0,4)).filter(y=>/^\d{4}$/.test(y))])].sort().reverse().map(y=>`<option value="${y}">${y}</option>`).join('');yearFilter.value=year;
-    let list = state.docs.slice();if(year!=='all')list=list.filter(d=>String(d.date||'').startsWith(year+'-'));
+    let list = state.docs.slice().reverse();if(year!=='all')list=list.filter(d=>String(d.date||'').startsWith(year+'-'));
     if(ft !== "all") list = list.filter(d => normalizeType(d.type) === ft);
     if(fs !== "all") list = list.filter(d => String(d.status || "") === fs);
     if(q) list = list.filter(d => [d.no, docTypeLabel(d.type), d.customer?.name, d.project, d.status].some(x => String(x||"").toLowerCase().includes(q)));
-    list.sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")) || (b.updatedAt||0)-(a.updatedAt||0));
+    const created=d=>{const value=d.createdAt??d.ts;const stamp=typeof value==='number'?value:Date.parse(value||d.date||'');return Number.isFinite(stamp)?stamp:0;};
+    list.sort((a,b)=>created(b)-created(a));list=list.slice(0,5);
     $("#docsBody").innerHTML = list.map(d=>`<tr>
-      <td>${esc(d.date)}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span></td><td><b>${esc(d.no || "Osnutek")}</b><small>${d.pdfArchive?.status==='archived'?'PDF v OneDrive':d.pdfArchive?.status==='error'?'PDF: shranjevanje ni uspelo':'PDF lokalno / OneDrive ni povezan'}</small></td>
+      <td>${esc(d.date)}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span></td><td><b>${esc(d.no || "Osnutek")}</b><small title="${esc(d.pdfArchive?.error||'')}">${d.pdfArchive?.status==='archived'?'PDF · '+esc(d.pdfArchive.folder||'OneDrive'):'PDF čaka na OneDrive'}</small></td>
       <td>${esc(d.customer?.name || "")}</td><td>${esc(d.project || "")}</td><td>${statusPill(d)}</td><td class="num"><b>${money(signForDoc(d)*toNum(d.totals?.gross))}</b></td>
       <td class="num"><button class="icon-btn" data-edit="${d.id}" title="Uredi"><i class="fa-solid fa-pen"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="Prenesi shranjeni PDF"><i class="fa-solid fa-download"></i></button><button class="icon-btn" data-preview="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button><button class="icon-btn" data-paid="${d.id}" title="Plačano"><i class="fa-solid fa-check"></i></button></td>
     </tr>`).join("") || `<tr><td colspan="8" class="muted">Ni dokumentov.</td></tr>`;
@@ -799,6 +769,7 @@
   }
 
   function switchView(view){
+    if(['docs','settlements','v5'].includes(view))view='builder';
     if(!document.getElementById('view-'+view))return;
     currentView = view;
     $$(".nav-btn").forEach(b=>b.classList.toggle("active", b.dataset.view===view));
@@ -806,8 +777,8 @@
     $("#viewTitle").textContent = $(`.nav-btn[data-view="${view}"] span`)?.textContent || "Finance";
     $('#financeSidebar').classList.remove('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded','false');
     // Only redraw the active workspace. Navigating no longer rebuilds every table and form.
-    const render={dashboard:renderDashboard,docs:renderDocs,customers:renderCustomers,catalog:renderCatalog,payments:renderPayments,vat:renderVat,bank:renderBank,received:renderReceived,payroll:renderPayroll};
-    if(view==='builder'){renderBuilderRefs();renderBuilder();}else render[view]?.();
+    const render={dashboard:renderDashboard,settlements:renderDocs,docs:renderDocs,customers:renderCustomers,catalog:renderCatalog,payments:renderPayments,vat:renderVat,bank:renderBank,received:renderReceived,payroll:renderPayroll};
+    if(view==='builder'){renderBuilderRefs();renderBuilder();renderDocs();}else render[view]?.();
     if(view==='payroll')loadPayrollMonth().then(()=>{renderPayroll();renderDashboard();}).catch(e=>toast(e.message,true));
   }
   async function importProjectJobs(){
@@ -826,14 +797,32 @@
       formDoc=collectForm(); formDoc.sourceJobIds=rows.map(j=>j.id); renderBuilder(); toast(`Uvoženih ${rows.length} dnevnikov. Preglej postavke.`);
     }catch(e){toast("Uvoz dnevnikov ni uspel: "+e.message,true);}
   }
+  function applyPreparedDocument(prepared){
+    if(!prepared.items?.length)return toast('Ni postavk za prenos.',true);
+    if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Zamenjam trenutne postavke s pripravljenim predlogom?'))return false;
+    const {items,...fields}=prepared;formDoc={...collectForm(),preparationQuestions:[],...fields,preparationMode:"manual"};
+    state.items=items.map(i=>({...i,id:uid()}));
+    $('#builderTaxManual').checked=false;formDoc.taxManualConfirmed=false;
+    renderBuilderRefs();renderBuilder();scheduleDraft();$('#docForm').scrollIntoView({behavior:'smooth'});toast('Predlog je pripravljen. Preglej podatke in postavke.');return true;
+  }
   function bind(){
+    window.HTDocumentItems.init({items:()=>state.items,catalog:priceOptions,calculate:recalcItem,defaultVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value)?0:state.settings.defaultVat??22,zeroVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value),changed:()=>{renderItems();scheduleDraft();}});
     window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView});
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);
     document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder();formDoc.type=create.dataset.newDocument;switchView('builder');scheduleDraft();}});
     $('#builderApplyAdvances').onclick=async()=>{try{const result=await fetchJSON('/finance/v5/advance-preview',{method:'POST',body:collectForm()});state.items=result.items;formDoc={...formDoc,advanceDocIds:result.advanceDocIds};renderItems();toast('Izbrani avansi so prikazani kot ločene odbitne postavke.');}catch(e){toast(e.message,true);}};
     window.HTV5.init({fetchJSON,toast,customers:()=>state.customers,reload:loadAll,openDocument:doc=>{editingDocId=doc.id;formDoc={...emptyDoc(),...doc};state.items=doc.items.map(i=>({...i}));if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
-    window.HTSettlements.init({fetchJSON,toast,headers:()=>({...accessToken?{Authorization:'Bearer '+accessToken}:{},...financeToken?{'X-Finance-Token':financeToken}:{}})});
+    window.HTDocumentWorkflow.init({fetchJSON,toast,documents:()=>state.docs,projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
+    window.HTSettlements.init({fetchJSON,toast,useItems:report=>{
+      const rows=report.kind==='people'?[
+        ...report.work.filter(w=>!w.monthly).map(w=>({...w,description:w.person+' · '+w.description,refKind:'service'})),
+        ...report.material.filter(m=>m.ownership==='own').map(m=>({...m,description:m.ownerName+' · '+m.description,refKind:'material'})),
+        ...report.adjustments.map(a=>({...a,description:a.person+' · '+a.description,qty:1,uom:'kos',price:a.value,refKind:'service'}))
+      ]:[...report.work.map(w=>({...w,refKind:'service'})),...report.material.map(m=>({...m,refKind:'material'}))];
+      const projects=[...new Set(rows.map(r=>r.projectId).filter(Boolean))];
+      applyPreparedDocument({preparationQuestions:report.issues||[],personEmail:report.filters?.email||'',serviceRange:{from:report.from,to:report.to},projectId:projects.length===1?projects[0]:'',items:rows.map(r=>({sourceSettlementId:report.id,sourceJobId:r.jobId,sourceObjectId:r.objectId,desc:r.description,detail:r.date,qty:report.issues?.includes('Potrdi predlagano količino iz materiala: '+r.description)?null:r.qty,uom:r.uom,price:r.price,discount:0,vat:report.kind==='people'?0:state.settings.defaultVat??22,refKind:r.refKind,refId:r.catalogId||'',taxCategory:r.refKind==='material'?'goods':'service'}))});
+    },headers:()=>({...accessToken?{Authorization:'Bearer '+accessToken}:{},...financeToken?{'X-Finance-Token':financeToken}:{}})});
     $('#payrollMonth').addEventListener('change',async()=>{try{await loadPayrollMonth();renderPayroll();renderDashboard();}catch(e){toast(e.message,true);}});
     const toggle=$('#sidebarToggle');
     function setSidebar(collapsed){$('#appShell').classList.toggle('sidebar-collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));toggle.title=toggle.ariaLabel=collapsed?'Razširi navigacijo':'Zoži navigacijo';toggle.innerHTML='<i class="fa-solid '+(collapsed?'fa-angles-right':'fa-angles-left')+'"></i>';}
@@ -847,12 +836,14 @@
     $("#twofaSetup").onclick = setup2FA;
     $("#twofaCopy").onclick = async()=>{ await navigator.clipboard.writeText($("#twofaOtpAuth").value || ""); toast("Kopirano."); };
     $$(".nav-btn").forEach(b=>b.onclick=()=>switchView(b.dataset.view));
-    ["docType","docStatus","docNo","docDate","dueDate","serviceDate","serviceFrom","serviceTo","issuePlace","payMethod","customerSelect","projectSelect","referenceDoc","vatMode","notes"].forEach(id => $("#"+id).addEventListener("input", () => {
+    ["docType","builderPersonSelect","docStatus","docNo","docDate","dueDate","serviceDate","serviceFrom","serviceTo","issuePlace","payMethod","customerSelect","projectSelect","referenceDoc","vatMode","notes"].forEach(id => $("#"+id).addEventListener("input", () => {
       if(id==="customerSelect"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); renderProjectOptions(c?.id||"", "");$('#builderRecipient').value=c?.vatStatus||'unverified';$('#builderCountry').value=c?.country||'SI'; const d=vatDecision(c,null); $("#vatMode").value=d.mode; toast("DDV predlog: "+d.reason, d.mode==="reverse"); }
       if(id==="vatMode" && ["reverse","zero","exempt"].includes($("#vatMode").value)) state.items.forEach(i=>i.vat=0);
-      formDoc = collectForm(); renderBuilder(); scheduleDraft();
+      const next=collectForm();
+      if(id==='docType'&&editingDocId&&state.docs.find(d=>d.id===editingDocId)?.type!==next.type){editingDocId=null;next.id=null;next.no='';next.status='Osnutek';delete next.sourceKey;}
+      formDoc = next; renderBuilder(); scheduleDraft();
     }));
-    $("#addItemBtn").onclick = ()=>addItem(); $("#importJobsBtn").onclick=importProjectJobs;
+    $("#importJobsBtn").onclick=importProjectJobs;
     $("#newDocBtn").onclick = resetBuilder;
     $("#saveDraftBtn").onclick = ()=>saveDocument({ issue:false });
     $("#issueDocBtn").onclick = ()=>saveDocument({ issue:true });

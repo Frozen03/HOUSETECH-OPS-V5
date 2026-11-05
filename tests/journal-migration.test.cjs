@@ -31,6 +31,11 @@ test('ambiguous, billed, different shifts, repeated objects and no-object record
  const noObject=legacy().slice(0,2);noObject[1].objectId='';
  assert.equal(mergeLegacyJobs(noObject,projects).jobs.length,2);
 });
+test('migration uses the selected work date instead of an old submission timestamp',()=>{
+ const rows=legacy();rows[0].dateISO='2026-10-24';rows[1].dateISO='2026-10-25';rows[2].dateISO='2026-10-26';
+ assert.equal(mergeLegacyJobs(rows,projects).jobs.length,3);
+});
+
 test('terminal-copy recovery is narrow and damaged data never silently becomes an empty list',()=>{
  const raw=JSON.stringify(legacy());
  assert.equal(parseJobs(raw.slice(1)+'render@host:~/project/src$ ').jobs.length,3);
@@ -60,8 +65,8 @@ test('actual PUT handler persists edited object activity, materials, hours and d
  const {journalFields}=require('../server/journal-core');
  const merged=mergeLegacyJobs(legacy(),projects).jobs;
  let handler, stockUpdates=0;
- const context={...require('../server/journal-date'),app:{put:(route,auth,fn)=>{handler=fn;}},authRequired(){},jobs:merged,projects,journalFields,
-   users:{worker:{roles:[]}},contractor:()=>false,prepareJournalMaterials:body=>body,companyJournalPrice:()=>0,hasManagerRole:()=>false,isProjectLocked:()=>false,upsertMaterialsFromLogs(){},
+ const context={visibleDuplicateConflicts:(_req,conflicts)=>conflicts,teamAccess:require('../server/team-access').create(()=>[]),...require('../server/journal-date'),app:{put:(route,auth,fn)=>{handler=fn;}},authRequired(){},jobs:merged,projects,journalFields,
+   users:{worker:{roles:[]}},journalDuplicates:require('../server/journal-duplicates'),journalGrouping:require('../server/journal-grouping'),contractor:()=>false,prepareJournalMaterials:body=>body,companyJournalPrice:()=>0,hasManagerRole:()=>false,isProjectLocked:()=>false,upsertMaterialsFromLogs(){},
    applyJobMaterialsDelta:(old,next)=>{assert.equal(old.length,stockUpdates?2:3);assert.equal(next.length,2);stockUpdates++;},
    saveJobs:()=>fs.writeFileSync(file,JSON.stringify(context.jobs)), console};
  const source=fs.readFileSync('server/server.js','utf8');

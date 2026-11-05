@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+server/data/
+uploads/
+backups/
+logs/
+*.zip
+*.log
+.github-sync-backup/
+tests/*-test-*/
