@@ -1985,6 +1985,27 @@ function escapeHtml(input) {
     return s.replace(/[&<>"'`]/g, ch => map[ch]);
   }
 
+function safeRelativeMediaUrl(url) {
+  const raw = String(url ?? '').trim();
+  if (!raw.startsWith('/uploads/') || raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001F\u007F\s"'<>`]/.test(raw)) return '';
+  if (raw.split('/').some(part => part === '.' || part === '..')) return '';
+  let base = 'https://housetech.invalid';
+  try {
+    if (typeof location !== 'undefined' && location && location.origin && location.origin !== 'null') base = location.origin;
+  } catch {}
+  let parsed;
+  try { parsed = new URL(raw, base + '/'); }
+  catch { return ''; }
+  if (parsed.origin !== base || parsed.username || parsed.password) return '';
+  if (parsed.search || parsed.hash || !parsed.pathname.startsWith('/uploads/')) return '';
+  let decoded;
+  try { decoded = decodeURIComponent(parsed.pathname); }
+  catch { return ''; }
+  if (/[\u0000-\u001F\u007F\s"'<>`\\]/.test(decoded)) return '';
+  if (decoded.split('/').some(part => part === '.' || part === '..')) return '';
+  return parsed.pathname;
+}
+
 
 function renderTodayMaterialList(items, email){
   const list = document.getElementById('todayMaterialList');
@@ -2753,9 +2774,9 @@ function renderProjects(){
   for(const select of [cp,lp,todoSelect])if(select){const previous=select.value;select.innerHTML='<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');select.value=projects.some(p=>p.id===previous)?previous:'';}
   fillTodoObjects();
   if(todoSelect&&previousTodo!==todoSelect.value&&todoInit)loadTodos();
-  const rp=document.getElementById('repProject'); if (rp){ rp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
-  const jp=document.getElementById('jnProject'); if (jp){ jp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
-  const mhp=document.getElementById('mhProject'); if (mhp){ mhp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
+  const rp=document.getElementById('repProject'); if (rp){ rp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join(''); }
+  const jp=document.getElementById('jnProject'); if (jp){ jp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join(''); }
+  const mhp=document.getElementById('mhProject'); if (mhp){ mhp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join(''); }
 }
 function renderEmployeesFilter(){
   const re = document.getElementById('repEmployee'); if(re){
@@ -2763,7 +2784,7 @@ function renderEmployeesFilter(){
     re.innerHTML = '<option value="">Vsi</option>' + emails
       .map(e=>({email:e, name: usersDir[e]?.name || e}))
       .sort((a,b)=>a.name.localeCompare(b.name))
-      .map(u=>`<option value="${u.email}">${u.name}</option>`).join('');
+      .map(u=>`<option value="${escapeHtml(u.email)}">${escapeHtml(u.name)}</option>`).join('');
   }
 }
 function renderJournalsFilters(){
@@ -2772,14 +2793,14 @@ function renderJournalsFilters(){
   je.innerHTML = '<option value="">Vsi</option>' + emails
     .map(e=>({email:e, name: usersDir[e]?.name || e}))
     .sort((a,b)=>a.name.localeCompare(b.name))
-    .map(u=>`<option value="${u.email}">${u.name}</option>`).join('');
+    .map(u=>`<option value="${escapeHtml(u.email)}">${escapeHtml(u.name)}</option>`).join('');
 }
 
 function fillProjectsSelect(id){
   const sel = document.getElementById(id);
   if (!sel) return;
   const previous=sel.value;
-  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
   sel.value=projects.some(p=>p.id===previous)?previous:'';
 }
 
@@ -2840,7 +2861,7 @@ async function renderMyHours(){
     const pname = (projects.find(p => p.id === pid)?.name) || (pid || '—');
     const hrs = Math.round(agg[pid] * 100) / 100;
     total += hrs;
-    return `<tr><td>${pname}</td><td class="text-right">${hrs.toFixed(2)}</td></tr>`;
+    return `<tr><td>${escapeHtml(pname)}</td><td class="text-right">${hrs.toFixed(2)}</td></tr>`;
   }).join('');
 
   const totalHtml = `<tr>
@@ -2866,9 +2887,9 @@ function renderUsersAdmin(){
         <div class="text-xs" style="color:var(--muted)">Vloge: ${escapeHtml((u.roles||[]).join(', ')||'—')}</div>${u.disabled?'<span class="admin-user-disabled">Onemogočen račun</span>':''}
       </div>
       <div class="admin-user-actions flex gap-2">
-        <button class="btn btn-outline text-xs" onclick="admToggleTv('${email}')"><i class="fas fa-tv"></i> ${(u.roles||[]).includes('TV')?'Odvzemi TV':'Dodeli TV'}</button>
-        <button class="btn btn-outline text-xs" onclick="admEditUser('${email}')"><i class="fas fa-pen"></i> Uredi</button>
-        <button class="btn btn-outline text-xs" onclick="admReset2fa('${email}')"><i class="fas fa-key"></i> Ponastavi 2FA${u.finance2faResetRequestedAt?' · PROŠNJA':''}</button><button class="btn btn-danger text-xs" onclick="admDelUser('${email}')"><i class="fas fa-trash"></i> Izbriši</button>
+        <button class="btn btn-outline text-xs" onclick="admToggleTv(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-tv"></i> ${(u.roles||[]).includes('TV')?'Odvzemi TV':'Dodeli TV'}</button>
+        <button class="btn btn-outline text-xs" onclick="admEditUser(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-pen"></i> Uredi</button>
+        <button class="btn btn-outline text-xs" onclick="admReset2fa(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-key"></i> Ponastavi 2FA${u.finance2faResetRequestedAt?' · PROŠNJA':''}</button><button class="btn btn-danger text-xs" onclick="admDelUser(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-trash"></i> Izbriši</button>
       </div>
     </li>`).join('') || `<li class="text-center" style="color:var(--muted)">Ni uporabnikov.</li>`;
 }
@@ -3147,7 +3168,7 @@ function renderMatSelectOptions(){
   const opts = (matStock||[])
     .slice()
     .sort((a,b)=>(b.usageCount||0)-(a.usageCount||0))
-    .map(m=>`<option value="${m.id}">${escapeHtml(m.category||'Ostalo')} • ${escapeHtml(m.name)} (${Number(m.qty||0)} ${escapeHtml(m.uom||'kos')})</option>`)
+    .map(m=>`<option value="${escapeHtml(m.id)}">${escapeHtml(m.category||'Ostalo')} • ${escapeHtml(m.name)} (${Number(m.qty||0)} ${escapeHtml(m.uom||'kos')})</option>`)
     .join('');
 
   ['matOutId','matEditId','matTxId'].forEach(id=>{
@@ -3455,7 +3476,7 @@ function fmtNum(v){
 function renderMaterialsCatalogDatalist(){
   const dl=document.getElementById('materialsCatalog'); if(!dl) return;
   const entries=Object.entries(materialsCatalog).sort((a,b)=>a[0].localeCompare(b[0]));
-  dl.innerHTML=entries.map(([name,info])=>`<option value="${name}" data-uom="${info.uom||'kos'}"></option>`).join('');
+  dl.innerHTML=entries.map(([name,info])=>`<option value="${escapeHtml(name)}" data-uom="${escapeHtml(info.uom||'kos')}"></option>`).join('');
 }
 function renderMaterials(){
   const wrap=document.getElementById('materialsList'); if(!wrap) return;
@@ -3463,9 +3484,9 @@ function renderMaterials(){
   wrap.innerHTML=materials.map((m,idx)=>`
     <div class="grid grid-cols-1 md:grid-cols-12 gap-2">
       <input list="materialsCatalog" class="md:col-span-6" placeholder="Material"
-             value="${m.name||''}" oninput="onMatNameInput(${idx}, this.value)"/>
+             value="${escapeHtml(m.name||'')}" oninput="onMatNameInput(${idx}, this.value)"/>
       <input type="number" step="0.01" class="md:col-span-3" placeholder="Količina"
-             value="${m.qty||''}" oninput="materials[${idx}].qty=this.value"/>
+             value="${escapeHtml(m.qty||'')}" oninput="materials[${idx}].qty=this.value"/>
       <select class="md:col-span-2" onchange="materials[${idx}].uom=this.value">
         <option value="kos" ${m.uom==='kos'?'selected':''}>kos</option>
         <option value="m"   ${m.uom==='m'?'selected':''}>m</option>
@@ -3593,7 +3614,7 @@ function objectName(projectId, objectId){ return projectObjects(projectId).find(
 function fillObjectSelect(selectId, projectId, selected=''){
   const el=document.getElementById(selectId); if(!el) return;
   const objs=projectObjects(projectId);
-  el.innerHTML='<option value="">— brez objekta —</option>'+objs.map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
+  el.innerHTML='<option value="">— brez objekta —</option>'+objs.map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('');
   el.value = objs.some(o=>o.id===selected) ? selected : '';
 }
   
@@ -3617,8 +3638,8 @@ async function renderTimeEntries(){
     <li class="p-3 rounded-lg flex items-center justify-between" style="border:1px solid var(--border);">
       <div class="flex items-center"><i class="far fa-clock mr-2"></i>
         <div>
-          <div class="font-medium">${e.type} ob ${fmt(e.ts)}</div>
-          <div class="text-xs" style="color:var(--muted)">${e.employee}</div>
+          <div class="font-medium">${escapeHtml(e.type)} ob ${fmt(e.ts)}</div>
+          <div class="text-xs" style="color:var(--muted)">${escapeHtml(e.employee)}</div>
         </div>
       </div>
       ${e.email===me?.email ? `<button class="btn btn-outline !py-1 !px-2 text-xs" onclick="deletePresence('${e.id}')"><i class="fas fa-trash"></i></button>` : ``}
@@ -3868,7 +3889,7 @@ function renderProjectObjects(){
   const wrap=document.getElementById('projObjectsList'); if(!wrap || !prOpenId) return;
   const p=prCache.find(x=>x.id===prOpenId) || projects.find(x=>x.id===prOpenId);
   const objs=Array.isArray(p?.objects)?p.objects:[];
-  wrap.innerHTML = objs.length ? objs.map(o=>`<div class="flex gap-2"><input value="${escapeHtml(o.name)}" onchange="renameProjectObject('${o.id}',this.value)"/><button class="btn btn-outline !py-1 !px-2" onclick="deleteProjectObject('${o.id}')"><i class="fas fa-trash"></i></button></div>`).join('') : '<div class="text-sm" style="color:var(--muted)">Ni dodanih objektov.</div>';
+  wrap.innerHTML = objs.length ? objs.map(o=>`<div class="flex gap-2"><input value="${escapeHtml(o.name)}" onchange="renameProjectObject(${escapeHtml(JSON.stringify(o.id))},this.value)"/><button class="btn btn-outline !py-1 !px-2" onclick="deleteProjectObject(${escapeHtml(JSON.stringify(o.id))})"><i class="fas fa-trash"></i></button></div>`).join('') : '<div class="text-sm" style="color:var(--muted)">Ni dodanih objektov.</div>';
 }
 async function saveProjectObjects(objects){
   await fetchJSON('/projects/'+encodeURIComponent(prOpenId), {method:'PATCH', body:{objects}});
@@ -3895,16 +3916,39 @@ async function refreshProjectMediaAndFiles(){
   const media = await htPageRows('media',`/projects/${encodeURIComponent(prOpenId)}/media`,'projMedia',refreshProjectMediaAndFiles);
   const mg = document.getElementById('projMedia');
   mg.innerHTML = "";
+  let shownMedia = 0;
   media.forEach(m=>{
+    const url = safeRelativeMediaUrl(m.url);
+    if(!url) return;
     const wrap = document.createElement('div'); wrap.className="media-thumb";
-    if(m.type.startsWith('video')){
-      wrap.innerHTML = `<video src="${m.url}" preload="none" controls></video>`;
+    if(String(m.type||'').startsWith('video')){
+      const video = document.createElement('video');
+      video.setAttribute('src', url);
+      video.setAttribute('preload', 'none');
+      video.setAttribute('controls', '');
+      wrap.appendChild(video);
     }else{
-      wrap.innerHTML = `<a href="${m.url}" target="_blank"><img src="${m.url}" loading="lazy" decoding="async" alt=""></a>`;
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('target', '_blank');
+      const img = document.createElement('img');
+      img.setAttribute('src', url);
+      img.setAttribute('loading', 'lazy');
+      img.setAttribute('decoding', 'async');
+      img.setAttribute('alt', '');
+      link.appendChild(img);
+      wrap.appendChild(link);
     }
     mg.appendChild(wrap);
+    shownMedia++;
   });
-  if(media.length===0) mg.innerHTML = `<div class="text-sm" style="color:var(--muted)">Ni slik/videa iz dnevnikov.</div>`;
+  if(shownMedia===0){
+    const emptyMedia = document.createElement('div');
+    emptyMedia.className = 'text-sm';
+    emptyMedia.style.color = 'var(--muted)';
+    emptyMedia.textContent = 'Ni slik/videa iz dnevnikov.';
+    mg.appendChild(emptyMedia);
+  }
 
   // DATOTEKE
   const files = await htPageRows('project-files',`/projects/${encodeURIComponent(prOpenId)}/files`,'projFiles',refreshProjectMediaAndFiles);
@@ -3916,16 +3960,39 @@ async function refreshProjectMediaAndFiles(){
   files.forEach(f=>{
     const card = document.createElement('div');
     card.className = "card flex justify-between items-center";
-    card.innerHTML = `
-      <div class="flex items-center gap-3">
-        <i class="fas fa-file text-lg"></i>
-        <div>
-          <a class="font-medium underline" href="${f.url}" target="_blank">${escapeHtml(f.name || f.originalName || f.filename)}</a>
-          <div class="text-xs" style="color:var(--muted)">${(f.type||"").split('/')[1]||'datoteka'} • ${(Math.round((f.size||0)/1024))} KB</div>
-        </div>
-      </div>
-      ${isOwnerCeoVodja()?`<button class="btn btn-outline !py-1" onclick="deleteProjectFile('${f.id}')"><i class="fas fa-trash"></i></button>`:""}
-    `;
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-3';
+    const icon = document.createElement('i');
+    icon.className = 'fas fa-file text-lg';
+    const meta = document.createElement('div');
+    const link = document.createElement('a');
+    link.className = 'font-medium underline';
+    const url = safeRelativeMediaUrl(f.url);
+    if(url){
+      link.setAttribute('href', url);
+      link.setAttribute('target', '_blank');
+    }
+    link.textContent = f.name || f.originalName || f.filename || '';
+    const sub = document.createElement('div');
+    sub.className = 'text-xs';
+    sub.style.color = 'var(--muted)';
+    const kind = String(f.type||'').split('/')[1] || 'datoteka';
+    sub.textContent = kind + ' • ' + Math.round((f.size||0)/1024) + ' KB';
+    meta.appendChild(link);
+    meta.appendChild(sub);
+    row.appendChild(icon);
+    row.appendChild(meta);
+    card.appendChild(row);
+    if(isOwnerCeoVodja()){
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-outline !py-1';
+      button.addEventListener('click', ()=>deleteProjectFile(f.id));
+      const trash = document.createElement('i');
+      trash.className = 'fas fa-trash';
+      button.appendChild(trash);
+      card.appendChild(button);
+    }
     fg.appendChild(card);
   });
 }
@@ -4002,14 +4069,19 @@ async function renderJobLogs(){
     <div class="p-3 rounded-lg" style="border:1px solid var(--border);">
       <div class="flex items-start justify-between">
         <div class="flex-1">
-          <div class="font-medium flex items-center"><i class="fas fa-folder text-yellow-500 mr-2"></i>${projectName(j.projectId)}${tools}</div>
+          <div class="font-medium flex items-center"><i class="fas fa-folder text-yellow-500 mr-2"></i>${escapeHtml(projectName(j.projectId))}${tools}</div>
           ${journalWorkDetails(j)}
           <div class="mt-2 text-sm">${escapeHtml(j.employee)} • <strong>${j.hours||0} h skupaj</strong></div>
           ${journalTimeRange(j)}
           ${Array.isArray(j.photos)&&j.photos.length ? `<div class="media-grid mt-2">
-            ${j.photos.map(p=> p.mime?.startsWith('video') ? `
-              <div class="media-thumb"><video src="${p.url}" preload="none" controls></video></div>` : `
-              <div class="media-thumb"><a href="${p.url}" target="_blank"><img src="${p.url}" loading="lazy" decoding="async" alt="${p.name}"></a></div>`).join('')}
+            ${j.photos.map(p=>{
+              const url = escapeHtml(safeRelativeMediaUrl(p.url));
+              if(!url) return '';
+              const label = escapeHtml(p.name||'');
+              return (p.mime||p.type||'').startsWith('video') ? `
+              <div class="media-thumb"><video src="${url}" preload="none" controls></video></div>` : `
+              <div class="media-thumb"><a href="${url}" target="_blank"><img src="${url}" loading="lazy" decoding="async" alt="${label}"></a></div>`;
+            }).join('')}
           </div>`:''}
         </div>
         <div class="text-xs" style="color:var(--muted)">${dmy(j.ts)}</div>
@@ -4288,7 +4360,7 @@ let qjPrefill = { projectId: null, activity: '' };
 function qjOpen(projectId, activity){
   // napolni projekte kot na glavni formi
   const sel = document.getElementById('qjProject');
-  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
+  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
   sel.value = projectId || '';
   qjObjectData={}; renderObjectPicker('qj', sel.value);
 
@@ -4340,9 +4412,9 @@ function qjRenderMaterials(){
   wrap.innerHTML=qjMaterials.map((m,idx)=>`
     <div class="grid grid-cols-1 md:grid-cols-12 gap-2">
       <input list="materialsCatalog" class="md:col-span-6" placeholder="Material"
-             value="${m.name||''}" oninput="qjOnMatNameInput(${idx}, this.value)"/>
+             value="${escapeHtml(m.name||'')}" oninput="qjOnMatNameInput(${idx}, this.value)"/>
       <input type="number" step="0.01" class="md:col-span-3" placeholder="Količina"
-             value="${m.qty||''}" oninput="qjMaterials[${idx}].qty=this.value"/>
+             value="${escapeHtml(m.qty||'')}" oninput="qjMaterials[${idx}].qty=this.value"/>
       <select class="md:col-span-2" onchange="qjMaterials[${idx}].uom=this.value">
         <option value="kos" ${m.uom==='kos'?'selected':''}>kos</option>
         <option value="m"   ${m.uom==='m'?'selected':''}>m</option>
@@ -4992,16 +5064,16 @@ function drawCalendar(){
         if ((done.length + pending.length) > 0) {
           statusLine = `
             <div class="mt-1 text-[11px] flex flex-col gap-1">
-              ${done.map(nm => `<span class="px-2 py-[2px] rounded-full bg-green-100 text-green-800 dark:text-green-200 dark:bg-green-900/40 w-fit"><i class="fas fa-check mr-1"></i>${nm}</span>`).join('')}
-              ${pending.map(nm => `<span class="px-2 py-[2px] rounded-full bg-yellow-100 text-yellow-800 dark:text-yellow-200 dark:bg-yellow-900/40 w-fit"><i class="far fa-circle mr-1"></i>${nm}</span>`).join('')}
+              ${done.map(nm => `<span class="px-2 py-[2px] rounded-full bg-green-100 text-green-800 dark:text-green-200 dark:bg-green-900/40 w-fit"><i class="fas fa-check mr-1"></i>${escapeHtml(nm)}</span>`).join('')}
+              ${pending.map(nm => `<span class="px-2 py-[2px] rounded-full bg-yellow-100 text-yellow-800 dark:text-yellow-200 dark:bg-yellow-900/40 w-fit"><i class="far fa-circle mr-1"></i>${escapeHtml(nm)}</span>`).join('')}
             </div>`;
         }
 
         return `
         <div class="cal-item ${colorCls}" onclick="openPlanDetails('${key}', ${idx})">
-          <div class="font-semibold truncate">${projName}</div>
-          <div class="text-[11px]" style="color:var(--muted)">${it.time ? it.time + ' • ' : ''}${peopleNames.join(', ') || '—'}</div>
-          ${it.note ? `<div class="text-[11px] italic mt-0.5 truncate">${it.note}</div>` : ''}
+          <div class="font-semibold truncate">${escapeHtml(projName)}</div>
+          <div class="text-[11px]" style="color:var(--muted)">${it.time ? escapeHtml(it.time) + ' • ' : ''}${escapeHtml(peopleNames.join(', ') || '—')}</div>
+          ${it.note ? `<div class="text-[11px] italic mt-0.5 truncate">${escapeHtml(it.note)}</div>` : ''}
           ${planMaterialsSummary(it)}
           ${statusLine}
           ${isOwnerCeoVodja()&&!it.teamShared ? `
@@ -5040,20 +5112,20 @@ function openPlanDetails(dayKey, idx){
 
   const body = document.getElementById('planDetailsBody');
   body.innerHTML = `
-    <div><b>Datum:</b> ${dayKey}</div>
-    <div><b>Projekt:</b> ${proj}</div>
-    ${it.time ? `<div><b>Čas:</b> ${it.time}</div>` : ``}
-    <div><b>Kategorija:</b> ${it.category || '—'}</div>
-    <div><b>Status (skupno):</b> ${it.status || 'V teku'}</div>
-    <div><b>Ekipa:</b> ${ppl.join(', ') || '—'}</div>
-    ${it.note ? `<div class="whitespace-pre-line"><b>Opombe:</b> ${it.note}</div>` : ``}
+    <div><b>Datum:</b> ${escapeHtml(dayKey)}</div>
+    <div><b>Projekt:</b> ${escapeHtml(proj)}</div>
+    ${it.time ? `<div><b>Čas:</b> ${escapeHtml(it.time)}</div>` : ``}
+    <div><b>Kategorija:</b> ${escapeHtml(it.category || '—')}</div>
+    <div><b>Status (skupno):</b> ${escapeHtml(it.status || 'V teku')}</div>
+    <div><b>Ekipa:</b> ${escapeHtml(ppl.join(', ') || '—')}</div>
+    ${it.note ? `<div class="whitespace-pre-line"><b>Opombe:</b> ${escapeHtml(it.note)}</div>` : ``}
     ${planMaterialsSummary(it)}
     ${(done.length + pending.length) ? `
       <div class="mt-2">
         <div class="text-xs" style="color:var(--muted)">Opravili:</div>
-        <div>${done.join(', ') || '—'}</div>
+        <div>${escapeHtml(done.join(', ') || '—')}</div>
         <div class="text-xs mt-1" style="color:var(--muted)">V teku:</div>
-        <div>${pending.join(', ') || '—'}</div>
+        <div>${escapeHtml(pending.join(', ') || '—')}</div>
       </div>` : ``}
   `;
 
@@ -5136,7 +5208,7 @@ function newPlanItemId(){ return (crypto?.randomUUID ? crypto.randomUUID() : ('p
 
 function pm_fillProjects(){
   const sel = document.getElementById('pmProject');
-  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
+  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
 }
 function pm_fillObjects(selected=''){
  const objects=projects.find(p=>p.id===document.getElementById('pmProject').value)?.objects||[];
@@ -5154,7 +5226,7 @@ function pm_fillPeople(selectedEmails=[]){
     .sort((a,b)=>a.name.localeCompare(b.name));
   box.innerHTML = arr.map(u=>`
     <label class="flex items-center gap-2 border rounded-lg px-2 py-1 cursor-pointer" style="min-height:38px;">
-      <input type="checkbox" value="${u.email}" ${selectedEmails.includes(u.email)?'checked':''} style="flex-shrink:0;">
+      <input type="checkbox" value="${escapeHtml(u.email)}" ${selectedEmails.includes(u.email)?'checked':''} style="flex-shrink:0;">
       <span class="truncate">${escapeHtml(u.name)} <span class="text-xs" style="color:var(--muted)">• ${escapeHtml(u.email)}${isOwnerOrCeo()?` · ${escapeHtml(u.team)}`:``}</span></span>
     </label>`).join('')||'<p class="pm-people-hint">Ni aktivnih sodelavcev z delovno vlogo.</p>';
   let hint=document.getElementById('pmPeopleHint');if(!hint){hint=document.createElement('p');hint.id='pmPeopleHint';hint.className='pm-people-hint';box.after(hint);}
@@ -5299,9 +5371,9 @@ function pmRenderMaterials(){
   wrap.innerHTML = pmMaterials.map((m,idx)=>`
     <div class="grid grid-cols-1 md:grid-cols-12 gap-2">
       <input list="materialsCatalog" class="md:col-span-6" placeholder="Material"
-             value="${m.name||''}" oninput="pmOnMatNameInput(${idx}, this.value)"/>
+             value="${escapeHtml(m.name||'')}" oninput="pmOnMatNameInput(${idx}, this.value)"/>
       <input type="number" step="0.01" class="md:col-span-3" placeholder="Količina"
-             value="${m.qty||''}" oninput="pmMaterials[${idx}].qty=this.value"/>
+             value="${escapeHtml(m.qty||'')}" oninput="pmMaterials[${idx}].qty=this.value"/>
       <select class="md:col-span-2" onchange="pmMaterials[${idx}].uom=this.value">
         <option value="kos" ${m.uom==='kos'?'selected':''}>kos</option>
         <option value="m"   ${m.uom==='m'?'selected':''}>m</option>
