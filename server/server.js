@@ -2549,6 +2549,8 @@ const saveFinReceived = () => writeJSON(FIN.received, finReceived);
 const saveFinLearned = () => writeJSON(FIN.learned, finLearned);
 
 const FIN_DOC_TYPES = new Set(["invoice", "proforma", "advance", "credit", "offer", "internal"]);
+// Separate official series. Invoice stays unprefixed; the others use one letter so numbers cannot collide.
+const FIN_DOC_SERIES = {invoice:'', proforma:'P', advance:'A', credit:'D', offer:'O', internal:'I'};
 function normalizeFinDocType(type){
   const t = String(type || "invoice").toLowerCase();
   if(t.includes("pred") || t === "proforma") return "proforma";
@@ -2559,19 +2561,57 @@ function normalizeFinDocType(type){
   return "invoice";
 }
 function parseFinDocNo(no){
-  const m = String(no || "").trim().match(/^(\d{1,6})\/(\d{4})$/);
-  return m ? { seq: Number(m[1]), year: Number(m[2]) } : null;
+  const m = String(no || "").trim().match(/^([A-Z]?)(\d+)\/(\d{4})$/);
+  if(!m) return null;
+  const seq = Number(m[2]), year = Number(m[3]);
+  if(!Number.isInteger(seq)||seq<1||!Number.isInteger(year)) return null;
+  return { prefix:m[1], seq, year };
+}
+function formatFinDocNo(type, seq, year){
+  const prefix = FIN_DOC_SERIES[normalizeFinDocType(type)] || '';
+  return prefix + String(seq).padStart(3,'0') + '/' + String(year);
+}
+function finDocDraft(d){return String(d?.status||'').toLowerCase()==='osnutek';}
+function finDocYear(d){
+  const date = String(d?.date||'');
+  if(!require('./journal-date').validDate(date)) return null;
+  const year = Number(date.slice(0,4));
+  return year>=2000&&year<=2199 ? year : null;
+}
+function maxSeriesSeq(docs, prefix, year, ignoreIds){
+  let max = 0;
+  for(const d of docs||[]){
+    if(d?.external===true||finDocDraft(d)||ignoreIds?.has(d.id)) continue;
+    const parsed = parseFinDocNo(d.no||d.number||d.docNo);
+    if(parsed&&parsed.prefix===prefix&&parsed.year===year&&parsed.seq>max) max=parsed.seq;
+  }
+  return max;
 }
 function syncFinanceCountersFromDocs(){
   finSettings.docCounters ||= {};
   for(const type of FIN_DOC_TYPES) finSettings.docCounters[type] ||= {};
   for(const d of finDocs || []){
+    if(d.external===true) continue;
     const type = normalizeFinDocType(d.type || d.docType);
     const parsed = parseFinDocNo(d.no || d.number || d.docNo);
-    if(!parsed) continue;
+    if(!parsed||parsed.prefix!==(FIN_DOC_SERIES[type]||'')) continue;
     const prev = Number(finSettings.docCounters[type][parsed.year] || 0);
     finSettings.docCounters[type][parsed.year] = Math.max(prev, parsed.seq);
   }
+}
+let financeWriteTail = Promise.resolve();
+function withFinanceWrite(fn){
+  const run = financeWriteTail.then(fn, fn);
+  financeWriteTail = run.then(()=>{}, ()=>{});
+  return run;
+}
+function nextObrNumber(list, year){
+  let max = 0;
+  for(const row of list||[]){
+    const m = String(row.number||'').match(new RegExp('^OBR-'+year+'-(\\d+)$'));
+    if(m) max = Math.max(max, Number(m[1]));
+  }
+  return `OBR-${year}-${String(max+1).padStart(4,'0')}`;
 }
 function normalizeFinanceDocs(list){
   // Never silently discard historical records that happen to share a number.
@@ -2617,7 +2657,7 @@ app.get("/finance/docs/:id", authRequired, financeAccess, (req,res)=>{
   if(!d) return res.status(404).json({ error: "Dokument ne obstaja" });
   res.json(d);
 });
-app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>(async()=>{
+app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanceWrite(async()=>{
   if(!Array.isArray(req.body)) return res.status(400).json({error:'Pričakovan seznam dokumentov.'});
   const incoming = normalizeFinanceDocs(req.body);
   if(new Set(incoming.map(d=>d.id)).size!==incoming.length)return res.status(400).json({error:'Podvojeni ID dokumenta.'});
@@ -2630,10 +2670,12 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>(async()=>
     const other=incoming.find(x=>x.id!==d.id&&finJobBillingDoc(x,track)&&(x.sourceJobIds||[]).some(id=>ids.has(String(id))));
     if(other)return res.status(400).json({error:`Dnevniki so že obračunani v dokumentu ${other.no||other.id}. Odstrani jih ali storniraj drugi dokument.`});
   }
+  const freshIssue=new Set(incoming.filter(d=>{if(d.external===true||finDocDraft(d))return false;const old=finDocs.find(x=>x.id===d.id);return !old||finDocDraft(old);}).map(d=>d.id));
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);d.pdfArchive=old?.pdfArchive;
     if(old && old.status && String(old.status).toLowerCase()!=='osnutek'){
       if(String(d.status||'').toLowerCase()==='osnutek')return res.status(400).json({error:'Izdanega dokumenta ni dovoljeno vrniti v osnutek.'});
+      if(d.external!==true&&old.external!==true&&String(d.no??'')!==String(old.no??''))return res.status(400).json({error:'Številke izdanega dokumenta ni dovoljeno spreminjati.'});
       const status=d.status,paidDate=d.paidDate;Object.assign(d,structuredClone(old),{status,paidDate:paidDate??old.paidDate});
       d.items=old.items;d.totals=old.totals;d.settingsSnapshot=old.settingsSnapshot;d.priceSnapshot=old.priceSnapshot;d.sourceKey=old.sourceKey;d.advanceDocIds=old.advanceDocIds;d.taxManualReview=old.taxManualReview;d.taxProfile=old.taxProfile;d.ddvClause=old.ddvClause;
     } else if(String(d.status||'').toLowerCase()!=='osnutek'){
@@ -2645,7 +2687,21 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>(async()=>
       }
       d.items=require('./v5-core').applyAdvances({...d,items:tax.map(i=>({...i,vat:i.tax.vat}))},incoming).items;d.ddvClause=require('./v5-core').taxClause(d.items);d.taxReview=false;d.taxRulesVersion='SI-2026-reviewed-input-v1';
       d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
+      if(d.external===true) continue;
+      const year=finDocYear(d);if(!year)return res.status(400).json({error:'Neveljaven datum dokumenta.'});
+      const type=normalizeFinDocType(d.type),prefix=FIN_DOC_SERIES[type]||'';
+      d.no=formatFinDocNo(type, maxSeriesSeq(incoming, prefix, year, freshIssue)+1, year);
+      freshIssue.delete(d.id);
     }
+  }
+  for(const d of incoming)if(finDocDraft(d))d.no='';
+  const issuedNumbers=new Set();
+  for(const d of incoming){
+    if(d.external===true||finDocDraft(d)) continue;
+    const parsed=parseFinDocNo(d.no);if(!parsed) continue;
+    const key=parsed.prefix+'|'+parsed.year+'|'+parsed.seq;
+    if(issuedNumbers.has(key))return res.status(409).json({error:'DUPLICATE_NUMBER'});
+    issuedNumbers.add(key);
   }
   for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length)d.items=require('./v5-core').applyAdvances(d,incoming).items;
   for(const d of incoming){const old=finDocs.find(x=>x.id===d.id),copy=x=>{const r={...x};delete r.pdfArchive;return JSON.stringify(r);};if(!old||copy(old)!==copy(d)||!d.pdfArchive)await archiveFinancePdf('document',d);}
@@ -2655,7 +2711,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>(async()=>
   saveFinSettings();
   logFinance("put_docs", { by:req.user.email, count: finDocs.length });
   res.json(finDocs);
-})().catch(next));
+}).catch(next));
 
 app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(finSettings || {}));
 app.put("/finance/settings", authRequired, financeAccess, (req,res)=>{
@@ -2673,16 +2729,9 @@ app.get("/finance/next-number", authRequired, financeAccess, (req,res)=>{
   const type = normalizeFinDocType(req.query.type);
   const year = Number(req.query.year || new Date().getFullYear());
   if(!Number.isInteger(year)||year<2000||year>2199)return res.status(400).json({error:"Neveljavno leto dokumenta."});
-  syncFinanceCountersFromDocs();
-  finSettings.docCounters ||= {};
-  finSettings.docCounters[type] ||= {};
-  const prev = Number(finSettings.docCounters[type][year] || 0);
-  const next = prev + 1;
-  finSettings.docCounters[type][year] = next;
-  saveFinSettings();
-  const no = String(next).padStart(3,"0") + "/" + String(year);
-  logFinance("next_number", { by:req.user.email, type, year, no });
-  res.json({ no, seq: next, year, type });
+  const seq = maxSeriesSeq(finDocs, FIN_DOC_SERIES[type]||'', year) + 1;
+  const no = formatFinDocNo(type, seq, year);
+  res.json({ no, seq, year, type, preview:true });
 });
 
 
@@ -2762,11 +2811,13 @@ app.post('/finance/work-settlements',authRequired,financeAccess,async(req,res)=>
     const report=buildSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
     if(!report.work.length&&!report.adjustments.length)return res.status(400).json({error:'Za izbrane filtre ni dnevnikov.'});
     if(report.issues.length)return res.status(400).json({error:report.issues[0],issues:report.issues});
-    const year=new Date().getFullYear(), seq=workSettlements.filter(s=>s.number?.startsWith('OBR-'+year+'-')).length+1;
-    Object.assign(report,{id:crypto.randomUUID(),number:`OBR-${year}-${String(seq).padStart(4,'0')}`,createdAt:Date.now(),createdBy:req.user.email});
-    await archiveFinancePdf('settlement',report);
-    const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;
-    res.status(201).json(report);
+    await withFinanceWrite(async()=>{
+      const year=new Date().getFullYear();
+      Object.assign(report,{id:crypto.randomUUID(),number:nextObrNumber(workSettlements, year),createdAt:Date.now(),createdBy:req.user.email});
+      await archiveFinancePdf('settlement',report);
+      const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;
+      res.status(201).json(report);
+    });
   }catch(e){res.status(400).json({error:e.message});}
 });
 app.get('/finance/work-settlements/:id',authRequired,financeAccess,(req,res)=>{

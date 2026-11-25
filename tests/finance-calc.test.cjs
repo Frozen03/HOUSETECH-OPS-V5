@@ -346,8 +346,9 @@ test('draft PUT keeps client totals, issuing recalculates, an issued document ke
   assert.deepEqual(issued.data.find(doc => doc.id === 'doc-three').totals, {net:0.33, vat:0.06, gross:0.39});
   assert.deepEqual(stored().find(doc => doc.id === 'doc-three').totals, {net:0.33, vat:0.06, gross:0.39});
 
+  const issuedStored = stored().find(doc => doc.id === 'doc-three');
   const kept = await put([{
-    ...draft,
+    ...issuedStored,
     status:'Plačano',
     items:three.map(row => ({...row, price:999})),
     totals:{net:1, vat:1, gross:1}

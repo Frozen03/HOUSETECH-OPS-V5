@@ -1,0 +1,105 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os'),net=require('net'),{spawn}=require('child_process'),jwt=require('jsonwebtoken');
+const root=path.resolve(__dirname,'..');
+function freePort(){return new Promise((resolve,reject)=>{const server=net.createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const {port}=server.address();server.close(()=>resolve(port));});});}
+function taxProfile(){return {issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'};}
+function item(id){return {id:'line-'+id, desc:'Delo', qty:1, price:10, discount:0, vat:22, taxCategory:'service'};}
+function doc(id, extra={}){return {id, type:'invoice', status:'Osnutek', no:'CLIENT-'+id, date:'2026-11-01', customer:{name:'Kupec'}, items:[item(id)], totals:{net:10, vat:2.2, gross:12.2}, taxProfile:taxProfile(), ...extra};}
+async function boot(t, files={}){
+ const data=fs.mkdtempSync(path.join(os.tmpdir(),'fin-num-')), secret='synthetic-fin-number-secret-123456789', port=await freePort();
+ fs.writeFileSync(path.join(data,'users.json'), JSON.stringify({'owner@example.invalid':{roles:['Owner']}, worker:{name:'Worker', roles:['zaposlen']}}));
+ fs.writeFileSync(path.join(data,'projects.json'), JSON.stringify([{id:'p', name:'Projekt', objects:[]}]));
+ for(const [name, value] of Object.entries(files)) fs.writeFileSync(path.join(data, name), JSON.stringify(value));
+ const child=spawn(process.execPath,['server/start.cjs'],{cwd:root, env:{...process.env, PORT:String(port), DATA_DIR:data, DATA_BACKEND:'local-json', NODE_ENV:'test', RENDER:'false', JWT_SECRET:secret, FINANCE_REQUIRE_2FA:'false', HT_SANDBOX:'', V5_IMPORT_REFERENCE_CATALOG:'false', ONEDRIVE_CLIENT_ID:'', ONEDRIVE_CLIENT_SECRET:'', ONEDRIVE_REFRESH_TOKEN:'', ONEDRIVE_DRIVE_ID:'', DATABASE_URL:''}, stdio:['ignore','pipe','pipe']});
+ let logs=''; child.stdout.on('data', chunk=>logs+=chunk); child.stderr.on('data', chunk=>logs+=chunk);
+ t.after(async()=>{child.kill(); await new Promise(resolve=>child.exitCode!==null?resolve():child.once('exit', resolve)); fs.rmSync(data,{recursive:true, force:true});});
+ await new Promise((resolve, reject)=>{const timer=setTimeout(()=>reject(new Error('Server startup timed out\n'+logs)), 25000); child.stdout.on('data', chunk=>{if(String(chunk).includes('Server running')){clearTimeout(timer); resolve();}}); child.once('exit', code=>{clearTimeout(timer); reject(new Error('Server exited '+code+'\n'+logs));});});
+ const token=jwt.sign({sub:'owner@example.invalid', scope:'access', ver:0}, secret, {expiresIn:'5m', algorithm:'HS256'});
+ const headers={Authorization:'Bearer '+token, 'Content-Type':'application/json'};
+ const base='http://127.0.0.1:'+port;
+ async function put(body){const res=await fetch(base+'/finance/docs',{method:'PUT', headers, body:JSON.stringify(body)}); return {status:res.status, data:await res.json()};}
+ function stored(name='finance_docs.json'){const file=path.join(data, name); return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):null;}
+ return {data, base, headers, put, stored};
+}
+test('official numbers are previewed without writing and assigned only when a draft is issued', {timeout:90000}, async t=>{
+ const {data, base, headers, put, stored}=await boot(t);
+ const settingsBefore=fs.existsSync(path.join(data,'finance_settings.json'))?fs.readFileSync(path.join(data,'finance_settings.json'),'utf8'):null;
+ const docsBefore=fs.existsSync(path.join(data,'finance_docs.json'))?fs.readFileSync(path.join(data,'finance_docs.json'),'utf8'):null;
+ const preview=await fetch(base+'/finance/next-number?type=invoice&year=2026',{headers});
+ const first=await preview.json();
+ assert.equal(preview.status, 200);
+ assert.deepEqual(first, {no:'001/2026', seq:1, year:2026, type:'invoice', preview:true});
+ const again=await (await fetch(base+'/finance/next-number?type=invoice&year=2026',{headers})).json();
+ assert.deepEqual(again, first);
+ assert.equal(fs.existsSync(path.join(data,'finance_settings.json'))?fs.readFileSync(path.join(data,'finance_settings.json'),'utf8'):null, settingsBefore);
+ assert.equal(fs.existsSync(path.join(data,'finance_docs.json'))?fs.readFileSync(path.join(data,'finance_docs.json'),'utf8'):null, docsBefore);
+ assert.equal((await (await fetch(base+'/finance/next-number?type=invoice&year=bad',{headers})).status), 400);
+ assert.equal((await (await fetch(base+'/finance/next-number?type=advance&year=2026',{headers})).json()).no, 'A001/2026');
+ assert.equal((await (await fetch(base+'/finance/next-number?type=proforma&year=2026',{headers})).json()).no, 'P001/2026');
+ assert.equal((await (await fetch(base+'/finance/next-number?type=offer&year=2026',{headers})).json()).no, 'O001/2026');
+ assert.equal((await (await fetch(base+'/finance/next-number?type=credit&year=2026',{headers})).json()).no, 'D001/2026');
+ assert.equal((await (await fetch(base+'/finance/next-number?type=internal&year=2026',{headers})).json()).no, 'I001/2026');
+
+ const draft=doc('d1', {no:'HACK-1'});
+ assert.equal((await put([draft])).status, 200);
+ assert.equal(stored().find(d=>d.id==='d1').no, '');
+ const issued=await put([{...draft, status:'Izdano', no:'CLIENT-99'}]);
+ assert.equal(issued.status, 200, JSON.stringify(issued.data));
+ assert.equal(issued.data.find(d=>d.id==='d1').no, '001/2026');
+ const prior=await put([stored().find(d=>d.id==='d1'), doc('old', {status:'Izdano', date:'2025-12-31', no:'IGNORE'})]);
+ assert.equal(prior.status, 200, JSON.stringify(prior.data));
+ assert.equal(prior.data.find(d=>d.id==='old').no, '001/2025');
+ const advance=await put([...stored(), doc('adv', {type:'advance', status:'Izdano', no:'NOT-A'})]);
+ assert.equal(advance.status, 200, JSON.stringify(advance.data));
+ assert.equal(advance.data.find(d=>d.id==='adv').no, 'A001/2026');
+ assert.equal((await (await fetch(base+'/finance/next-number?type=invoice&year=2026',{headers})).json()).no, '002/2026');
+ const pair=await put([...stored(), doc('n2', {status:'Izdano', no:'X'}), doc('n3', {status:'Izdano', no:'Y'})]);
+ assert.equal(pair.status, 200, JSON.stringify(pair.data));
+ assert.deepEqual(pair.data.filter(d=>d.id==='n2'||d.id==='n3').map(d=>d.no).sort(), ['002/2026','003/2026']);
+
+ const current=stored();
+ const [left, right]=await Promise.all([
+  put([...current, doc('p1', {status:'Izdano', no:'SAME'})]),
+  put([...current, doc('p2', {status:'Izdano', no:'SAME'})])
+ ]);
+ assert.deepEqual([left.status, right.status].sort(), [200, 400]);
+ const afterParallel=stored();
+ const numbers=afterParallel.filter(d=>d.no).map(d=>d.type+' '+d.no);
+ assert.equal(new Set(numbers).size, numbers.length);
+ const winner=afterParallel.find(d=>d.id==='p1'||d.id==='p2');
+ assert.equal(winner.no, '004/2026');
+ const otherId=winner.id==='p1'?'p2':'p1';
+ const second=await put([...afterParallel, doc(otherId, {status:'Izdano', no:'SAME'})]);
+ assert.equal(second.status, 200, JSON.stringify(second.data));
+ assert.equal(second.data.find(d=>d.id===otherId).no, '005/2026');
+
+ const changed=await put(stored().map(d=>d.id==='d1'?{...d, no:'009/2026'}:d));
+ assert.equal(changed.status, 400);
+ assert.equal(stored().find(d=>d.id==='d1').no, '001/2026');
+ const external=doc('ext', {status:'Izdano', external:true, no:'001/2026', date:'2026-04-01'});
+ const withExternal=await put([...stored(), external]);
+ assert.equal(withExternal.status, 200, JSON.stringify(withExternal.data));
+ assert.equal(withExternal.data.find(d=>d.id==='ext').no, '001/2026');
+ const afterExternal=await put([...withExternal.data, doc('after-ext', {status:'Izdano', no:'001/2026'})]);
+ assert.equal(afterExternal.status, 200, JSON.stringify(afterExternal.data));
+ assert.equal(afterExternal.data.find(d=>d.id==='after-ext').no, '006/2026');
+});
+test('duplicate official numbers are rejected and OBR uses max plus one across gaps', {timeout:90000}, async t=>{
+ const year=new Date().getFullYear();
+ const duplicate={id:'a', type:'invoice', status:'Izdano', no:'001/2026', date:'2026-01-15', customer:{name:'Kupec'}, items:[item('a')], totals:{net:10, vat:2.2, gross:12.2}, taxProfile:taxProfile()};
+ const {put, base, headers}=await boot(t, {
+  'finance_docs.json':[duplicate, {...duplicate, id:'b'}],
+  'finance_work_settlements.json':[
+   {id:'s1', number:`OBR-${year}-0001`, title:'Prvi', from:'2026-01-01', to:'2026-01-31', totals:{}, createdAt:1},
+   {id:'s3', number:`OBR-${year}-0003`, title:'Tretji', from:'2026-03-01', to:'2026-03-31', totals:{}, createdAt:2}
+  ],
+  'jobs.json':[{id:'j', projectId:'p', email:'worker', employee:'Worker', hours:8, ts:Date.parse(year+'-10-23T12:00:00Z'), dateISO:year+'-10-23', activity:'Delo'}],
+  'finance_settings.json':{companyName:'HOUSETECH', payroll:{members:{worker:{hourlyRate:15}}}}
+ });
+ const dup=await put([duplicate, {...duplicate, id:'b'}]);
+ assert.equal(dup.status, 409);
+ assert.deepEqual(dup.data, {error:'DUPLICATE_NUMBER'});
+ const created=await fetch(base+'/finance/work-settlements', {method:'POST', headers, body:JSON.stringify({kind:'people', from:`${year}-10-01`, to:`${year}-10-31`})});
+ const body=await created.json();
+ assert.equal(created.status, 201, JSON.stringify(body));
+ assert.equal(body.number, `OBR-${year}-0004`);
+});
