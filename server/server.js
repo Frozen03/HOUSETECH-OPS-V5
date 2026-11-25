@@ -10,7 +10,6 @@ const fs = require("fs");
 const path = require("path");
 const jwt = require("jsonwebtoken");
 const { OAuth2Client } = require("google-auth-library");
-const multer = require("multer");
 const crypto = require("crypto");
 
 const { journalFields } = require('./journal-core');
@@ -383,11 +382,8 @@ app.use((req,res,next)=>{
   };next();
 });
 // ---- upload ----
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, path.join(DATA_DIR, "uploads")),
-  filename: (req, file, cb) => cb(null, crypto.randomUUID() + (path.extname(file.originalname || "").toLowerCase() || "")),
-});
-const upload = multer({ storage, limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
+const uploadPolicy = require('./upload-policy.cjs');
+const upload = uploadPolicy.createUploader((req, file, cb) => cb(null, path.join(DATA_DIR, "uploads")));
 app.use("/uploads",authRequired,(req,res,next)=>{
   if(/^\/(finance|incoming|generated)/i.test(req.path))return financeAccess(req,res,next);
   if(teamPolicy.leaderRole(req.user)){
@@ -396,19 +392,14 @@ app.use("/uploads",authRequired,(req,res,next)=>{
     const refs=jobs.filter(j=>(j.photos||[]).some(ph=>ph.url==='/uploads'+req.path));
     if(refs.length&&!refs.some(j=>teamAccess.journal(req.user,j)))return res.status(403).json({error:'Ni dovoljenja.'});
   }
-  const ext=path.extname(req.path).toLowerCase();if(['.html','.htm','.svg','.js','.xml'].includes(ext))res.set('Content-Disposition','attachment');next();
+  uploadPolicy.applyDownloadHeaders(res, req.path);next();
 }, driveArchive.serve, express.static(path.join(DATA_DIR, "uploads"),{dotfiles:'deny',index:false}));
 
-const projStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    const pid = req.params.id;
-    const dir = path.join(P.projUploads, pid);
-    fs.mkdirSync(dir, { recursive: true });
-    cb(null, dir);
-  },
-  filename: (req, file, cb) => cb(null, crypto.randomUUID() + (path.extname(file.originalname||"").toLowerCase() || "")),
+const projUpload = uploadPolicy.createUploader((req, file, cb) => {
+  const dir = path.join(P.projUploads, req.params.id);
+  fs.mkdirSync(dir, { recursive: true });
+  cb(null, dir);
 });
-const projUpload = multer({ storage: projStorage, limits: { fileSize: 100 * 1024 * 1024, files: 20 } });
 
 // ---- FINANCE 2FA (TOTP) + DETAILED LOGGING ----
 const LOG_DIR = path.join(DATA_DIR, "logs");
@@ -2707,14 +2698,7 @@ app.get("/finance/transactions", authRequired, financeAccess, (req,res)=> res.js
 app.put("/finance/transactions", authRequired, financeAccess, (req,res)=>{ if(!Array.isArray(req.body)||req.body.some(t=>!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||!require('./journal-date').validDate(t.date)||t.accountId&&!finAccounts.some(a=>a.id===t.accountId&&a.currency===(t.currency||'EUR'))))return res.status(400).json({error:'Preveri znesek, datum in poslovni račun transakcije.'});finTransactions=req.body; saveFinTransactions(); res.json(finTransactions); });
 const finReceivedUploadDir = path.join(DATA_DIR, "uploads", "finance-received");
 fs.mkdirSync(finReceivedUploadDir, { recursive:true });
-const finReceivedUpload = multer({
-  storage: multer.diskStorage({
-    destination:(req,file,cb)=>cb(null,finReceivedUploadDir),
-    filename:(req,file,cb)=>cb(null,`${Date.now()}-${crypto.randomBytes(5).toString("hex")}.pdf`)
-  }),
-  limits:{ fileSize:25*1024*1024, files:1 },
-  fileFilter:(req,file,cb)=>cb(null, file.mimetype === "application/pdf" || String(file.originalname||"").toLowerCase().endsWith(".pdf"))
-});
+const finReceivedUpload = uploadPolicy.createUploader((req, file, cb) => cb(null, finReceivedUploadDir));
 function isoDateFromInvoice(v){
   const m=String(v||"").match(/\b(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})\b/);
   return m ? `${m[3]}-${String(m[2]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}` : "";
@@ -2838,7 +2822,7 @@ app.get("/finance/stats", authRequired, financeAccess, (req,res)=>{
 // Additive upgrade: existing JSON stores and IDs remain compatible.
 const imports = require('./import-core');
 const finImportDir=path.join(DATA_DIR,'uploads','finance-imports');fs.mkdirSync(finImportDir,{recursive:true});
-const finImportUpload=multer({dest:finImportDir,limits:{fileSize:100*1024*1024,files:50}});
+const finImportUpload=uploadPolicy.createUploader((req, file, cb) => cb(null, finImportDir));
 const finCatalog=path.join(DATA_DIR,'finance_catalog.json'),finRules=path.join(DATA_DIR,'finance_ai_rules.json');
 let centralCatalog=readJSON(finCatalog,{version:2,items:[]}),aiRules=readJSON(finRules,[]);
 centralCatalog.items ||= []; finLearned.priceSources ||= []; finMaterialPrices.byId ||= {};
