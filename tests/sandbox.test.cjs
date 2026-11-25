@@ -1,4 +1,4 @@
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('child_process'),jwt=require('jsonwebtoken');
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path'),crypto=require('crypto'),{spawn}=require('child_process'),jwt=require('jsonwebtoken');
 const guard=require('../server/sandbox-guard.cjs');
 const init=require('../scripts/sandbox-init.cjs');
 const repo=path.resolve(__dirname,'..');
@@ -6,16 +6,18 @@ const SECRET='synthetic-sandbox-jwt-secret-32chars-min';
 const PASSWORD='db-password-SHOULD-NOT-APPEAR';
 const PROD_GOOGLE='prod-google-client-SHOULD-NOT-APPEAR.apps.googleusercontent.com';
 const GROQ='groq-key-SHOULD-NOT-APPEAR';
+const sha256=text=>crypto.createHash('sha256').update(text).digest('hex');
+const OTHER_JWT_HASH=sha256('production-jwt-secret-not-used-by-sandbox');
 
 function tempDir(){return fs.mkdtempSync(path.join(os.tmpdir(),'ht-sandbox-'));}
 function baseEnv(extra={}){
-  return Object.assign({HT_SANDBOX:'true',DATA_BACKEND:'local-json',HT_SANDBOX_OWNER_NAME:'Jon',JWT_SECRET:SECRET,HT_PROD_DB_HOST:'prod-db.example.internal',HT_PROD_GOOGLE_CLIENT_ID:PROD_GOOGLE},extra);
+  return Object.assign({HT_SANDBOX:'true',DATA_BACKEND:'local-json',HT_SANDBOX_OWNER_NAME:'Jon',JWT_SECRET:SECRET,HT_PROD_DB_HOST:'prod-db.example.internal',HT_PROD_GOOGLE_CLIENT_ID:PROD_GOOGLE,HT_PROD_JWT_SHA256:OTHER_JWT_HASH},extra);
 }
 function writeMarker(dir,extra={}){fs.writeFileSync(path.join(dir,guard.MARKER),JSON.stringify({sandbox:true,createdAt:'2026-11-25T12:00:00.000Z',...extra}));}
 function serverEnv(extra){
   const env={...process.env};
   for(const key of Object.keys(env)){
-    if(['HT_SANDBOX','DATABASE_URL','DATABASE_IMPORT_LOCAL','RENDER_SERVICE_NAME','HT_PROD_DB_HOST','HT_PROD_GOOGLE_CLIENT_ID','GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RENDER_GIT_COMMIT','FINANCE_REQUIRE_2FA','JWT_SECRET','DATA_DIR','DATA_BACKEND','PORT','NODE_ENV','DEBUG','NODE_DEBUG'].includes(key)||key.startsWith('GROQ_')||key.startsWith('ONEDRIVE_')||key.startsWith('OPENAI_'))delete env[key];
+    if(['HT_SANDBOX','DATABASE_URL','DATABASE_IMPORT_LOCAL','RENDER_SERVICE_NAME','HT_PROD_DB_HOST','HT_PROD_GOOGLE_CLIENT_ID','HT_PROD_JWT_SHA256','GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','RENDER_GIT_COMMIT','FINANCE_REQUIRE_2FA','JWT_SECRET','DATA_DIR','DATA_BACKEND','PORT','NODE_ENV','DEBUG','NODE_DEBUG'].includes(key)||key.startsWith('GROQ_')||key.startsWith('ONEDRIVE_')||key.startsWith('OPENAI_'))delete env[key];
   }
   return Object.assign(env,extra);
 }
@@ -78,10 +80,41 @@ test('hard production indicators refuse startup and soft risks only keep sandbox
   assert.equal(guard.decide(baseEnv({DATA_BACKEND:'postgres',DATABASE_URL:'postgresql://user:'+PASSWORD+'@ep-example-pooler.eu-central-1.aws.neon.tech/sandbox?sslmode=require'}),dir).on,false);
   const ready=guard.decide(baseEnv({DATA_BACKEND:'postgres',DATABASE_URL:'postgresql://user:'+PASSWORD+'@127.0.0.1/sandbox?sslmode=require'}),dir);
   assert.equal(ready.on,true);assert.equal(ready.marker.sandbox,true);
+  const digest=sha256(SECRET);
+  const matched=guard.decide(baseEnv({HT_PROD_JWT_SHA256:digest.toUpperCase()}),dir);
+  assert.equal(matched.refuse,true);assert.equal(matched.on,false);assert.match(matched.message,/Sandbox zavrnjen/);
+  assertClean(JSON.stringify(matched),[SECRET,digest,digest.toUpperCase()]);
   assert.equal(guard.commitSha({RENDER_GIT_COMMIT:'deadbeefcafebabe'}),'deadbeefcafebabe');
   const ignored=guard.commitSha({RENDER_GIT_COMMIT:GROQ});
   assert.notEqual(ignored,GROQ);
   assert.ok(ignored===null||/^[0-9a-f]{7,64}$/i.test(ignored));
+});
+
+test('missing production fingerprints keep sandbox off and a matching JWT hash refuses startup',async t=>{
+  const dir=tempDir();writeMarker(dir);
+  for(const key of ['HT_PROD_DB_HOST','HT_PROD_GOOGLE_CLIENT_ID','HT_PROD_JWT_SHA256']){
+    const env=baseEnv();delete env[key];
+    const decision=guard.decide(env,dir);
+    assert.equal(decision.on,false);assert.equal(decision.refuse,false);
+    assert.match(decision.reasons.join(' '),new RegExp(key+' manjka'));
+    assertClean(JSON.stringify(decision),[SECRET,PROD_GOOGLE,OTHER_JWT_HASH,sha256(SECRET)]);
+    assert.equal(guard.decide(baseEnv({[key]:'   '}),dir).on,false);
+  }
+  const bogus='not-a-hash-SHOULD-NOT-APPEAR';
+  const invalid=guard.decide(baseEnv({HT_PROD_JWT_SHA256:bogus}),dir);
+  assert.equal(invalid.on,false);assert.equal(invalid.refuse,false);assert.match(invalid.reasons.join(' '),/HT_PROD_JWT_SHA256 ni veljaven/);
+  assertClean(JSON.stringify(invalid),[bogus,SECRET]);
+  const open=guard.decide(baseEnv(),dir);
+  assert.equal(open.on,true);assert.equal(open.marker.sandbox,true);
+  const port=18825,digest=sha256(SECRET);
+  const env=serverEnv({PORT:String(port),DATA_DIR:dir,DATA_BACKEND:'local-json',NODE_ENV:'production',JWT_SECRET:SECRET,HT_SANDBOX:'true',HT_PROD_DB_HOST:'prod-db.example.internal',HT_PROD_GOOGLE_CLIENT_ID:PROD_GOOGLE,HT_PROD_JWT_SHA256:digest.toUpperCase(),GOOGLE_CLIENT_ID:'sandbox-test-google-client.apps.googleusercontent.com'});
+  const started=startServer(t,env);
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const code=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{started.child.kill();reject(Error('did not exit\n'+started.logs().all));},20000);started.child.once('exit',value=>{clearTimeout(timer);resolve(value);});});
+  assert.notEqual(code,0);
+  assert.match(started.logs().all,/Sandbox zavrnjen/);
+  assert.equal(started.logs().stdout.includes('Server running'),false);
+  assertClean(started.logs().all,[SECRET,digest,digest.toUpperCase(),PROD_GOOGLE,OTHER_JWT_HASH]);
 });
 
 test('sandbox-init writes one owner into an empty store and refuses occupied stores',async()=>{
@@ -166,7 +199,7 @@ test('production without the flag keeps sandbox routes hidden and finance 2FA re
 test('flag without a marker boots in normal mode',async t=>{
   const dir=tempDir(),port=18822;
   fs.writeFileSync(path.join(dir,'users.json'),JSON.stringify({'owner@example.invalid':{name:'Owner',roles:['Owner'],authVersion:0}}));
-  const env=serverEnv({PORT:String(port),DATA_DIR:dir,DATA_BACKEND:'local-json',NODE_ENV:'production',JWT_SECRET:SECRET,GOOGLE_CLIENT_ID:'sandbox-test-google-client.apps.googleusercontent.com',HT_SANDBOX:'true',HT_PROD_DB_HOST:'prod-db.example.internal',HT_PROD_GOOGLE_CLIENT_ID:PROD_GOOGLE});
+  const env=serverEnv({PORT:String(port),DATA_DIR:dir,DATA_BACKEND:'local-json',NODE_ENV:'production',JWT_SECRET:SECRET,GOOGLE_CLIENT_ID:'sandbox-test-google-client.apps.googleusercontent.com',HT_SANDBOX:'true',HT_PROD_DB_HOST:'prod-db.example.internal',HT_PROD_GOOGLE_CLIENT_ID:PROD_GOOGLE,HT_PROD_JWT_SHA256:OTHER_JWT_HASH});
   const started=startServer(t,env);
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   await waitReady(started.child,started.logs);
@@ -183,7 +216,7 @@ test('flag plus a production service name refuses to start',async t=>{
   const dir=tempDir(),port=18823;
   writeMarker(dir);
   const databaseUrl='postgresql://user:'+PASSWORD+'@127.0.0.1/sandbox?sslmode=require';
-  const env=serverEnv({PORT:String(port),DATA_DIR:dir,DATA_BACKEND:'local-json',NODE_ENV:'production',JWT_SECRET:SECRET,HT_SANDBOX:'true',RENDER_SERVICE_NAME:'housetech-ops',DATABASE_URL:databaseUrl,GOOGLE_CLIENT_ID:PROD_GOOGLE,HT_PROD_GOOGLE_CLIENT_ID:PROD_GOOGLE,HT_PROD_DB_HOST:'prod-db.example.internal'});
+  const env=serverEnv({PORT:String(port),DATA_DIR:dir,DATA_BACKEND:'local-json',NODE_ENV:'production',JWT_SECRET:SECRET,HT_SANDBOX:'true',RENDER_SERVICE_NAME:'housetech-ops',DATABASE_URL:databaseUrl,GOOGLE_CLIENT_ID:PROD_GOOGLE,HT_PROD_GOOGLE_CLIENT_ID:PROD_GOOGLE,HT_PROD_DB_HOST:'prod-db.example.internal',HT_PROD_JWT_SHA256:OTHER_JWT_HASH});
   const started=startServer(t,env);
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const code=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{started.child.kill();reject(Error('did not exit\n'+started.logs().all));},20000);started.child.once('exit',value=>{clearTimeout(timer);resolve(value);});});
@@ -204,11 +237,11 @@ test('activated sandbox logs in by name, skips 2FA, shows the banner, and create
   users['ghost@example.invalid']={name:'Ghost',roles:['zaposlen'],disabled:true,authVersion:0};
   fs.writeFileSync(path.join(dir,'users.json'),JSON.stringify(users));
   const databaseUrl='postgresql://sandbox:'+PASSWORD+'@127.0.0.1/sandbox?sslmode=require';
-  const env=serverEnv({PORT:String(port),DATA_DIR:dir,DATA_BACKEND:'local-json',NODE_ENV:'production',JWT_SECRET:SECRET,HT_SANDBOX:'true',HT_PROD_DB_HOST:'prod-db.example.internal',HT_PROD_GOOGLE_CLIENT_ID:PROD_GOOGLE,DATABASE_URL:databaseUrl,RENDER_GIT_COMMIT:'abc1234deadbeef'});
+  const env=serverEnv({PORT:String(port),DATA_DIR:dir,DATA_BACKEND:'local-json',NODE_ENV:'production',JWT_SECRET:SECRET,HT_SANDBOX:'true',HT_PROD_DB_HOST:'prod-db.example.internal',HT_PROD_GOOGLE_CLIENT_ID:PROD_GOOGLE,HT_PROD_JWT_SHA256:OTHER_JWT_HASH,DATABASE_URL:databaseUrl,RENDER_GIT_COMMIT:'abc1234deadbeef'});
   const started=startServer(t,env);
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   await waitReady(started.child,started.logs);
-  assertClean(started.logs().all,[PASSWORD,databaseUrl,PROD_GOOGLE,SECRET,'secret-marker-note-SHOULD-NOT-APPEAR']);
+  assertClean(started.logs().all,[PASSWORD,databaseUrl,PROD_GOOGLE,SECRET,OTHER_JWT_HASH,'secret-marker-note-SHOULD-NOT-APPEAR']);
   const base='http://127.0.0.1:'+port;
   const page=await fetch(base+'/sandbox/login');
   const html=await page.text();

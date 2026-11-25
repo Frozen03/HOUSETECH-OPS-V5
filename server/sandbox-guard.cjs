@@ -1,6 +1,6 @@
 // Sandbox can be enabled only by HT_SANDBOX=true plus a marker in the data store.
 // Request headers, cookies, and URL parameters are never consulted.
-const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');
+const fs=require('fs'),path=require('path'),crypto=require('crypto'),{execFileSync}=require('child_process');
 const MARKER='sandbox_meta.json';
 const ONE_DRIVE_KEYS=['ONEDRIVE_CLIENT_ID','ONEDRIVE_CLIENT_SECRET','ONEDRIVE_REFRESH_TOKEN'];
 
@@ -11,6 +11,8 @@ function databaseUrl(env){
   try{return {raw,url:new URL(raw),invalid:false};}
   catch{return {raw,url:null,invalid:true};}
 }
+function jwtDigest(env){return crypto.createHash('sha256').update(String(env?.JWT_SECRET??'')).digest('hex');}
+function prodJwtHash(env){return value(env,'HT_PROD_JWT_SHA256').toLowerCase();}
 function hardReasons(env){
   const reasons=[];
   if(value(env,'RENDER_SERVICE_NAME')==='housetech-ops')reasons.push('RENDER_SERVICE_NAME je housetech-ops');
@@ -19,10 +21,17 @@ function hardReasons(env){
   if(db.url&&hosts.includes(db.url.hostname.toLowerCase()))reasons.push('gostitelj DATABASE_URL je na seznamu HT_PROD_DB_HOST');
   const google=value(env,'GOOGLE_CLIENT_ID'),prod=value(env,'HT_PROD_GOOGLE_CLIENT_ID');
   if(google&&prod&&google===prod)reasons.push('GOOGLE_CLIENT_ID je enak HT_PROD_GOOGLE_CLIENT_ID');
+  const expected=prodJwtHash(env);
+  if(/^[0-9a-f]{64}$/.test(expected)&&jwtDigest(env)===expected)reasons.push('JWT_SECRET je enak produkcijskemu (HT_PROD_JWT_SHA256)');
   return reasons;
 }
 function softReasons(env){
   const reasons=[];
+  if(!value(env,'HT_PROD_DB_HOST'))reasons.push('HT_PROD_DB_HOST manjka');
+  if(!value(env,'HT_PROD_GOOGLE_CLIENT_ID'))reasons.push('HT_PROD_GOOGLE_CLIENT_ID manjka');
+  const expected=prodJwtHash(env);
+  if(!expected)reasons.push('HT_PROD_JWT_SHA256 manjka');
+  else if(!/^[0-9a-f]{64}$/.test(expected))reasons.push('HT_PROD_JWT_SHA256 ni veljaven');
   if(value(env,'DATABASE_IMPORT_LOCAL')==='true')reasons.push('DATABASE_IMPORT_LOCAL je true');
   if(value(env,'GROQ_API_KEY'))reasons.push('GROQ_API_KEY je nastavljen');
   if(ONE_DRIVE_KEYS.some(key=>value(env,key)))reasons.push('OneDrive poverilnice so nastavljene');
@@ -72,7 +81,8 @@ function redact(text,env){
   let out=String(text??'');
   const secrets=[];
   const add=item=>{const token=String(item||'');if(token.length>=4&&!secrets.includes(token))secrets.push(token);};
-  for(const key of ['DATABASE_URL','GOOGLE_CLIENT_ID','HT_PROD_GOOGLE_CLIENT_ID','JWT_SECRET','GROQ_API_KEY',...ONE_DRIVE_KEYS])add(value(env,key));
+  for(const key of ['DATABASE_URL','GOOGLE_CLIENT_ID','HT_PROD_GOOGLE_CLIENT_ID','HT_PROD_JWT_SHA256','JWT_SECRET','GROQ_API_KEY',...ONE_DRIVE_KEYS])add(value(env,key));
+  add(jwtDigest(env));
   const db=databaseUrl(env);
   if(db.url){
     add(db.url.password);add(encodeURIComponent(db.url.password));

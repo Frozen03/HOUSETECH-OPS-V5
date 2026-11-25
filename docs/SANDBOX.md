@@ -11,15 +11,17 @@ Sandbox je vklopljen samo, če hkrati velja vse naslednje:
 - `HT_SANDBOX=true`
 - v shrambi obstaja berljiva oznaka `sandbox_meta.json` z zapisom `{ "sandbox": true, "createdAt": "..." }`
 - `RENDER_SERVICE_NAME` ni `housetech-ops`
+- `HT_PROD_DB_HOST`, `HT_PROD_GOOGLE_CLIENT_ID` in `HT_PROD_JWT_SHA256` so nastavljeni; prazen ali manjkajoč podatek sandbox izklopi
 - gostitelj v `DATABASE_URL` ni na vejicah ločenem seznamu `HT_PROD_DB_HOST`
 - `GOOGLE_CLIENT_ID`, če je nastavljen, ni enak `HT_PROD_GOOGLE_CLIENT_ID`
+- SHA-256 od `JWT_SECRET` ni enak `HT_PROD_JWT_SHA256`
 - `DATABASE_IMPORT_LOCAL` ni `true`
 - `GROQ_API_KEY` ni nastavljen in niso nastavljene OneDrive poverilnice (`ONEDRIVE_CLIENT_ID`, `ONEDRIVE_CLIENT_SECRET`, `ONEDRIVE_REFRESH_TOKEN`)
 - pri `DATA_BACKEND=postgres` ima URL `sslmode=require`, gostitelj pa ne vsebuje `-pooler`
 
-Če je `HT_SANDBOX=true` in strežnik prepozna trdi produkcijski znak (ime storitve `housetech-ops`, produkcijski gostitelj baze ali produkcijski Google client id), se zagon zavrne z napako `Sandbox zavrnjen: ...`. V dnevnik se ne zapišejo skrivnosti in ne celotni URL-ji; geslo, uporabniško ime in gostitelj se prekrijejo.
+Če je `HT_SANDBOX=true` in strežnik prepozna trdi produkcijski znak (ime storitve `housetech-ops`, produkcijski gostitelj baze, produkcijski Google client id ali produkcijski `JWT_SECRET`), se zagon zavrne z napako `Sandbox zavrnjen: ...`. V dnevnik se ne zapišejo skrivnosti, zgoščena vrednost `HT_PROD_JWT_SHA256` in ne celotni URL-ji; geslo, uporabniško ime in gostitelj se prekrijejo.
 
-Če oznake ni ali je neberljiva, sandbox ostane izklopljen. Aplikacija teče naprej kot običajno: v produkciji ostaneta obvezna Google prijava in finančna 2FA, poti `/sandbox/*` pa vrnejo 404.
+Če manjka `HT_PROD_DB_HOST`, `HT_PROD_GOOGLE_CLIENT_ID` ali `HT_PROD_JWT_SHA256`, sandbox ostane izklopljen. Dnevnik dobi vrstico `Sandbox ostane izklopljen: ... manjka.` brez vrednosti skrivnosti. Enako velja, če oznake ni ali je neberljiva. Aplikacija teče naprej kot običajno: v produkciji ostaneta obvezna Google prijava in finančna 2FA, poti `/sandbox/*` pa vrnejo 404.
 
 Ko je sandbox vklopljen:
 
@@ -37,7 +39,7 @@ Ko je sandbox vklopljen:
 
 Produkcijski Blueprint (`render.yaml`, storitev `housetech-ops`) ostane nedotaknjen. Sandbox je nova, ločena spletna storitev. Datoteka `render.sandbox.yaml` je samo referenca in se ne sme povezati s produkcijskim Blueprintom.
 
-Ime storitve naj bo `housetech-sandbox`. Ime `housetech-ops` zagon zavrne.
+Ime storitve naj ima naključen konec, na primer `housetech-sandbox-k7q2`. Ime `housetech-ops` zagon zavrne.
 
 ### 1. Neon
 
@@ -74,11 +76,12 @@ Okoljske spremenljivke:
 | `DATABASE_URL` | neposredni Neon URL sandbox projekta s `sslmode=require` |
 | `DATA_DIR` | `/tmp/ht-data` |
 | `JWT_SECRET` | lasten skrivni niz, dolg vsaj 32 znakov, drugačen od produkcije |
-| `CORS_ORIGIN` | URL sandbox storitve, npr. `https://housetech-sandbox.onrender.com` |
+| `CORS_ORIGIN` | URL sandbox storitve, npr. `https://housetech-sandbox-k7q2.onrender.com` |
 | `HT_SANDBOX` | `true` |
 | `HT_SANDBOX_OWNER_NAME` | prikazno ime edinega začetnega lastnika |
-| `HT_PROD_DB_HOST` | gostitelji produkcijskih baz, ločeni z vejico |
-| `HT_PROD_GOOGLE_CLIENT_ID` | produkcijski Google client id, samo za primerjavo |
+| `HT_PROD_DB_HOST` | obvezno: gostitelji produkcijskih baz, ločeni z vejico |
+| `HT_PROD_GOOGLE_CLIENT_ID` | obvezno: produkcijski Google client id, samo za primerjavo |
+| `HT_PROD_JWT_SHA256` | obvezno: hex SHA-256 produkcijskega `JWT_SECRET`, samo za primerjavo |
 
 Ne nastavi:
 
@@ -87,6 +90,14 @@ Ne nastavi:
 - produkcijskega `DATABASE_URL`
 - produkcijskega `GOOGLE_CLIENT_ID` (polje lahko izpustiš)
 - `DATABASE_IMPORT_LOCAL`
+
+`HT_PROD_JWT_SHA256` izračunaj na svojem računalniku. Skrivnosti ne prilepi v klepet, dnevnik ali repozitorij. Zgoščena vrednost, ki jo ukaz izpiše, gre samo v okolje sandbox storitve:
+
+```bash
+node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex'))" '<secret>'
+```
+
+Namesto `<secret>` vstavi produkcijski `JWT_SECRET`. Izpis je 64 znakov hex. Če se ujema s `JWT_SECRET` na sandboxu, se strežnik noče zagnati.
 
 ### 3. Enkratni `sandbox:init`
 
@@ -100,6 +111,7 @@ DATA_DIR=/tmp/ht-sandbox-init \
 HT_SANDBOX_OWNER_NAME='Ime Priimek' \
 HT_PROD_DB_HOST='produkcijski-gostitelj.neon.tech' \
 HT_PROD_GOOGLE_CLIENT_ID='produkcijski-client-id' \
+HT_PROD_JWT_SHA256='64-znakovni-hex-odtis-produkcijskega-jwt' \
 npm run sandbox:init
 ```
 
@@ -119,8 +131,16 @@ Nato zaženi oziroma ponovno zaženi Render storitev. Preveri `/health` in `/san
 Lokalni preizkus brez baze, samo za razvoj:
 
 ```bash
-HT_SANDBOX=true HT_SANDBOX_OWNER_NAME='Ime Priimek' DATA_BACKEND=local-json DATA_DIR=/tmp/ht-sandbox npm run sandbox:init
-HT_SANDBOX=true DATA_BACKEND=local-json DATA_DIR=/tmp/ht-sandbox npm start
+HT_SANDBOX=true HT_SANDBOX_OWNER_NAME='Ime Priimek' DATA_BACKEND=local-json DATA_DIR=/tmp/ht-sandbox \
+HT_PROD_DB_HOST='produkcijski-gostitelj.neon.tech' \
+HT_PROD_GOOGLE_CLIENT_ID='produkcijski-client-id' \
+HT_PROD_JWT_SHA256='64-znakovni-hex-odtis-produkcijskega-jwt' \
+npm run sandbox:init
+HT_SANDBOX=true DATA_BACKEND=local-json DATA_DIR=/tmp/ht-sandbox \
+HT_PROD_DB_HOST='produkcijski-gostitelj.neon.tech' \
+HT_PROD_GOOGLE_CLIENT_ID='produkcijski-client-id' \
+HT_PROD_JWT_SHA256='64-znakovni-hex-odtis-produkcijskega-jwt' \
+npm start
 ```
 
 ## Ponastavitev

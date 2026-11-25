@@ -2,9 +2,10 @@
 # Te datoteke ne poveži z Render Blueprintom storitve housetech-ops.
 # Storitev ustvari ročno kot Web Service (ne Blueprint), veja beta, auto-deploy izklopljen.
 # Free plan nima trajnega diska; DATA_DIR je začasna mapa.
+# Ime storitve naj ima naključen konec, ne housetech-ops.
 services:
   - type: web
-    name: housetech-sandbox
+    name: housetech-sandbox-k7q2
     env: node
     region: frankfurt
     plan: free
@@ -35,4 +36,6 @@ services:
       - key: HT_PROD_DB_HOST
         sync: false
       - key: HT_PROD_GOOGLE_CLIENT_ID
+        sync: false
+      - key: HT_PROD_JWT_SHA256
         sync: false
