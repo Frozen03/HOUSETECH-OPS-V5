@@ -2621,8 +2621,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>(async()=>
         d.taxManualReview={at:Date.now(),by:req.user.email,reason:String(d.taxManualReason).trim(),items:tax.map(i=>({id:i.id,vat:i.tax.vat}))};
       }
       d.items=require('./v5-core').applyAdvances({...d,items:tax.map(i=>({...i,vat:i.tax.vat}))},incoming).items;d.ddvClause=require('./v5-core').taxClause(d.items);d.taxReview=false;d.taxRulesVersion='SI-2026-reviewed-input-v1';
-      const sums=d.items.reduce((t,i)=>{const net=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100)/100;if(!Number.isFinite(net)||Number(i.qty)<=0||(Number(i.price)<0&&!i.advanceDeduction)||Number(i.discount||0)<0||Number(i.discount||0)>100)throw new Error('Neveljavna postavka dokumenta.');const vat=Math.round(net*i.vat)/100;return {net:t.net+net,vat:t.vat+vat,gross:t.gross+net+vat};},{net:0,vat:0,gross:0});
-      d.totals=Object.fromEntries(Object.entries(sums).map(([k,v])=>[k,Math.round(v*100)/100]));d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
+      d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
     }
   }
   for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length)d.items=require('./v5-core').applyAdvances(d,incoming).items;

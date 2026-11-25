@@ -144,8 +144,8 @@ module.exports=function installV5(app,c){
   const customer=c.customers().find(x=>x.id===customerId);if(!customer)throw new Error('Izberi stranko.');
   if(sourceKey){const old=c.docs().find(d=>d.sourceKey===sourceKey&&!/^storn/i.test(d.status||''));if(old)return old;}
   const evaluated=core.evaluateTax(items.map(i=>({...i,taxCategory:i.taxCategory||(i.kind==='MATERIAL'?'goods':'service')})),taxProfile||{});
-  const rows=evaluated.map(i=>{if(!i.description?.trim()||i.qty==null||i.qty<=0||i.price==null||i.price<0)throw new Error('Pred dokumentom dopolni opise, količine in cene.');return {...i,id:crypto.randomUUID(),desc:i.description,discount:0,vat:i.tax.vat??0,refKind:i.kind==='MATERIAL'?'material':'service',refId:i.catalogId||''};});
-  const totals=rows.reduce((t,i)=>{const net=Math.round(i.qty*i.price*100)/100,vat=Math.round(net*i.vat)/100;t.net+=net;t.vat+=vat;t.gross+=net+vat;return t;},{net:0,vat:0,gross:0});Object.keys(totals).forEach(k=>totals[k]=Math.round(totals[k]*100)/100);
+  const rows=evaluated.map(i=>{if(!i.description?.trim()||i.qty==null||i.qty<=0||i.price==null||i.price<0)throw new Error('Pred dokumentom dopolni opise, količine in cene.');return {...i,id:crypto.randomUUID(),desc:i.description,discount:require('../web/finance-calc').createDocumentLineDiscount(),vat:i.tax.vat??0,refKind:i.kind==='MATERIAL'?'material':'service',refId:i.catalogId||''};});
+  const totals=require('../web/finance-calc').createDocumentTotals(rows);
   const project=c.projects().find(p=>p.id===projectId),doc={id:crypto.randomUUID(),type,status:'Osnutek',no:'',date:new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),customer:{...customer},projectId,project:project?.name||'',items:rows,totals,sourceKey,taxProfile,
    taxReview:evaluated.some(i=>i.tax.vat==null),vatMode:'mixed',ddvClause:core.taxClause(rows.map(i=>({...i,vat:i.tax.vat??0}))),settingsSnapshot:c.settings(),createdBy:req.user.email,ts:Date.now()};
   await c.addDoc(doc);return doc;

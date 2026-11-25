@@ -1,4 +1,17 @@
 (function(){
+  const HTFinanceCalc = (function loadHTFinanceCalc(){
+    const g = typeof globalThis !== 'undefined' ? globalThis : this;
+    if (g.HTFinanceCalc) return g.HTFinanceCalc;
+    if (typeof document === 'undefined' || !document.currentScript || !document.currentScript.src) throw new Error('Izračunski modul se ni naložil.');
+    const src = new URL(document.currentScript.src.includes('/docflow/') ? '../finance-calc.js' : 'finance-calc.js', document.currentScript.src).href;
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', src, false);
+    xhr.send(null);
+    if (xhr.status !== 200 && xhr.status !== 0) throw new Error('Izračunski modul se ni naložil.');
+    (0, eval)(xhr.responseText);
+    if (!g.HTFinanceCalc) throw new Error('Izračunski modul se ni naložil.');
+    return g.HTFinanceCalc;
+  })();
   const accessToken = localStorage.getItem("jwt") || "";
   const financeToken = localStorage.getItem("finance_token") || "";
   const PREVIEW_KEY = "ht_docflow_preview_v1";
@@ -46,11 +59,7 @@
     return JSON.parse(localStorage.getItem(PREVIEW_KEY) || "null");
   }
   function calc(row){
-    const base = toNum(row.qty) * toNum(row.price);
-    const discounted=base-base*toNum(row.discount)/100;
-    const net=row.advanceDeduction?discounted:Math.max(0,discounted);
-    const vat = net * toNum(row.vat) / 100;
-    return { base, net, vat, gross:net+vat };
+    return HTFinanceCalc.previewLine(row);
   }
   function rowKind(row){
     if(row.refKind === "material") return "Material";
