@@ -1,4 +1,28 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
+function safeUploadPath(raw, uploadsRoot){
+ const value=String(raw??'').split('?')[0].split('#')[0];
+ if(value.includes('\\')||value.includes('\0'))return null;
+ let decoded;
+ try{decoded=decodeURIComponent(value);}catch{return null;}
+ let again;
+ try{again=decodeURIComponent(decoded);}catch{return null;}
+ if(again!==decoded)return null;
+ if(!decoded.startsWith('/'))decoded='/'+decoded;
+ if(decoded.includes('\\')||decoded.includes('\0')||decoded.includes('..'))return null;
+ const normalized=path.posix.normalize(decoded);
+ if(!normalized.startsWith('/')||normalized.includes('..')||normalized.includes('\\')||normalized.includes('\0'))return null;
+ if(normalized.split('/').some(part=>part==='..'))return null;
+ const relative=normalized.replace(/^\/+/, '');
+ if(!relative||relative==='.')return null;
+ const rooted=path.posix.normalize('/uploads/'+relative);
+ if(!rooted.startsWith('/uploads/'))return null;
+ if(uploadsRoot){
+  const root=path.resolve(uploadsRoot),local=path.resolve(root,relative);
+  const fromRoot=path.relative(root,local);
+  if(!fromRoot||fromRoot.startsWith('..')||path.isAbsolute(fromRoot)||fromRoot.includes('\0')||fromRoot.includes('\\'))return null;
+ }
+ return '/'+relative;
+}
 function create({dataDir,readJSON,writeJSON,mutate}){
  const personal=require('./onedrive-personal').create({dataDir,writeJSON,mutate});
  const driveId=()=>personal.driveId()||process.env.ONEDRIVE_DRIVE_ID;
@@ -47,7 +71,7 @@ function create({dataDir,readJSON,writeJSON,mutate}){
   if(!response.ok)throw new Error('OneDrive zapis ni uspel ('+response.status+').');const item=await response.json();
   index[key]={id:item.id,webUrl:item.webUrl||'',remoteKey,driveId:driveId(),name:file.originalname||file.filename,size:file.size,mime:file.mimetype,hash,etag:item.eTag,archivedAt:Date.now()};writeJSON(indexFile,index);return index[key];
  }
- async function serve(req,res,next){const key=decodeURIComponent(req.path).replace(/^\//,'');const local=path.resolve(dataDir,'uploads',key);if(!local.startsWith(path.resolve(dataDir,'uploads')+path.sep))return res.sendStatus(400);
+ async function serve(req,res,next){const safe=safeUploadPath(req.url||req.path,path.join(dataDir,'uploads'));if(!safe)return res.sendStatus(404);const key=safe.slice(1);const root=path.resolve(dataDir,'uploads'),local=path.resolve(root,key);const fromRoot=path.relative(root,local);if(!fromRoot||fromRoot.startsWith('..')||path.isAbsolute(fromRoot)||fromRoot.includes('\0'))return res.sendStatus(404);
   if(fs.existsSync(local)||!index[key])return next();
   try{const item=index[key],response=await fetch('https://graph.microsoft.com/v1.0/drives/'+encodeURIComponent(item.driveId)+'/items/'+encodeURIComponent(item.id)+'/content',{headers:{Authorization:'Bearer '+await access()},signal:AbortSignal.timeout(120000)});if(!response.ok)throw new Error('OneDrive datoteka ni dostopna.');const bytes=Buffer.from(await response.arrayBuffer());if(item.hash&&crypto.createHash('sha256').update(bytes).digest('hex')!==item.hash)throw new Error('Izvorna datoteka v OneDrive se je spremenila. Obnovi pravilno različico priloge.');res.type(item.mime||'application/octet-stream');res.send(bytes);}catch(e){res.status(503).json({error:e.message});}
  }
@@ -58,4 +82,4 @@ function create({dataDir,readJSON,writeJSON,mutate}){
  }
  return {archive,archiveExisting,serve,linkExisting,personal,...inbound,pdfDestination,setConnectedFolders:(provider,save)=>{connectedFolders=provider;saveConnectedFolders=save;},status:()=>({configured:configured(),...personal.status(),archivedFiles:Object.keys(index).length,mode:'onedrive-with-local-mirror'})};
 }
-module.exports={create};
+module.exports={create,safeUploadPath};

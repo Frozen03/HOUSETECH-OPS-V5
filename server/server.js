@@ -371,7 +371,8 @@ function computeEffectivePriority(todo, nowMs) {
 }
 
 
-const driveArchive=require('./v5-onedrive').create({dataDir:DATA_DIR,readJSON,writeJSON,mutate:durable.mutate});
+const onedriveApi=require('./v5-onedrive');
+const driveArchive=onedriveApi.create({dataDir:DATA_DIR,readJSON,writeJSON,mutate:durable.mutate});
 app.use((req,res,next)=>{
   if(!driveArchive.status().configured)return next();
   const end=res.end.bind(res);let sent=false;
@@ -384,14 +385,18 @@ app.use((req,res,next)=>{
 const uploadPolicy = require('./upload-policy.cjs');
 const upload = uploadPolicy.createUploader((req, file, cb) => cb(null, path.join(DATA_DIR, "uploads")));
 app.use("/uploads",authRequired,(req,res,next)=>{
-  if(/^\/(finance|incoming|generated)/i.test(req.path))return financeAccess(req,res,next);
+  const safe=onedriveApi.safeUploadPath(req.url,path.join(DATA_DIR,"uploads"));
+  if(!safe)return res.sendStatus(404);
+  const query=req.url.includes("?")?req.url.slice(req.url.indexOf("?")):"";
+  req.url=safe+query;
+  if(/^\/(finance|incoming|generated)/i.test(safe))return financeAccess(req,res,next);
   if(teamPolicy.leaderRole(req.user)){
-    const projectId=req.path.match(/^\/projects\/([^/]+)/)?.[1];
+    const projectId=safe.match(/^\/projects\/([^/]+)/)?.[1];
     if(projectId&&!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Ni dovoljenja.'});
-    const refs=jobs.filter(j=>(j.photos||[]).some(ph=>ph.url==='/uploads'+req.path));
+    const refs=jobs.filter(j=>(j.photos||[]).some(ph=>ph.url==='/uploads'+safe));
     if(refs.length&&!refs.some(j=>teamAccess.journal(req.user,j)))return res.status(403).json({error:'Ni dovoljenja.'});
   }
-  uploadPolicy.applyDownloadHeaders(res, req.path);next();
+  uploadPolicy.applyDownloadHeaders(res, safe);next();
 }, driveArchive.serve, express.static(path.join(DATA_DIR, "uploads"),{dotfiles:'deny',index:false}));
 
 const projUpload = uploadPolicy.createUploader((req, file, cb) => {
