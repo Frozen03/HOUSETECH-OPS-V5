@@ -46,11 +46,7 @@
     return JSON.parse(localStorage.getItem(PREVIEW_KEY) || "null");
   }
   function calc(row){
-    const base = toNum(row.qty) * toNum(row.price);
-    const discounted=base-base*toNum(row.discount)/100;
-    const net=row.advanceDeduction?discounted:Math.max(0,discounted);
-    const vat = net * toNum(row.vat) / 100;
-    return { base, net, vat, gross:net+vat };
+    return HTFinanceCalc.previewLine(row);
   }
   function rowKind(row){
     if(row.refKind === "material") return "Material";

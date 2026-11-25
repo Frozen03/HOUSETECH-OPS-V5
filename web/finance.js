@@ -311,14 +311,10 @@
     return state.settings.vatText || defaultSettings().vatText;
   }
   function recalcItem(row){
-    const base = toNum(row.qty) * toNum(row.price);
-    const discounted=base-base*toNum(row.discount)/100;
-    const net=row.advanceDeduction?discounted:Math.max(0,discounted);
-    const vat = net * toNum(row.vat) / 100;
-    return { net, vat, gross: net + vat };
+    return HTFinanceCalc.browserLine(row);
   }
   function calcTotals(items=state.items){
-    return items.reduce((acc,row)=>{ const r = recalcItem(row); acc.net += r.net; acc.vat += r.vat; acc.gross += r.gross; return acc; }, { net:0, vat:0, gross:0 });
+    return HTFinanceCalc.browserTotals(items);
   }
   function vatBreakdown(items=state.items){
     const map = new Map();

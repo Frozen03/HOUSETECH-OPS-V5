@@ -1,0 +1,419 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const {spawn} = require('child_process');
+const jwt = require('jsonwebtoken');
+
+const root = path.resolve(__dirname, '..');
+const modulePath = path.join(root, 'web/finance-calc.js');
+
+function extractFunction(src, signature) {
+  const start = src.indexOf(signature);
+  if (start < 0) throw new Error('Missing ' + signature);
+  let depth = 0;
+  for (let i = src.indexOf('{', start); i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') {
+      depth--;
+      if (depth === 0) return src.slice(start, i + 1);
+    }
+  }
+  throw new Error('Unclosed ' + signature);
+}
+
+function lineWith(src, needle) {
+  const line = src.split('\n').find(entry => entry.includes(needle));
+  if (!line) throw new Error('Missing source line ' + needle);
+  return line.trim();
+}
+
+// Runs the formulas still written in the original files. Used only until web/finance-calc.js exists.
+function loadFromSource() {
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  const preview = fs.readFileSync(path.join(root, 'web/docflow/document-preview.js'), 'utf8');
+  const server = fs.readFileSync(path.join(root, 'server/server.js'), 'utf8');
+  const routes = fs.readFileSync(path.join(root, 'server/v5-routes.js'), 'utf8');
+  const browser = new Function(`${extractFunction(finance, 'const toNum = (v) =>')}
+${extractFunction(finance, 'function recalcItem(row)')}
+${extractFunction(finance, 'function calcTotals(items=state.items)')}
+return {browserLine:recalcItem, browserTotals:calcTotals};`)();
+  const previewLine = new Function(`${extractFunction(preview, 'const toNum = (v) =>')}
+${extractFunction(preview, 'function calc(row)')}
+return calc;`)();
+  const issuedDocumentTotals = new Function('items', `const d={items};
+${lineWith(server, 'const sums=d.items.reduce')}
+${lineWith(server, 'd.totals=Object.fromEntries')}
+return d.totals;`);
+  const createDocumentTotals = new Function('rows', `${lineWith(routes, 'const totals=rows.reduce')}
+return totals;`);
+  return {browserLine:browser.browserLine, browserTotals:browser.browserTotals, previewLine, issuedDocumentTotals, createDocumentTotals, createDocumentLineDiscount:() => 0};
+}
+
+function loadCalc() {
+  if (fs.existsSync(modulePath)) return require(modulePath);
+  return loadFromSource();
+}
+
+const calc = loadCalc();
+const money = value => new Intl.NumberFormat('sl-SI', {style:'currency', currency:'EUR'}).format(value);
+const eur = value => new Intl.NumberFormat('sl-SI', {minimumFractionDigits:2, maximumFractionDigits:2}).format(value);
+const line = (qty, price, vat, discount = 0, extra = {}) => ({qty, price, vat, discount, ...extra});
+
+test('browser and preview: normal line, decimals, discount, mixed rates, zeros', () => {
+  assert.deepEqual(calc.browserLine(line(2, 50, 22)), {net:100, vat:22, gross:122});
+  assert.equal(calc.previewLine(line(2, 50, 22)).base, 100);
+  assert.deepEqual(
+    (({net, vat, gross}) => ({net, vat, gross}))(calc.previewLine(line(2, 50, 22))),
+    {net:100, vat:22, gross:122}
+  );
+
+  assert.deepEqual(calc.browserLine(line(2.5, 12.4, 9.5)), {net:31, vat:2.945, gross:33.945});
+  assert.equal(calc.previewLine(line(2.5, 12.4, 9.5)).base, 31);
+
+  assert.deepEqual(calc.browserLine(line(4, 25, 22, 10)), {net:90, vat:19.8, gross:109.8});
+  assert.deepEqual(calc.browserLine(line(3, 10, 22, 33.33)), {
+    net:20.000999999999998,
+    vat:4.400219999999999,
+    gross:24.401219999999995
+  });
+
+  const mixed = [
+    line(1, 100, 22),
+    line(2, 40, 9.5),
+    line(1, 10, 0)
+  ];
+  assert.deepEqual(calc.browserTotals(mixed), {net:190, vat:29.6, gross:219.6});
+  assert.deepEqual(calc.browserLine(line(0, 10, 22)), {net:0, vat:0, gross:0});
+  assert.deepEqual(calc.browserLine(line(5, 0, 22)), {net:0, vat:0, gross:0});
+  assert.deepEqual(calc.browserLine(line(1, 20, 0)), {net:20, vat:0, gross:20});
+  assert.deepEqual(calc.browserLine(line(1, 15, 22, 100)), {net:0, vat:0, gross:0});
+  assert.deepEqual(calc.browserTotals([]), {net:0, vat:0, gross:0});
+  assert.deepEqual(calc.issuedDocumentTotals([]), {net:0, vat:0, gross:0});
+  assert.deepEqual(calc.createDocumentTotals([]), {net:0, vat:0, gross:0});
+});
+
+test('advanceDeduction keeps a negative net; other browser lines floor at zero', () => {
+  assert.deepEqual(calc.browserLine(line(1, -40, 22, 0, {advanceDeduction:true})), {net:-40, vat:-8.8, gross:-48.8});
+  assert.deepEqual(calc.previewLine(line(1, -40, 22, 0, {advanceDeduction:true})), {base:-40, net:-40, vat:-8.8, gross:-48.8});
+  assert.deepEqual(calc.browserLine(line(1, -40, 22)), {net:0, vat:0, gross:0});
+  assert.deepEqual(calc.browserLine(line(1, 20, 22, 150, {advanceDeduction:true})), {net:-10, vat:-2.2, gross:-12.2});
+  assert.deepEqual(calc.browserLine(line(1, 20, 22, 150)), {net:0, vat:0, gross:0});
+  assert.deepEqual(calc.browserLine(line(1, -0.105, 22, 0, {advanceDeduction:true})), {net:-0.105, vat:-0.0231, gross:-0.1281});
+  assert.deepEqual(calc.issuedDocumentTotals([line(1, -0.105, 22, 0, {advanceDeduction:true})]), {net:-0.1, vat:-0.02, gross:-0.12});
+  assert.throws(() => calc.issuedDocumentTotals([line(1, -40, 22)]), /Neveljavna postavka dokumenta\./);
+});
+
+test('0.105 EUR at 22% differs by path, and 1.005 rounds to 1 on the server', () => {
+  const three = [line(1, 0.105, 22), line(1, 0.105, 22), line(1, 0.105, 22)];
+  const raw = calc.browserTotals(three);
+  assert.deepEqual(raw, {net:0.315, vat:0.0693, gross:0.3843});
+  assert.deepEqual(calc.browserTotals([line(3, 0.105, 22)]), {net:0.315, vat:0.0693, gross:0.3843});
+  assert.equal(money(0.315), '0,32\u00a0€');
+  assert.equal(money(0.0693), '0,07\u00a0€');
+  assert.equal(money(0.3843), '0,38\u00a0€');
+  assert.equal(money(raw.gross), '0,38\u00a0€');
+  assert.equal(eur(0.3843), '0,38');
+  assert.deepEqual(calc.issuedDocumentTotals(three), {net:0.33, vat:0.06, gross:0.39});
+  assert.deepEqual(calc.createDocumentTotals(three), {net:0.33, vat:0.06, gross:0.39});
+  assert.deepEqual(calc.issuedDocumentTotals([line(3, 0.105, 22)]), {net:0.32, vat:0.07, gross:0.39});
+  assert.deepEqual(calc.createDocumentTotals([line(3, 0.105, 22)]), {net:0.32, vat:0.07, gross:0.39});
+
+  assert.equal(Math.round(1.005 * 100) / 100, 1);
+  assert.equal(1.005 * 100, 100.49999999999999);
+  assert.deepEqual(calc.browserLine(line(1, 1.005, 22)), {net:1.005, vat:0.2211, gross:1.2261});
+  assert.deepEqual(calc.issuedDocumentTotals([line(1, 1.005, 22)]), {net:1, vat:0.22, gross:1.22});
+  assert.deepEqual(calc.createDocumentTotals([line(1, 1.005, 22)]), {net:1, vat:0.22, gross:1.22});
+  assert.deepEqual(calc.issuedDocumentTotals([line(1, 0.005, 0)]), {net:0.01, vat:0, gross:0.01});
+  assert.equal(10.005 * 100, 1000.5000000000001);
+  assert.deepEqual(calc.browserLine(line(1, 10.005, 22)), {net:10.005, vat:2.2011000000000003, gross:12.206100000000001});
+  assert.deepEqual(calc.issuedDocumentTotals([line(1, 10.005, 22)]), {net:10.01, vat:2.2, gross:12.21});
+  assert.deepEqual(calc.browserLine(line(0.5, 0.1, 22)), {net:0.05, vat:0.011000000000000001, gross:0.061000000000000006});
+  assert.deepEqual(calc.issuedDocumentTotals([line(0.5, 0.1, 22)]), {net:0.05, vat:0.01, gross:0.06});
+});
+
+test('issued PUT rounds each discounted line; createDocument ignores discount and forces 0', () => {
+  assert.deepEqual(calc.issuedDocumentTotals([line(3, 10, 22, 33.33)]), {net:20, vat:4.4, gross:24.4});
+  assert.deepEqual(calc.createDocumentTotals([line(3, 10, 22, 33.33)]), {net:30, vat:6.6, gross:36.6});
+  assert.equal(calc.createDocumentLineDiscount(), 0);
+  const row = line(3, 10, 22, 33.33);
+  calc.createDocumentTotals([row]);
+  assert.equal(row.discount, 33.33);
+  assert.throws(() => calc.issuedDocumentTotals([line(0, 10, 22)]), /Neveljavna postavka dokumenta\./);
+  assert.throws(() => calc.issuedDocumentTotals([line(1, 10, 22, 101)]), /Neveljavna postavka dokumenta\./);
+  assert.throws(() => calc.issuedDocumentTotals([line(1, 10, 22, -1)]), /Neveljavna postavka dokumenta\./);
+  assert.deepEqual(calc.issuedDocumentTotals([line(1, -5, 22, 0, {advanceDeduction:true})]), {net:-5, vat:-1.1, gross:-6.1});
+});
+
+test('browser and preview parse different numeric strings; server VAT rate is not parsed as sl-SI', () => {
+  assert.deepEqual(calc.browserLine(line(1, '1.234,5', 0)), {net:1234.5, vat:0, gross:1234.5});
+  assert.deepEqual(calc.previewLine(line(1, '1.234,5', 0)), {base:0, net:0, vat:0, gross:0});
+  assert.deepEqual(calc.browserLine(line(1, '1 234,5', 0)), {net:1234.5, vat:0, gross:1234.5});
+  assert.deepEqual(calc.previewLine(line(1, '1 234,5', 0)), {base:0, net:0, vat:0, gross:0});
+  assert.deepEqual(calc.browserLine(line('2', '10,5', '22')), {net:21, vat:4.62, gross:25.62});
+  assert.deepEqual(calc.previewLine(line('2', '10,5', '22')), {base:21, net:21, vat:4.62, gross:25.62});
+  assert.equal(calc.browserLine(line(1, 10, '22,5')).vat, 2.25);
+  assert.equal(Number.isNaN(calc.issuedDocumentTotals([line(1, 10, '22,5')]).vat), true);
+});
+
+test('classic browser script receives HTFinanceCalc without a module loader', () => {
+  if (!fs.existsSync(modulePath)) return;
+  const vm = require('node:vm');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(modulePath, 'utf8'), sandbox);
+  assert.equal(sandbox.HTFinanceCalc.browserLine({qty:2, price:50, discount:0, vat:22}).gross, 122);
+  const issued = sandbox.HTFinanceCalc.issuedDocumentTotals([{qty:3, price:0.105, discount:0, vat:22}]);
+  assert.equal(issued.net, 0.32);
+  assert.equal(issued.vat, 0.07);
+  assert.equal(issued.gross, 0.39);
+});
+
+test('PDF line math stays in finance-pdf.js and is not routed through the calculation module', () => {
+  const pdf = fs.readFileSync(path.join(root, 'server/finance-pdf.js'), 'utf8');
+  assert.equal(pdf.includes('finance-calc'), false);
+  assert.match(pdf, /Number\(i\.qty\)\*Number\(i\.price\)\*\(1-Number\(i\.discount\|\|0\)\/100\)/);
+});
+
+test('call sites keep the path that was there before the move', () => {
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  const preview = fs.readFileSync(path.join(root, 'web/docflow/document-preview.js'), 'utf8');
+  const server = fs.readFileSync(path.join(root, 'server/server.js'), 'utf8');
+  const routes = fs.readFileSync(path.join(root, 'server/v5-routes.js'), 'utf8');
+  const createBody = routes.slice(routes.indexOf('async function createDocument'), routes.indexOf("router.post('/pzi/:id/document'"));
+  assert.match(finance, /function calcTotals\(items=state\.items\)/);
+  assert.match(server, /String\(d\.status\|\|''\)\.toLowerCase\(\)!=='osnutek'/);
+  assert.match(server, /d\.items=old\.items;d\.totals=old\.totals/);
+  if (!fs.existsSync(modulePath)) {
+    assert.match(finance, /const base = toNum\(row\.qty\) \* toNum\(row\.price\)/);
+    assert.match(preview, /const base = toNum\(row\.qty\) \* toNum\(row\.price\)/);
+    assert.match(server, /Math\.round\(Number\(i\.qty\)\*Number\(i\.price\)\*\(1-Number\(i\.discount\|\|0\)\/100\)\*100\)\/100/);
+    assert.match(createBody, /discount:0/);
+    assert.match(createBody, /Math\.round\(i\.qty\*i\.price\*100\)\/100/);
+  } else {
+    assert.match(finance, /HTFinanceCalc\.browserLine\(row\)/);
+    assert.match(finance, /HTFinanceCalc\.browserTotals\(items\)/);
+    assert.match(preview, /HTFinanceCalc\.previewLine\(row\)/);
+    assert.equal(/\beval\s*\(/.test(finance), false);
+    assert.equal(/\beval\s*\(/.test(preview), false);
+    assert.equal(finance.includes(".open('GET'"), false);
+    assert.equal(preview.includes('XMLHttpRequest'), false);
+    const financeHtml = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+    const previewHtml = fs.readFileSync(path.join(root, 'web/docflow/document-preview.html'), 'utf8');
+    const financeCalcTag = financeHtml.indexOf('<script src="./finance-calc.js"></script>');
+    const financeJsTag = financeHtml.indexOf('<script src="./finance.js"></script>');
+    assert.ok(financeCalcTag !== -1 && financeCalcTag < financeJsTag);
+    const previewCalcTag = previewHtml.indexOf('<script src="../finance-calc.js"></script>');
+    const previewJsTag = previewHtml.indexOf('<script src="./document-preview.js"></script>');
+    assert.ok(previewCalcTag !== -1 && previewCalcTag < previewJsTag);
+    assert.match(server, /issuedDocumentTotals\(d\.items\)/);
+    assert.equal(server.includes('Math.round(Number(i.qty)*Number(i.price)'), false);
+    assert.match(createBody, /createDocumentLineDiscount\(\)/);
+    assert.match(createBody, /createDocumentTotals\(rows\)/);
+    assert.equal(createBody.includes('Math.round(i.qty*i.price*100)'), false);
+  }
+});
+
+// Verbatim pre-move formulas. Golden amounts in the tests above are literals.
+// This copy is only the old-vs-new comparison, so a move cannot change a result the literals did not list.
+function preMoveFormulas() {
+  return new Function(`
+    function browserToNum(v) {
+      let x=String(v ?? "").trim().replace(/\\s/g,""); if(x.includes(",")){ x=x.replace(/\\./g,"").replace(",", "."); } const n = Number(x);
+      return Number.isFinite(n) ? n : 0;
+    }
+    function previewToNum(v) { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; }
+    function browserLine(row){
+      const base = browserToNum(row.qty) * browserToNum(row.price);
+      const discounted=base-base*browserToNum(row.discount)/100;
+      const net=row.advanceDeduction?discounted:Math.max(0,discounted);
+      const vat = net * browserToNum(row.vat) / 100;
+      return { net, vat, gross: net + vat };
+    }
+    function browserTotals(items){
+      return items.reduce((acc,row)=>{ const r = browserLine(row); acc.net += r.net; acc.vat += r.vat; acc.gross += r.gross; return acc; }, { net:0, vat:0, gross:0 });
+    }
+    function previewLine(row){
+      const base = previewToNum(row.qty) * previewToNum(row.price);
+      const discounted=base-base*previewToNum(row.discount)/100;
+      const net=row.advanceDeduction?discounted:Math.max(0,discounted);
+      const vat = net * previewToNum(row.vat) / 100;
+      return { base, net, vat, gross:net+vat };
+    }
+    function issuedDocumentTotals(items){
+      const sums=items.reduce((t,i)=>{const net=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100)/100;if(!Number.isFinite(net)||Number(i.qty)<=0||(Number(i.price)<0&&!i.advanceDeduction)||Number(i.discount||0)<0||Number(i.discount||0)>100)throw new Error('Neveljavna postavka dokumenta.');const vat=Math.round(net*i.vat)/100;return {net:t.net+net,vat:t.vat+vat,gross:t.gross+net+vat};},{net:0,vat:0,gross:0});
+      return Object.fromEntries(Object.entries(sums).map(([k,v])=>[k,Math.round(v*100)/100]));
+    }
+    function createDocumentTotals(rows){
+      const totals=rows.reduce((t,i)=>{const net=Math.round(i.qty*i.price*100)/100,vat=Math.round(net*i.vat)/100;t.net+=net;t.vat+=vat;t.gross+=net+vat;return t;},{net:0,vat:0,gross:0});Object.keys(totals).forEach(k=>totals[k]=Math.round(totals[k]*100)/100);
+      return totals;
+    }
+    return {browserLine, browserTotals, previewLine, issuedDocumentTotals, createDocumentTotals};
+  `)();
+}
+
+test('live calculations match the pre-move formulas on a grid of inputs', () => {
+  const reference = preMoveFormulas();
+  const quantities = [0.5, 1, 2.5, 3];
+  const prices = [0, 0.005, 0.105, 1.005, 10.005, 12.4, 50];
+  const discounts = [0, 10, 33.33, 100];
+  const rates = [0, 9.5, 22];
+  for (const qty of quantities) for (const price of prices) for (const discount of discounts) for (const vat of rates) {
+    const row = line(qty, price, vat, discount);
+    assert.deepEqual(calc.browserLine(row), reference.browserLine(row));
+    assert.deepEqual(calc.previewLine(row), reference.previewLine(row));
+    assert.deepEqual(calc.issuedDocumentTotals([row]), reference.issuedDocumentTotals([row]));
+    assert.deepEqual(calc.createDocumentTotals([row]), reference.createDocumentTotals([row]));
+  }
+  const advance = line(2, -0.105, 9.5, 0, {advanceDeduction:true});
+  assert.deepEqual(calc.browserLine(advance), reference.browserLine(advance));
+  assert.deepEqual(calc.issuedDocumentTotals([advance]), reference.issuedDocumentTotals([advance]));
+  assert.deepEqual(calc.browserTotals([line(1, 0.105, 22), line(1, 8, 9.5, 10)]), reference.browserTotals([line(1, 0.105, 22), line(1, 8, 9.5, 10)]));
+  assert.deepEqual(calc.browserLine(line(1, '1.234,5', 22)), reference.browserLine(line(1, '1.234,5', 22)));
+  assert.deepEqual(calc.previewLine(line(1, '1.234,5', 22)), reference.previewLine(line(1, '1.234,5', 22)));
+});
+
+test('draft PUT keeps client totals, issuing recalculates, an issued document keeps the stored amounts', {timeout:90000}, async t => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fin-001-'));
+  const secret = 'synthetic-fin-001-secret-1234567890';
+  const port = 18841;
+  fs.writeFileSync(path.join(dataDir, 'users.json'), JSON.stringify({'owner@example.invalid':{roles:['Owner']}}));
+  fs.writeFileSync(path.join(dataDir, 'finance_customers.json'), JSON.stringify([{id:'c1', name:'Test kupec', address:'Test 1', post:'1000 Test'}]));
+  const env = {
+    ...process.env,
+    PORT:String(port),
+    DATA_DIR:dataDir,
+    DATA_BACKEND:'local-json',
+    NODE_ENV:'test',
+    RENDER:'false',
+    JWT_SECRET:secret,
+    FINANCE_REQUIRE_2FA:'false',
+    V5_IMPORT_REFERENCE_CATALOG:'false',
+    ONEDRIVE_CLIENT_ID:'',
+    ONEDRIVE_CLIENT_SECRET:'',
+    ONEDRIVE_REFRESH_TOKEN:'',
+    ONEDRIVE_DRIVE_ID:'',
+    GROQ_API_KEY:'',
+    OPENAI_API_KEY:'',
+    DATABASE_URL:''
+  };
+  const child = spawn(process.execPath, ['server/start.cjs'], {cwd:root, env, stdio:['ignore', 'pipe', 'pipe']});
+  let logs = '';
+  child.stdout.on('data', chunk => { logs += chunk; });
+  child.stderr.on('data', chunk => { logs += chunk; });
+  t.after(async () => {
+    child.kill();
+    await new Promise(resolve => child.exitCode !== null ? resolve() : child.once('exit', resolve));
+    fs.rmSync(dataDir, {recursive:true, force:true});
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Server startup timed out\n' + logs)), 25000);
+    child.stdout.on('data', chunk => {
+      if (String(chunk).includes('Server running')) { clearTimeout(timer); resolve(); }
+    });
+    child.once('exit', code => { clearTimeout(timer); reject(new Error('Server exited ' + code + '\n' + logs)); });
+  });
+
+  const token = jwt.sign({sub:'owner@example.invalid', scope:'access', ver:0}, secret, {expiresIn:'5m', algorithm:'HS256'});
+  async function put(body) {
+    const res = await fetch('http://127.0.0.1:' + port + '/finance/docs', {
+      method:'PUT',
+      headers:{Authorization:'Bearer ' + token, 'Content-Type':'application/json'},
+      body:JSON.stringify(body)
+    });
+    const data = await res.json();
+    return {status:res.status, data};
+  }
+  function stored() {
+    return JSON.parse(fs.readFileSync(path.join(dataDir, 'finance_docs.json'), 'utf8'));
+  }
+  const three = [line(1, 0.105, 22), line(1, 0.105, 22), line(1, 0.105, 22)].map((row, index) => ({...row, id:'l' + index, desc:'Postavka', taxCategory:'goods'}));
+  const draft = {
+    id:'doc-three', type:'invoice', status:'Osnutek', no:'TEST-1', date:'2026-11-01',
+    customer:{id:'c1', name:'Test kupec'}, items:three,
+    totals:{net:0.315, vat:0.0693, gross:0.3843},
+    taxProfile:{issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'}
+  };
+  const savedDraft = await put([draft]);
+  assert.equal(savedDraft.status, 200, JSON.stringify(savedDraft.data));
+  assert.deepEqual(savedDraft.data.find(doc => doc.id === 'doc-three').totals, {net:0.315, vat:0.0693, gross:0.3843});
+  assert.deepEqual(stored().find(doc => doc.id === 'doc-three').totals, {net:0.315, vat:0.0693, gross:0.3843});
+
+  const issued = await put([{...draft, status:'Izdano', totals:{net:0, vat:0, gross:0}}]);
+  assert.equal(issued.status, 200, JSON.stringify(issued.data));
+  assert.deepEqual(issued.data.find(doc => doc.id === 'doc-three').totals, {net:0.33, vat:0.06, gross:0.39});
+  assert.deepEqual(stored().find(doc => doc.id === 'doc-three').totals, {net:0.33, vat:0.06, gross:0.39});
+
+  const kept = await put([{
+    ...draft,
+    status:'Plačano',
+    items:three.map(row => ({...row, price:999})),
+    totals:{net:1, vat:1, gross:1}
+  }]);
+  assert.equal(kept.status, 200, JSON.stringify(kept.data));
+  const keptDoc = stored().find(doc => doc.id === 'doc-three');
+  assert.equal(keptDoc.status, 'Plačano');
+  assert.deepEqual(keptDoc.totals, {net:0.33, vat:0.06, gross:0.39});
+  assert.ok(keptDoc.items.every(row => row.price === 0.105));
+
+  const zeroDraft = {
+    id:'doc-zero', type:'invoice', status:'Osnutek', no:'', date:'2026-11-01',
+    items:[{id:'z', desc:'Prazno', qty:0, price:10, discount:0, vat:22, taxCategory:'goods'}],
+    totals:{net:1, vat:2, gross:3}
+  };
+  const withZero = await put([keptDoc, zeroDraft]);
+  assert.equal(withZero.status, 200, JSON.stringify(withZero.data));
+  assert.deepEqual(stored().find(doc => doc.id === 'doc-zero').totals, {net:1, vat:2, gross:3});
+  assert.deepEqual(stored().find(doc => doc.id === 'doc-three').totals, {net:0.33, vat:0.06, gross:0.39});
+
+  const one = {
+    id:'doc-one', type:'invoice', status:'Izdano', no:'TEST-2', date:'2026-11-01',
+    customer:{id:'c1', name:'Test kupec'},
+    items:[{id:'only', desc:'Tri', qty:3, price:0.105, discount:0, vat:22, taxCategory:'goods'}],
+    totals:{net:0, vat:0, gross:0},
+    taxProfile:{issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'}
+  };
+  const issuedOne = await put([stored().find(doc => doc.id === 'doc-three'), stored().find(doc => doc.id === 'doc-zero'), one]);
+  assert.equal(issuedOne.status, 200, JSON.stringify(issuedOne.data));
+  assert.deepEqual(stored().find(doc => doc.id === 'doc-one').totals, {net:0.32, vat:0.07, gross:0.39});
+
+  const rejected = await put([
+    stored().find(doc => doc.id === 'doc-three'),
+    stored().find(doc => doc.id === 'doc-zero'),
+    stored().find(doc => doc.id === 'doc-one'),
+    {...zeroDraft, id:'doc-bad', status:'Izdano', totals:{net:5, vat:5, gross:10}, taxProfile:{issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'}}
+  ]);
+  assert.equal(rejected.status, 400);
+  assert.match(rejected.data.message, /Neveljavna postavka dokumenta/);
+  assert.equal(stored().some(doc => doc.id === 'doc-bad'), false);
+
+  async function quote(items) {
+    const res = await fetch('http://127.0.0.1:' + port + '/finance/v5/quote-document', {
+      method:'POST',
+      headers:{Authorization:'Bearer ' + token, 'Content-Type':'application/json'},
+      body:JSON.stringify({
+        confirmed:true, type:'offer', customerId:'c1',
+        taxProfile:{issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'},
+        items
+      })
+    });
+    const data = await res.json();
+    return {status:res.status, data};
+  }
+  const createdThree = await quote([
+    {description:'A', qty:1, price:0.105, uom:'kos', kind:'MATERIAL', taxCategory:'goods', discount:33.33},
+    {description:'B', qty:1, price:0.105, uom:'kos', kind:'MATERIAL', taxCategory:'goods', discount:33.33},
+    {description:'C', qty:1, price:0.105, uom:'kos', kind:'MATERIAL', taxCategory:'goods', discount:33.33}
+  ]);
+  assert.equal(createdThree.status, 200, JSON.stringify(createdThree.data));
+  assert.equal(createdThree.data.status, 'Osnutek');
+  assert.deepEqual(createdThree.data.totals, {net:0.33, vat:0.06, gross:0.39});
+  assert.ok(createdThree.data.items.every(row => row.discount === 0));
+  const createdOne = await quote([{description:'Tri', qty:3, price:0.105, uom:'kos', kind:'MATERIAL', taxCategory:'goods', discount:50}]);
+  assert.equal(createdOne.status, 200, JSON.stringify(createdOne.data));
+  assert.equal(createdOne.data.status, 'Osnutek');
+  assert.deepEqual(createdOne.data.totals, {net:0.32, vat:0.07, gross:0.39});
+  assert.equal(createdOne.data.items[0].discount, 0);
+});
