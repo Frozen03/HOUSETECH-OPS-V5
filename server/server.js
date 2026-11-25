@@ -2578,7 +2578,7 @@ function normalizeFinanceDocs(list){
   return (Array.isArray(list) ? list : []).map(d => ({ ...d, type: normalizeFinDocType(d.type || d.docType) }));
 }
 function financeAccess(req,res,next){
-  if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin','racunovodja','računovodja','finance'].includes(r)))return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
+  if(!req.user.roles.some(r=>['Owner','CEO','racunovodja','računovodja','finance'].includes(r)))return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
   return FINANCE_REQUIRE_2FA?finance2faRequired(req,res,next):next();
 }
 
