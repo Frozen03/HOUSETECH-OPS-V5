@@ -781,7 +781,8 @@
     const projectId=$("#projectSelect").value;
     if(!projectId) return toast("Najprej izberi projekt.",true);
     try{
-      const rows=await fetchJSON("/finance/unbilled-jobs?projectId="+encodeURIComponent(projectId));
+      const already=new Set((formDoc?.sourceJobIds||[]).map(String));
+      const rows=(await fetchJSON("/finance/unbilled-jobs?projectId="+encodeURIComponent(projectId))).filter(j=>!already.has(String(j.id)));
       if(!rows.length) return toast("Projekt nima neobračunanih dnevnikov.");
       const grouped=new Map();
       for(const j of rows){
@@ -790,7 +791,7 @@
         for(const m of (j.materials||[])){const name=m.name||m.materialName||'Material',desc=name+' / '+(j.objectName||'projekt'),price=toNum(m.price??state.catalog?.items?.find(c=>c.kind==='MATERIAL'&&c.name===name)?.activePrice??0),k=desc+'|'+price;const x=grouped.get(k)||{desc,qty:0,uom:m.uom||m.unit||'kos',price};x.qty+=toNum(m.qty||m.quantity);grouped.set(k,x);}
       }
       for(const [key,x] of grouped) state.items.push({id:uid(),refKind:"journal",refId:"",desc:x.desc||key,qty:x.qty,uom:x.uom,price:x.price,discount:0,vat:toNum(x.vat??state.settings.defaultVat??22)});
-      formDoc=collectForm(); formDoc.sourceJobIds=rows.map(j=>j.id); renderBuilder(); toast(`Uvoženih ${rows.length} dnevnikov. Preglej postavke.`);
+      const prevJobIds=formDoc?.sourceJobIds||[];formDoc=collectForm(); formDoc.sourceJobIds=[...prevJobIds,...rows.map(j=>j.id)]; renderBuilder(); toast(`Uvoženih ${rows.length} dnevnikov. Preglej postavke.`);
     }catch(e){toast("Uvoz dnevnikov ni uspel: "+e.message,true);}
   }
   function applyPreparedDocument(prepared){

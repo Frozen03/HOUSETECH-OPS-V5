@@ -417,3 +417,66 @@ test('draft PUT keeps client totals, issuing recalculates, an issued document ke
   assert.deepEqual(createdOne.data.totals, {net:0.32, vat:0.07, gross:0.39});
   assert.equal(createdOne.data.items[0].discount, 0);
 });
+
+test('FIN-B1: a journal billed in one invoice is not offered again and cannot be issued twice', {timeout:90000}, async t => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fin-b1-'));
+  const secret = 'synthetic-fin-b1-secret-1234567890';
+  const port = 18842;
+  fs.writeFileSync(path.join(dataDir, 'users.json'), JSON.stringify({'owner@example.invalid':{roles:['Owner']}}));
+  fs.writeFileSync(path.join(dataDir, 'jobs.json'), JSON.stringify([
+    {id:'j1', projectId:'p1', ts:Date.parse('2026-11-02T08:00:00Z'), hours:2},
+    {id:'j2', projectId:'p1', ts:Date.parse('2026-11-03T08:00:00Z'), hours:3}
+  ]));
+  const env = {...process.env, PORT:String(port), DATA_DIR:dataDir, DATA_BACKEND:'local-json', NODE_ENV:'test', RENDER:'false', JWT_SECRET:secret,
+    FINANCE_REQUIRE_2FA:'false', V5_IMPORT_REFERENCE_CATALOG:'false', ONEDRIVE_CLIENT_ID:'', ONEDRIVE_CLIENT_SECRET:'', ONEDRIVE_REFRESH_TOKEN:'',
+    ONEDRIVE_DRIVE_ID:'', GROQ_API_KEY:'', OPENAI_API_KEY:'', DATABASE_URL:''};
+  const child = spawn(process.execPath, ['server/start.cjs'], {cwd:root, env, stdio:['ignore', 'pipe', 'pipe']});
+  let logs = '';
+  child.stdout.on('data', chunk => { logs += chunk; });
+  child.stderr.on('data', chunk => { logs += chunk; });
+  t.after(async () => {
+    child.kill();
+    await new Promise(resolve => child.exitCode !== null ? resolve() : child.once('exit', resolve));
+    fs.rmSync(dataDir, {recursive:true, force:true});
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Server startup timed out\n' + logs)), 25000);
+    child.stdout.on('data', chunk => { if (String(chunk).includes('Server running')) { clearTimeout(timer); resolve(); } });
+    child.once('exit', code => { clearTimeout(timer); reject(new Error('Server exited ' + code + '\n' + logs)); });
+  });
+  const token = jwt.sign({sub:'owner@example.invalid', scope:'access', ver:0}, secret, {expiresIn:'5m', algorithm:'HS256'});
+  const headers = {Authorization:'Bearer ' + token, 'Content-Type':'application/json'};
+  const base = 'http://127.0.0.1:' + port;
+  const unbilled = async () => (await (await fetch(base + '/finance/unbilled-jobs?projectId=p1', {headers})).json()).map(j => j.id).sort();
+  async function put(body) {
+    const res = await fetch(base + '/finance/docs', {method:'PUT', headers, body:JSON.stringify(body)});
+    return {status:res.status, data:await res.json()};
+  }
+  const doc = (id, status, jobIds, extra = {}) => ({
+    id, type:'invoice', status, no:'', date:'2026-11-05', customer:{name:'Test kupec'}, sourceJobIds:jobIds,
+    items:[{id:'i-' + id, desc:'Delo', qty:1, price:10, discount:0, vat:22, taxCategory:'service'}],
+    totals:{net:10, vat:2.2, gross:12.2}, taxProfile:{issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'}, ...extra
+  });
+
+  assert.deepEqual(await unbilled(), ['j1', 'j2']);
+  const a = doc('inv-a', 'Osnutek', ['j1']);
+  assert.equal((await put([a])).status, 200);
+  assert.deepEqual(await unbilled(), ['j2'], 'a journal in a draft invoice is no longer offered');
+
+  const b = doc('inv-b', 'Osnutek', ['j1', 'j2']);
+  assert.equal((await put([a, b])).status, 200, 'drafts may still overlap');
+  const blocked = await put([a, {...b, status:'Izdano', no:'B-1'}]);
+  assert.equal(blocked.status, 400);
+  assert.match(blocked.data.error, /že obračunani/);
+
+  const issuedA = await put([{...a, status:'Izdano', no:'A-1'}, {...b, sourceJobIds:['j2']}]);
+  assert.equal(issuedA.status, 200, JSON.stringify(issuedA.data));
+  assert.deepEqual(await unbilled(), []);
+
+  const dup = await put([...issuedA.data.filter(d => d.id === 'inv-a'), {...b, status:'Izdano', no:'B-1', sourceJobIds:['j2', 'j2']}]);
+  assert.equal(dup.status, 400);
+
+  const cancelled = await put([...issuedA.data.map(d => d.id === 'inv-a' ? {...d, status:'Stornirano'} : d)]);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.data));
+  assert.deepEqual(await unbilled(), ['j1'], 'cancelling the invoice frees its journals');
+});
