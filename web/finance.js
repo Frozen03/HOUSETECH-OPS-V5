@@ -160,7 +160,7 @@
       $("#twofaCode").value = "";
       showApp();
       await loadAll();
-      await integrationStatus(); await loadRules();
+      await loadRules();
       toast("Finance odklenjen.");
     }catch(e){
       if(e.status === 403 && e.data?.error === "INVALID_2FA_CODE") toast("2FA koda ni pravilna.", true);
@@ -869,7 +869,7 @@
       if(!hasFinanceRole())return showAuthGate();
       if(!await check2FA())return;
       showApp();
-      await integrationStatus(); await loadRules();
+      await loadRules();
       await loadAll();
     }catch(e){
       if(e.status === 401 || e.message === "AUTH_REQUIRED") showAuthGate();
@@ -961,8 +961,6 @@
   $('#aiRulesSearch').addEventListener('input',()=>{rulesVisible=50;renderRules();});
   $('#aiRulesMore').addEventListener('click',()=>{rulesVisible+=50;renderRules();});
   $('#aiRulesList')?.addEventListener('click',async e=>{const b=e.target.closest('[data-rule-delete]');if(!b)return;try{await fetchJSON('/finance/ai/rules/'+encodeURIComponent(b.dataset.ruleDelete),{method:'DELETE'});await loadRules();}catch(err){toast(errorText(err),true);}});
-  async function integrationStatus(){try{const x=await fetchJSON('/finance/integrations/status');$('#aiStatusText').textContent=(x.label||'AI')+(x.configured?' ● Nastavljen · '+x.model+' · povezavo preveri s testom':' ○ Ni nastavljen. V Render → Environment dodaj GROQ_API_KEY.');}catch(e){$('#aiStatusText').textContent=errorText(e);}}
-  $('#testOpenAiBtn')?.addEventListener('click',async function(){this.disabled=true;$('#integrationError').textContent='Preverjam povezavo...';try{await fetchJSON('/finance/integrations/ai/test',{method:'POST'});$('#integrationError').textContent='Povezava deluje.';}catch(e){$('#integrationError').textContent=errorText(e);}finally{this.disabled=false;await integrationStatus();}});
   window.addEventListener('storage',e=>{if(e.key==='jwt'&&!e.newValue){accessToken='';financeToken='';showAuthGate();}});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyTheme();});window.addEventListener('storage',e=>{if(e.key==='theme')applyTheme();});
   document.addEventListener('click',async e=>{const b=e.target.closest('[data-link-tx]');if(!b)return;const t=state.transactions.find(x=>x.id===b.dataset.linkTx);const pool=(t.type==='in'?state.docs.filter(x=>normalizeType(x.type)==='invoice'&&officialStatus(x.status)):state.received).filter(x=>!isPaid(x)&&!x.bankTransactionId);openEntity('Poveži transakcijo z računom',[{id:'linkDocument',label:'Račun',value:''}],async()=>{await fetchJSON('/finance/transactions/'+encodeURIComponent(t.id)+'/link',{method:'POST',body:{documentId:$('#linkDocument').value}});await loadAll();await loadRules();});$('#linkDocument').outerHTML=`<select id="linkDocument"><option value="">Izberi račun</option>${pool.map(d=>`<option value="${esc(d.id)}">${esc(d.no||d.supplier||d.customer?.name)} · ${money(d.totals?.gross??d.amount)}</option>`).join('')}</select>`;});
