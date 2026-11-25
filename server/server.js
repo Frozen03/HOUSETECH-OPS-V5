@@ -20,7 +20,6 @@ const createOnce=require('./create-once').create();
 const testRole=require('./test-role');
 const teamPolicy=require('./team-access');
 const {journalDay,workTimestamp,validDate}=require('./journal-date');
-const aiProvider=require('./v5-ai');
 const { contractor, noLeave, prepareJournalMaterials,materialPermissions } = require('./worker-policy');
 const durable = require('./v5-storage');
 const app = express();
@@ -2724,13 +2723,12 @@ app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUp
     let text=""; let parser="local"; let analysisError="";
     try { text=await imports.documentText(req.file); } catch(e) { parser="unavailable"; analysisError=e.message; }
     let data=extractInvoiceText(text);
-    if(aiProvider.status().configured){ try{ const ai=await openAIJson('Analiziraj prejeti račun slovenskega podjetja. Vrni SAMO JSON z: supplier, vatId, no, date YYYY-MM-DD, dueDate YYYY-MM-DD, amount, vatAmount, net, iban, reference, category, projectHint. Ne ugibaj podatkov, ki jih ni.',[req.file],'invoice'); data={...data,...Object.fromEntries(Object.entries(ai||{}).filter(([k,v])=>v!==null&&v!==''))}; parser=aiProvider.status().provider; }catch(e){ analysisError=e.message; } }
     const learned=aiRules.filter(r=>r.supplier&&r.supplier.toLowerCase()===String(data.supplier||'').toLowerCase());
     for(const rule of learned){if(rule.category)data.category=rule.category;if(rule.projectId)data.projectId=rule.projectId;}
     const known=(finCustomers||[]).find(c=>data.vatId && String(c.vatId||"").replace(/\s/g,"").toUpperCase()===data.vatId);
     if(known) data.supplier=known.name||data.supplier;
     const filled=[data.supplier,data.vatId,data.no,data.date,data.dueDate,data.amount,data.iban].filter(Boolean).length;
-    res.json({...data,source:"pdf",sourceFile:`/uploads/finance-received/${req.file.filename}`,analysisConfidence:Math.round(filled/7*100),analysisMessage: analysisError ? "Analiza: "+analysisError+". Preverite podatke ročno." : ['groq','own-server'].includes(parser) ? `AI je analiziral račun. Pred shranjevanjem preveri podatke.` : parser==="unavailable" ? "PDF je shranjen, vendar PDF analizator na strežniku še ni nameščen. Po namestitvi odvisnosti pdf-parse bo analiza delovala samodejno." : `Samodejno prepoznanih ${filled}/7 ključnih polj (${Math.round(filled/7*100)} %). Pred shranjevanjem preveri podatke.`});
+    res.json({...data,source:"pdf",sourceFile:`/uploads/finance-received/${req.file.filename}`,analysisConfidence:Math.round(filled/7*100),analysisMessage: analysisError ? "Analiza: "+analysisError+". Preverite podatke ročno." : parser==="unavailable" ? "PDF je shranjen, vendar PDF analizator na strežniku še ni nameščen. Po namestitvi odvisnosti pdf-parse bo analiza delovala samodejno." : `Samodejno prepoznanih ${filled}/7 ključnih polj (${Math.round(filled/7*100)} %). Pred shranjevanjem preveri podatke.`});
   }catch(e){ res.status(500).json({error:"PDF_ANALYSIS_FAILED",message:e.message}); }
 });
 
@@ -2859,19 +2857,11 @@ const progressCleanup=setInterval(()=>{for(const [id,p]of progressJobs)if(Date.n
 function cleanupImports(files){for(const f of files||[])if(f.path&&path.resolve(f.path).startsWith(path.resolve(finImportDir)+path.sep)){try{fs.unlinkSync(f.path);}catch{}}const dirs=new Set((files||[]).map(f=>path.dirname(f.path)));for(const d of dirs)if(d!==finImportDir){try{fs.rmdirSync(d);}catch{}}}
 function unpackZip(f){return imports.unzip(f,finImportDir);}
 function expandFiles(files){const all=[];try{for(const f of files)if(path.extname(f.originalname).toLowerCase()==='.zip')all.push(...unpackZip(f));else if(imports.supported(f.originalname))all.push(f);else throw new Error('Nepodprt format: '+f.originalname);if(!all.length)throw new Error('Ni podprtih dokumentov v arhivu.');if(all.length>1000)throw new Error('Največ 1000 dokumentov na analizo.');return all;}catch(e){cleanupImports(all);throw e;}}
-async function openAIJson(prompt, files=[], kind='catalog'){
-  const texts=[];for(const file of files)texts.push({name:file.originalname,text:(await imports.documentText(file)).slice(0,100000)});
-  const data=await require('./v5-ai').json(prompt+' Upoštevaj to JSON shemo: '+JSON.stringify(imports.schemas[kind]),{files:texts,rules:aiRules});
-  return imports.validate(data,kind);
-}
-async function analyzeBankFile(f,fallback){
+function analyzeBankFile(f,fallback){
   const ext=path.extname(f.originalname).toLowerCase();
   if(ext==='.csv')return require('./bank-import').collect(imports.csvTransactions(fs.readFileSync(f.path,'utf8')),[],f.originalname,fallback);
   if(ext==='.xls'||ext==='.xlsx')return require('./bank-import').collect(imports.spreadsheetTransactions(f),[],f.originalname,fallback);
-  if(ext!=='.pdf')throw new Error('Nepodprt format izpiska.');
-  const text=await imports.documentText(f).catch(()=> '');
-  const j=await openAIJson('Preberi VSE transakcije in lastne račune bančnega izpiska. accounts: samo poslovni računi (scope business), osebne označi personal in jih ne mešaj s poslovnimi; lastni IBAN (ne partnerjev), banka, le zadnje štiri številke kartice, valuta, vrsta in izrecno zapisano končno knjigovodsko stanje z datumom. Dolg je negativen. Razpoložljiv limit kartice ni stanje: če ni jasnega dejanskega stanja, closingBalance=null. Ne izmišljaj začetnega stanja ali lastnega IBAN. accountId v transakcijah naj bo prazen; pripiši accountIban/bankName/cardLast4 iz pravega lastnega računa. Prazna accounts je dovoljena, če računa ni mogoče prepoznati. Brez ugibanja. Znesek je absolutna vrednost; type in je priliv, out odliv. Manjkajoče besedilo prazno. '+text, text.trim()?[]:[f],'bank');
-  return require('./bank-import').collect(j.transactions.map(t=>({...t,accountId:''})),j.accounts||[],f.originalname,fallback);
+  throw new Error('Nepodprt format izpiska. Uvozi CSV ali Excel.');
 }
 function matchTransaction(t){
   const canonical=v=>String(v||'').replace(/[^a-z0-9]/gi,'').toLowerCase();
@@ -2892,8 +2882,9 @@ function matchTransaction(t){
   return {status:scored.length?'review':'none',candidates:scored};
 }
 function transactionSeen(){return new Set(finTransactions.map(imports.fingerprint));}
-app.get('/finance/integrations/status',authRequired,financeAccess,(req,res)=>res.json({...aiProvider.status(),openai:aiProvider.status().configured}));
-app.post(['/finance/integrations/ai/test','/finance/integrations/openai/test'],authRequired,financeAccess,async(req,res)=>{try{const r=await require('./v5-ai').json('Return {"ok":true}',{},{maxTokens:64});imports.validate(r,'test');if(!r.ok)throw new Error('AI ni potrdil povezave.');res.json({ok:true});}catch(e){res.status(400).json({ok:false,error:e.message,message:e.message});}});
+const aiUnavailable=(req,res)=>res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});
+app.get('/finance/integrations/status',authRequired,financeAccess,aiUnavailable);
+app.post(['/finance/integrations/ai/test','/finance/integrations/openai/test'],authRequired,financeAccess,aiUnavailable);
 app.post('/finance/bank/import',authRequired,financeAccess,finImportUpload.single('statement'),async(req,res)=>{
   let files=[];try{
     if(!req.file)throw new Error('Izberite datoteko.');files=expandFiles([req.file]);const rows=[],accounts=[],errors=[],fallback=finAccounts.find(a=>a.id===req.body?.accountId);
@@ -2952,19 +2943,9 @@ function normalizeCatalogItems(raw){
     return {...g[0],id:crypto.randomUUID(),variants,history,lastPrice:last.price,proposedPrice:last.price,avgPrice:prices.reduce((a,b)=>a+b,0)/prices.length,minPrice:Math.min(...prices),maxPrice:Math.max(...prices),documentCount:new Set(history.map(x=>x.sourceFile+'|'+x.documentNo)).size,status:needsReview?'ZA PREGLED':merge?'MOŽEN DUPLIKAT':existing?(existing.activePrice!==last.price?'SPREMEMBA CENE':'OBSTAJA'):'NOVO',existingId:existing?.id||null,selected:!needsReview&&!merge,mergeConfirmed:false};
   });
 }
-app.post('/finance/ai/catalog-from-samples',authRequired,financeAccess,finImportUpload.array('samples',50),async(req,res)=>{
-  let files=[];try{
-    if(!aiProvider.status().configured)throw new Error('AI ni povezan. V Render Environment dodaj GROQ_API_KEY.');
-    if(!req.files?.length)throw new Error('Izberite dokumente.');files=expandFiles(req.files);let raw=[],errors=[];
-    for(let i=0;i<files.length;i++){const f=files[i];setProgress(req,`Analiziram dokument ${i+1}/${files.length}...`,{completed:i,total:files.length,rawItems:raw.length});try{
-      let text='';try{text=await imports.documentText(f);}catch(e){if(path.extname(f.originalname).toLowerCase()!=='.pdf')throw e;}
-      if(text.length>180000)throw new Error('Dokument presega 180.000 znakov. Razdelite ga; analiza ni bila skrajšana.');
-      const j=await openAIJson(`Izlušči VSE postavke ponudbe/predračuna/računa. price je enotna prodajna cena pred popustom, discountedPrice po popustu. Količina ni cena. Ne ugibaj manjkajočih podatkov. Datum YYYY-MM-DD ali prazno. Potrjena HOUSETECH pravila: ${JSON.stringify(aiRules)}. Navodila: ${finSettings.aiInstructions||''}. DOKUMENT:\n${text}`,text.trim()?[]:[f],'catalog');
-      if(!j.items.length)throw new Error('AI ni našel postavk.');raw.push(...j.items.map(x=>({...x,sourceFile:f.originalname})));
-    }catch(e){errors.push({file:f.originalname,stage:'extraction/own-ai/validation',error:e.message});}}
-    setProgress(req,`AI je našel ${raw.length} postavk... Združujem podobne postavke...`);const items=normalizeCatalogItems(raw);setProgress(req,'Pripravljam predlog cenika...');
-    finLearned.priceSources.push({at:Date.now(),files:files.map(f=>f.originalname),count:items.length});saveFinLearned();setProgress(req,'Predlog cenika je pripravljen.',{done:true});res.json({items,filesAnalyzed:files.length,rawItems:raw.length,errors});
-  }catch(e){setProgress(req,e.message,{done:true,error:true});res.status(400).json({error:'CATALOG_AI_FAILED',message:e.message});}finally{cleanupImports([...files,...(req.files||[])]);}
+app.post('/finance/ai/catalog-from-samples',authRequired,financeAccess,finImportUpload.array('samples',50),(req,res)=>{
+  cleanupImports(req.files||[]);
+  res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});
 });
 app.post('/finance/ai/catalog-publish',authRequired,financeAccess,(req,res)=>{
   try{
@@ -3009,18 +2990,11 @@ require('./v5-routes')(app,{
   received:()=>finReceived,
   addCustomers:rows=>{finCustomers.push(...rows);saveFinCustomers();},
   addReceived:rows=>{finReceived.push(...rows);saveFinReceived();},
-  analyzeIncoming:async(file,useAI)=>{
+  analyzeIncoming:async(file)=>{
     const text=await imports.documentText(file);if(!text.trim())throw new Error('Dokument nima besedila. Skeniran račun potrebuje OCR.');
-    if(useAI&&text.length>100000)throw new Error('Dokument je predolg za en AI pregled. Razdeli ga na posamezne račune.');
     let data=extractInvoiceText(text);
     if(!data.amount)data.amount=null;if(!data.net)data.net=null;if(!data.vatAmount)data.vatAmount=null;
     if(/\b(?:USD|GBP|CHF)\b/.test(text))throw new Error('Račun ni jasno v EUR. Uvoz drugih valut zahteva ločeno obravnavo.');
-    if(useAI){const result=await aiProvider.json('Preberi prejeti račun. Vrni {invoice:{supplier,vatId,no,date,dueDate,amount,vatAmount,net,iban,reference,category,projectHint},items:[{name,qty,uom,price,kind:"MATERIAL"|"STORITVE"}]}. Datumi YYYY-MM-DD. Manjkajoča besedila prazna, manjkajoča števila null. Supplier je dobavitelj, ne prejemnik. Items so samo dejanske postavke: qty in enotna cena price pred popustom, manjkajoče številke null. Ne izmišljaj podatkov. Cene so nabavne in niso predlog naših prodajnih cen.',{text});
-      if(!result.invoice||Array.isArray(result.invoice)||typeof result.invoice!=='object')throw new Error('AI ni vrnil podatkov računa.');
-      for(const key of ['supplier','vatId','no','date','dueDate','iban','reference','category','projectHint']){const value=result.invoice[key];if(value!=null&&typeof value!=='string')throw new Error('Neveljavno besedilo računa.');if(value?.trim())data[key]=value.trim().slice(0,1000);}
-      for(const key of ['amount','vatAmount','net']){const value=result.invoice[key];if(value!=null){if(typeof value!=='number'||!Number.isFinite(value)||value<0)throw new Error('Neveljaven znesek računa.');data[key]=value;}}
-      data.items=Array.isArray(result.items)?result.items.slice(0,1000):[];
-    }
     return {...data,status:'Za pregled'};
   },
   materials:()=>materials,
