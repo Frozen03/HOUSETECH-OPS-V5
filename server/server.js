@@ -25,7 +25,7 @@ const aiProvider=require('./v5-ai');
 const { contractor, noLeave, prepareJournalMaterials,materialPermissions } = require('./worker-policy');
 const durable = require('./v5-storage');
 const app = express();
-app.use((req,res,next)=>{req.receivedAt=Date.now();next();});
+app.use((req,res,next)=>{req.receivedAt=Date.now();if(SANDBOX)res.set('X-Robots-Tag','noindex');next();});
 app.get('/health',(req,res)=>{const state=durable.status();res.status(state.backend==='postgres'&&!state.connected?503:200).json({ok:state.backend!=='postgres'||state.connected,version:'5.0.0'});});
 app.use(durable.middleware);
 
@@ -35,10 +35,10 @@ const PRODUCTION=process.env.NODE_ENV==='production';
 const JWT_SECRET = process.env.JWT_SECRET || "dev-secret";
 const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
 const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
-const FINANCE_REQUIRE_2FA=process.env.FINANCE_REQUIRE_2FA==='true'||(PRODUCTION&&process.env.FINANCE_REQUIRE_2FA!=='false');
+let FINANCE_REQUIRE_2FA=process.env.FINANCE_REQUIRE_2FA==='true'||(PRODUCTION&&process.env.FINANCE_REQUIRE_2FA!=='false');
+let SANDBOX=false;
 if(PRODUCTION&&(!process.env.JWT_SECRET||JWT_SECRET==='dev-secret'))throw new Error('JWT_SECRET manjka ali je privzet. Preverite Render Environment ali .env (tudi /etc/secrets/.env).');
 if(PRODUCTION&&JWT_SECRET.length<32)console.warn('Obstoječi JWT_SECRET je krajši od priporočenih 32 znakov. Za združljivost ostaja nespremenjen; načrtujte zamenjavo z močnim naključnim ključem.');
-if(PRODUCTION&&!process.env.GOOGLE_CLIENT_ID)throw new Error('Production requires GOOGLE_CLIENT_ID.');
 app.disable('x-powered-by');
 if(process.env.TRUST_PROXY)app.set('trust proxy',Number(process.env.TRUST_PROXY));
 else if(process.env.RENDER==='true')app.set('trust proxy',1);
@@ -75,6 +75,15 @@ const WEB_DIR  = process.env.WEB_DIR  || path.resolve(__dirname, "../web");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(path.join(DATA_DIR, "uploads"), { recursive: true });
+// Sandbox is decided only from the environment and the data-store marker.
+const sandboxGuard=require('./sandbox-guard.cjs');
+const sandboxDecision=sandboxGuard.decide(process.env, DATA_DIR);
+if(sandboxDecision.refuse){console.error(sandboxDecision.message);throw new Error(sandboxDecision.message);}
+SANDBOX=sandboxDecision.on;
+if(SANDBOX)FINANCE_REQUIRE_2FA=false;
+if(PRODUCTION&&!SANDBOX&&!process.env.GOOGLE_CLIENT_ID)throw new Error('Production requires GOOGLE_CLIENT_ID.');
+if(String(process.env.HT_SANDBOX||'').trim()==='true'&&!SANDBOX)console.warn('Sandbox ostane izklopljen: '+sandboxDecision.reasons.join('; ')+'.');
+if(SANDBOX)app.use(require('./sandbox-auth.cjs').banner());
 
 const P = {
   users:      path.join(DATA_DIR, "users.json"),
@@ -137,6 +146,17 @@ const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 function signJWT(email, roles) { return jwt.sign({ sub: email, roles: roles || [],scope:'access',ver:users[email]?.authVersion||0 }, JWT_SECRET, { expiresIn: "12h",algorithm:'HS256' }); }
 function cookieToken(req,name){const part=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));return part?decodeURIComponent(part.slice(name.length+1)):null;}
 function setSessionCookie(res,token){res.cookie('housetech_session',token,{httpOnly:true,secure:PRODUCTION,sameSite:'lax',maxAge:12*60*60*1000,path:'/'});}
+require('./sandbox-auth.cjs').mount(app,{
+  enabled:()=>SANDBOX,
+  users:()=>users,
+  issue(res,email){
+    const user=users[email];
+    const token=signJWT(email, user.roles||[]);
+    setSessionCookie(res, token);
+    return {access_token:token, user:{email, name:user.name||email, roles:user.roles||[]}};
+  },
+  describe:()=>({commit:sandboxGuard.commitSha(), sandbox:true, storage:durable.status().backend, markerCreatedAt:sandboxGuard.createdAt(sandboxDecision.marker)})
+});
 function authRequired(req, res, next) {
   try {
     const hdr = req.headers.authorization || "";
