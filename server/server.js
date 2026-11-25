@@ -599,7 +599,12 @@ app.delete('/teams/:id',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
   const i=teams.findIndex(t=>t.id===req.params.id);if(i<0)return res.status(404).json({error:'Ekipa ne obstaja.'});teams.splice(i,1);saveTeams();res.status(204).end();
 });
 // Authorize direct project and journal URLs as well as list endpoints.
-app.use('/projects/:id',authRequired,(req,res,next)=>teamAccess.project(req.user,req.params.id)?next():res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'}));
+app.use('/projects/:id',authRequired,(req,res,next)=>{
+  if(!teamAccess.project(req.user,req.params.id))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
+  const project=projects.find(p=>p.id===req.params.id);
+  if(project&&project.locked===true&&!hasManagerRole(req.user)&&!hasAccountantRole(req.user))return res.status(403).json({error:'PROJECT_LOCKED'});
+  next();
+});
 app.use('/jobs/:id',authRequired,(req,res,next)=>{const row=jobs.find(j=>j.id===req.params.id);return !row||teamAccess.journal(req.user,row)?next():res.status(403).json({error:'Dnevnik ne pripada tvoji ekipi.'});});
 
 app.post('/users/:email/finance-2fa/reset',authRequired,requireRole(['Owner','CEO']),(req,res,next)=>FINANCE_REQUIRE_2FA?finance2faRequired(req,res,next):next(),(req,res)=>{
