@@ -782,7 +782,8 @@
     if(!projectId) return toast("Najprej izberi projekt.",true);
     try{
       const already=new Set((formDoc?.sourceJobIds||[]).map(String));
-      const rows=(await fetchJSON("/finance/unbilled-jobs?projectId="+encodeURIComponent(projectId))).filter(j=>!already.has(String(j.id)));
+      const track=$("#docType").value==='internal'?'internal':'invoice';
+      const rows=(await fetchJSON("/finance/unbilled-jobs?projectId="+encodeURIComponent(projectId)+"&track="+encodeURIComponent(track))).filter(j=>!already.has(String(j.id)));
       if(!rows.length) return toast("Projekt nima neobračunanih dnevnikov.");
       const grouped=new Map();
       for(const j of rows){

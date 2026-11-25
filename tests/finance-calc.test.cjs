@@ -472,6 +472,8 @@ test('FIN-B1: a journal billed in one invoice is not offered again and cannot be
   const issuedA = await put([{...a, status:'Izdano', no:'A-1'}, {...b, sourceJobIds:['j2']}]);
   assert.equal(issuedA.status, 200, JSON.stringify(issuedA.data));
   assert.deepEqual(await unbilled(), []);
+  const unbilledTrack = async track => (await (await fetch(base + '/finance/unbilled-jobs?projectId=p1&track=' + track, {headers})).json()).map(j => j.id).sort();
+  assert.deepEqual(await unbilledTrack('internal'), ['j1', 'j2'], 'a journal on an issued invoice stays available on the internal track');
 
   const dup = await put([...issuedA.data.filter(d => d.id === 'inv-a'), {...b, status:'Izdano', no:'B-1', sourceJobIds:['j2', 'j2']}]);
   assert.equal(dup.status, 400);
@@ -479,4 +481,16 @@ test('FIN-B1: a journal billed in one invoice is not offered again and cannot be
   const cancelled = await put([...issuedA.data.map(d => d.id === 'inv-a' ? {...d, status:'Stornirano'} : d)]);
   assert.equal(cancelled.status, 200, JSON.stringify(cancelled.data));
   assert.deepEqual(await unbilled(), ['j1'], 'cancelling the invoice frees its journals');
+
+  const reissued = await put([...cancelled.data, doc('inv-c', 'Izdano', ['j1'], {no:'C-1'})]);
+  assert.equal(reissued.status, 200, JSON.stringify(reissued.data));
+  assert.deepEqual(await unbilled(), [], 'the reissued customer invoice hides j1 on the invoice track');
+  assert.deepEqual(await unbilledTrack('internal'), ['j1', 'j2'], 'the customer invoice does not consume the internal track');
+  const issuedInternal = await put([...reissued.data, doc('int-a', 'Izdano', ['j1'], {type:'internal', no:'INT-1'})]);
+  assert.equal(issuedInternal.status, 200, JSON.stringify(issuedInternal.data));
+  assert.deepEqual(await unbilledTrack('internal'), ['j2']);
+  assert.deepEqual(await unbilled(), []);
+  const secondInternal = await put([...issuedInternal.data, doc('int-b', 'Izdano', ['j1'], {type:'internal', no:'INT-2'})]);
+  assert.equal(secondInternal.status, 400);
+  assert.match(secondInternal.data.error, /že obračunani/);
 });

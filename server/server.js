@@ -2629,9 +2629,10 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>(async()=>
   if(finDocs.some(old=>!incoming.some(d=>d.id===old.id)))return res.status(400).json({error:'Seznam dokumentov se je spremenil. Osveži Finance pred shranjevanjem.'});
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);
-    if(!finJobBillingDoc(d)||String(d.status||'').toLowerCase()==='osnutek'||(old&&String(old.status||'').toLowerCase()!=='osnutek'))continue;
+    const track=String(d.type||'');
+    if((track!=='invoice'&&track!=='internal')||String(d.status||'').toLowerCase()==='osnutek'||(old&&String(old.status||'').toLowerCase()!=='osnutek'))continue;
     const ids=new Set((d.sourceJobIds||[]).map(String));if(ids.size!==(d.sourceJobIds||[]).length)return res.status(400).json({error:'Dokument vsebuje isti dnevnik večkrat.'});
-    const other=incoming.find(x=>x.id!==d.id&&finJobBillingDoc(x)&&(x.sourceJobIds||[]).some(id=>ids.has(String(id))));
+    const other=incoming.find(x=>x.id!==d.id&&finJobBillingDoc(x,track)&&(x.sourceJobIds||[]).some(id=>ids.has(String(id))));
     if(other)return res.status(400).json({error:`Dnevniki so že obračunani v dokumentu ${other.no||other.id}. Odstrani jih ali storniraj drugi dokument.`});
   }
   for(const d of incoming){
@@ -2794,16 +2795,16 @@ app.get('/finance/work-settlements/:id/excel',authRequired,financeAccess,async(r
 });
 
 // Finance bridge: dnevniki -> obračun. Ne spreminja obstoječih job zapisov.
-// FIN-B1: dnevnik je obračunan, ko je v sourceJobIds kateregakoli nestorniranega računa ali internega obračuna (tudi osnutka).
-const FIN_JOB_BILLING_TYPES=new Set(['invoice','internal']);
-function finJobBillingDoc(d){return d&&FIN_JOB_BILLING_TYPES.has(String(d.type||''))&&!/^storn/i.test(String(d.status||''));}
-function finBilledJobIds(docs,exceptDocId){const ids=new Set();for(const d of docs||[]){if(!finJobBillingDoc(d)||(exceptDocId&&String(d.id)===String(exceptDocId)))continue;for(const id of d.sourceJobIds||[])ids.add(String(id));}return ids;}
+// FIN-B1c: isti dnevnik je lahko enkrat na računu stranke (invoice) in enkrat na internem obračunu (internal). Znotraj tira šteje tudi osnutek; storno sprosti.
+function finJobBillingDoc(d,track){return d&&String(d.type||'')===track&&(track==='invoice'||track==='internal')&&!/^storn/i.test(String(d.status||''));}
+function finBilledJobIds(docs,track){const ids=new Set();for(const d of docs||[]){if(!finJobBillingDoc(d,track))continue;for(const id of d.sourceJobIds||[])ids.add(String(id));}return ids;}
 app.get("/finance/unbilled-jobs", authRequired, financeAccess, (req,res)=>{
   const projectId=String(req.query.projectId||"");
   const objectId=String(req.query.objectId||"");
   const from=Number(req.query.from||0), to=Number(req.query.to||32503680000000);
+  const track=req.query.track==='internal'?'internal':'invoice';
   const list=(jobs||[]).filter(j=>(!projectId||String(j.projectId)===projectId)&&(!objectId||(String(j.objectId||"")===objectId||(j.objectEntries||[]).some(e=>String(e.objectId)===objectId)))&&j.ts>=from&&j.ts<=to&&!j.financeDocId);
-  const billed=finBilledJobIds(finDocs);
+  const billed=finBilledJobIds(finDocs,track);
   res.json(list.filter(j=>!billed.has(String(j.id))));
 });
 app.post("/finance/mark-jobs-billed", authRequired, financeAccess, (req,res)=>{
