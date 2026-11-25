@@ -16,7 +16,7 @@ The builder, the HTML preview, `PUT /finance/docs`, and `createDocument` do not 
 
 `calcTotals()` with no arguments still reads `state.items`. `vatBreakdown` still calls `recalcItem`. Draft `PUT` does not call `issuedDocumentTotals`. An already issued document keeps the stored items and totals. `server/finance-pdf.js` is unchanged.
 
-`web/finance-calc.js` is the same UMD shape as `web/payroll-core.js`: Node `require`s it, and a classic browser script receives `globalThis.HTFinanceCalc`. `Finance.html` and `document-preview.html` are unchanged, so `web/finance.js` and `web/docflow/document-preview.js` load the file themselves with a synchronous request during startup. No build step and no new dependency.
+`web/finance-calc.js` is the same UMD shape as `web/payroll-core.js`: Node `require`s it, and a classic script tag sets `globalThis.HTFinanceCalc`. `web/Finance.html` loads `./finance-calc.js` before `./finance.js`. `web/docflow/document-preview.html` loads `../finance-calc.js` before `./document-preview.js`. The page scripts call that global. No build step and no new dependency.
 
 ## Parsing
 

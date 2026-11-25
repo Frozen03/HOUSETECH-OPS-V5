@@ -1,17 +1,4 @@
 (function(){
-  const HTFinanceCalc = (function loadHTFinanceCalc(){
-    const g = typeof globalThis !== 'undefined' ? globalThis : this;
-    if (g.HTFinanceCalc) return g.HTFinanceCalc;
-    if (typeof document === 'undefined' || !document.currentScript || !document.currentScript.src) throw new Error('Izračunski modul se ni naložil.');
-    const src = new URL(document.currentScript.src.includes('/docflow/') ? '../finance-calc.js' : 'finance-calc.js', document.currentScript.src).href;
-    const xhr = new XMLHttpRequest();
-    xhr.open('GET', src, false);
-    xhr.send(null);
-    if (xhr.status !== 200 && xhr.status !== 0) throw new Error('Izračunski modul se ni naložil.');
-    (0, eval)(xhr.responseText);
-    if (!g.HTFinanceCalc) throw new Error('Izračunski modul se ni naložil.');
-    return g.HTFinanceCalc;
-  })();
   const API_BASE = "";
   const DOCFLOW_PREVIEW_KEY = "ht_docflow_preview_v1";
   const DRAFT_KEY = "ht_finance_draft_v2";
