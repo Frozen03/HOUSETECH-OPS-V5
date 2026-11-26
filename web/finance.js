@@ -300,8 +300,7 @@
     return [...services, ...materials].sort((a,b)=>a.label.localeCompare(b.label));
   }
   function detectVatMode(customer){
-    const vat = String(customer?.vatId || "").trim().toUpperCase();
-    if(customer?.reverseCharge || (vat && !vat.startsWith("SI"))) return "reverse";
+    if(customer?.reverseCharge === true) return "reverse";
     return "standard";
   }
   function resolveDdvClause(mode){
