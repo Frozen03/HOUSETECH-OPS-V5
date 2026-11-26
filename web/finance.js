@@ -316,19 +316,28 @@
     const vat = net * toNum(row.vat) / 100;
     return { net, vat, gross: net + vat };
   }
-  function calcTotals(items=state.items){
-    return items.reduce((acc,row)=>{ const r = recalcItem(row); acc.net += r.net; acc.vat += r.vat; acc.gross += r.gross; return acc; }, { net:0, vat:0, gross:0 });
+  function roundMoney(value){
+    return Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100) / 100;
   }
   function vatBreakdown(items=state.items){
     const map = new Map();
     items.forEach(row => {
       const rate = String(toNum(row.vat));
-      const r = recalcItem(row);
-      const cur = map.get(rate) || { rate, net:0, vat:0, gross:0 };
-      cur.net += r.net; cur.vat += r.vat; cur.gross += r.gross;
+      const cur = map.get(rate) || { rate, net:0 };
+      cur.net += recalcItem(row).net;
       map.set(rate, cur);
     });
-    return [...map.values()].sort((a,b)=>toNum(b.rate)-toNum(a.rate));
+    return [...map.values()].map(group => {
+      const net = roundMoney(group.net);
+      const vat = roundMoney(net * toNum(group.rate) / 100);
+      return { rate:group.rate, net, vat, gross:roundMoney(net + vat) };
+    }).sort((a,b)=>toNum(b.rate)-toNum(a.rate));
+  }
+  function calcTotals(items=state.items){
+    const groups = vatBreakdown(items);
+    const net = roundMoney(groups.reduce((sum,g)=>sum+g.net,0));
+    const vat = roundMoney(groups.reduce((sum,g)=>sum+g.vat,0));
+    return { net, vat, gross:roundMoney(net+vat) };
   }
 
   function emptyDoc(){
