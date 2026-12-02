@@ -468,7 +468,13 @@ body:not(.dark-mode){--bg:#fffdf9;--card:#fffefd;--panel:#f8f6f2;--text:#171512;
 body:not(.dark-mode) .project-card.project-selected{outline:2px solid #35302a;outline-offset:3px;background:#f7f4ef!important}
 body:not(.dark-mode) .project-card [class*="bg-gray-700"]{background:#e9e5de!important}
 body:not(.dark-mode) .card{border-color:#34312d}
-body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color:#171512}body:not(.dark-mode) .project-card [class*="text-blue"]{color:#1d4ed8}body:not(.dark-mode) .project-card [class*="text-green"]{color:#166534}</style>
+body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color:#171512}body:not(.dark-mode) .project-card [class*="text-blue"]{color:#1d4ed8}body:not(.dark-mode) .project-card [class*="text-green"]{color:#166534}
+#tab-projects.projects-create-hidden .projects-columns{grid-template-columns:minmax(0,1fr)}
+#tab-projects.projects-create-hidden .projects-overview-panel,
+#tab-projects .projects-overview-panel.col-span-full,
+#tab-projects .projects-overview-panel.projects-overview-full{grid-column:1 / -1;width:100%;max-width:none;min-width:0}
+#tab-projects.projects-create-hidden #prSummaryGrid{width:100%}
+</style>
 <link rel="stylesheet" href="./day-theme.css">
 <script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script><script src="./team-admin.js"></script><script src="./missing-journals.js"></script>
 </head>
@@ -678,7 +684,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 
 
 <!-- ===== Projekti ===== -->
-<section id="tab-projects" class="hidden section-center">
+<section id="tab-projects" class="hidden section-center projects-create-hidden">
   <div class="projects-mobile-switch" role="group" aria-label="Pregled projektov"><button type="button" id="projectsOverviewTab" class="btn btn-primary" onclick="projectShowPage('overview')" aria-pressed="true">Pregled projektov</button><button type="button" id="projectsManageTab" class="btn btn-outline" onclick="projectShowPage('manage')" aria-pressed="false">Upravljanje</button></div>
   <div class="projects-columns grid grid-cols-1 lg:grid-cols-3 gap-4">
     <!-- glavni mobile/desktop seznam -->
@@ -2450,6 +2456,7 @@ function applyRoleUI(){
   const btnTodo = document.getElementById('tabBtnTodo');
   if (btnTodo) btnTodo.classList.remove('hidden');
   document.getElementById('prAddWrap')?.classList.toggle('hidden', !isMgr);
+  syncProjectsCreateLayout();
   document.getElementById('projectScheduleCreate')?.classList.toggle('hidden', !(isOwner || isCEO));
   if(!isMgr)projectShowPage('overview');
   const todoControls = document.getElementById('todoManagerControls');
@@ -3931,6 +3938,18 @@ let prCache = [];            // seznam projektov
 function projectShowPage(page){
   const manage=page==='manage'&&isOwnerCeoVodja();document.getElementById('tab-projects').classList.toggle('projects-show-manage',manage);
   for(const [id,active]of [['projectsOverviewTab',!manage],['projectsManageTab',manage]]){const button=document.getElementById(id);button.classList.toggle('btn-primary',active);button.classList.toggle('btn-outline',!active);button.setAttribute('aria-pressed',String(active));}
+}
+function syncProjectsCreateLayout(){
+  const tab=document.getElementById('tab-projects');
+  const add=document.getElementById('prAddWrap');
+  const overview=document.querySelector('#tab-projects .projects-overview-panel');
+  if(!tab||!overview) return false;
+  const createHidden=!add||add.classList.contains('hidden');
+  tab.classList.toggle('projects-create-hidden', createHidden);
+  overview.classList.toggle('col-span-full', createHidden);
+  overview.classList.toggle('projects-overview-full', createHidden);
+  overview.classList.toggle('lg:col-span-2', !createHidden);
+  return createHidden;
 }
 let prOpenId = null;         // trenutno odprt projekt v modalu
 let prFilter = "all";        // all | active | paused | done

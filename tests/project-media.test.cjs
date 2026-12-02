@@ -1004,3 +1004,52 @@ test('EVI-E4 puts low stock first and labels the viewed week instead of always s
   assert.equal(nodes.weekToday.textContent, 'Nazaj na ta teden');
   assert.equal(nodes.weekToday.disabled, false);
 });
+
+test('EVI-E4 gives Projekti the full row when the create panel is hidden', ()=>{
+  const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
+  assert.match(html, /id="tab-projects"[^>]*projects-create-hidden/);
+  assert.match(html, /#tab-projects\.projects-create-hidden \.projects-columns\{grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.match(html, /#tab-projects\.projects-create-hidden \.projects-overview-panel,[\s\S]*?grid-column:1 \/ -1/);
+  assert.match(html, /#tab-projects\.projects-create-hidden #prSummaryGrid\{width:100%\}/);
+  const roleStart=html.indexOf('function applyRoleUI(){');
+  const syncCall=html.indexOf('syncProjectsCreateLayout();', roleStart);
+  const toggle=html.indexOf("prAddWrap')?.classList.toggle('hidden', !isMgr)", roleStart);
+  assert.ok(toggle>roleStart && syncCall>toggle);
+  const fnStart=html.indexOf('function syncProjectsCreateLayout(){');
+  const fnEnd=html.indexOf('\nlet prOpenId', fnStart);
+  assert.ok(fnStart>=0 && fnEnd>fnStart);
+  const fn=html.slice(fnStart, fnEnd);
+  assert.doesNotMatch(fn, /innerHTML/);
+  function classList(names){
+    const set=new Set(names);
+    return {
+      add(...items){items.forEach(name=>set.add(name));},
+      remove(...items){items.forEach(name=>set.delete(name));},
+      toggle(name, on){const next=on===undefined?!set.has(name):!!on; if(next)set.add(name); else set.delete(name); return next;},
+      contains(name){return set.has(name);}
+    };
+  }
+  function element(names){return {classList:classList(names)};}
+  const tab=element(['hidden','section-center','projects-create-hidden']);
+  const add=element(['hidden','card']);
+  const overview=element(['card','projects-overview-panel','lg:col-span-2','space-y-4']);
+  const sandbox={
+    document:{
+      getElementById(id){return { 'tab-projects':tab, prAddWrap:add }[id]||null;},
+      querySelector(selector){return selector==='#tab-projects .projects-overview-panel'?overview:null;}
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fn, sandbox);
+  assert.equal(sandbox.syncProjectsCreateLayout(), true);
+  assert.equal(tab.classList.contains('projects-create-hidden'), true);
+  assert.equal(overview.classList.contains('col-span-full'), true);
+  assert.equal(overview.classList.contains('projects-overview-full'), true);
+  assert.equal(overview.classList.contains('lg:col-span-2'), false);
+  add.classList.remove('hidden');
+  assert.equal(sandbox.syncProjectsCreateLayout(), false);
+  assert.equal(tab.classList.contains('projects-create-hidden'), false);
+  assert.equal(overview.classList.contains('col-span-full'), false);
+  assert.equal(overview.classList.contains('projects-overview-full'), false);
+  assert.equal(overview.classList.contains('lg:col-span-2'), true);
+});
