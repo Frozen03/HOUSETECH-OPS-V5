@@ -474,7 +474,7 @@
     await window.HTInbound.load().catch(()=>{});
     const archived=formDoc.pdfArchive;
     if(archived?.status==='archived')toast((issue?'Dokument':'Osnutek')+' je shranjen. PDF: '+archived.folder+'.');
-    else toast('Podatki so shranjeni. PDF še čaka na OneDrive: '+(archived?.error||'preveri povezavo in ciljno mapo.'),true);
+    else toast('Podatki so shranjeni. PDF je pripravljen lokalno.',true);
   }
   function previewDocument(d=collectForm(), mode="builder"){
     localStorage.setItem(DOCFLOW_PREVIEW_KEY, JSON.stringify(d));
@@ -531,7 +531,7 @@
     const created=d=>{const value=d.createdAt??d.ts;const stamp=typeof value==='number'?value:Date.parse(value||d.date||'');return Number.isFinite(stamp)?stamp:0;};
     list.sort((a,b)=>created(b)-created(a));
     $("#docsBody").innerHTML = list.map(d=>`<tr>
-      <td>${esc(d.date)}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span></td><td><b>${esc(d.no || "Osnutek")}</b><small title="${esc(d.pdfArchive?.error||'')}">${d.pdfArchive?.status==='archived'?'PDF · '+esc(d.pdfArchive.folder||'OneDrive'):'PDF čaka na OneDrive'}</small></td>
+      <td>${esc(d.date)}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span></td><td><b>${esc(d.no || "Osnutek")}</b><small title="${esc(d.pdfArchive?.error||'')}">${d.pdfArchive?.status==='archived'?'PDF shranjen':'PDF lokalno'}</small></td>
       <td>${esc(d.customer?.name || "")}</td><td>${esc(d.project || "")}</td><td>${statusPill(d)}</td><td class="num"><b>${money(signForDoc(d)*toNum(d.totals?.gross))}</b></td>
       <td class="num"><button class="icon-btn" data-edit="${d.id}" title="Uredi"><i class="fa-solid fa-pen"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button><button class="btn" data-chain="advance" data-doc="${d.id}" type="button">Avans</button><button class="btn" data-chain="invoice" data-doc="${d.id}" type="button">V račun</button><button class="btn" data-chain="credit" data-doc="${d.id}" type="button">Dobropis</button><button class="icon-btn" data-paid="${d.id}" title="Plačano"><i class="fa-solid fa-check"></i></button></td>
     </tr>`).join("") || `<tr><td colspan="8" class="muted">Ni dokumentov.</td></tr>`;
@@ -858,6 +858,7 @@
       formDoc = next; renderBuilder(); scheduleDraft();
     }));
     $("#importJobsBtn").onclick=importProjectJobs;
+    $("#openBuilderBtn")?.addEventListener("click",()=>switchView("builder"));
     $("#newDocBtn").onclick = resetBuilder;
     $("#saveDraftBtn").onclick = ()=>saveDocument({ issue:false });
     $("#issueDocBtn").onclick = ()=>saveDocument({ issue:true });

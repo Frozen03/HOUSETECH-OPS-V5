@@ -558,3 +558,18 @@ test('FIN-F2 preview layout, missing prices, and Finance visibility', () => {
   assert.match(financeLine, /isOwner \|\| isCEO \|\| isAcc/);
   assert.match(finance, /status===409/);
 });
+
+test('FIN-P0 shell drops Plan ekip and OneDrive and uses the Evidenca palette', () => {
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'web/finance.css'), 'utf8');
+  assert.equal(html.includes('id="view-planning"'), false);
+  assert.equal(html.includes('v5ConnectOneDrive'), false);
+  assert.equal(html.includes('nav-more'), false);
+  assert.equal(html.includes('Uvoz iz OneDrive'), false);
+  assert.match(html, /id="authGate"/);
+  assert.match(html, /id="twofaGate"/);
+  for (const label of ['Dokumenti','Pregled','Prejeti računi','Banka','Obračuni in cenik','Stranke','Nastavitve']) assert.match(html, new RegExp('>'+label+'<'));
+  assert.match(css, /--bg:#F4F7FB/);
+  assert.match(css, /--panel:#EEF3F8/);
+  assert.match(css, /--border:#D6DEE8/);
+});
