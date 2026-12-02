@@ -1212,7 +1212,8 @@ app.get("/materials/stock", authRequired, (req, res) => {
   if (category) list = list.filter(m => String(m.category || "").toLowerCase() === category.toLowerCase());
   if (q) list = list.filter(m => String(m.name || "").toLowerCase().includes(q));
   const selectedIds=new Set(list.map(m=>m.id));
-  list = require('./material-usage').rank(materials,materialTx,jobs).filter(m=>selectedIds.has(m.id));
+  const materialUsage=require('./material-usage');
+  list = materialUsage.sortStock(materialUsage.rank(materials,materialTx,jobs).filter(m=>selectedIds.has(m.id)));
   require('./paging').send(req,res,list,{categories:[...new Set(materials.map(m=>m.category||'Ostalo'))]});
 });
 

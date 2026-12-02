@@ -910,3 +910,97 @@ test('PLAN-2 Plan ekip controls render proposal text and project schedule fields
   assert.equal(nodes.teamPlanDraft.children.length, 0);
   assert.equal(nodes.teamPlanDraft.textContent.includes(payload), false);
 });
+
+test('EVI-E4 puts low stock first and labels the viewed week instead of always saying Ta teden',()=>{
+  const {sortStock}=require('../server/material-usage');
+  const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
+  const matStart=html.indexOf('function matPct(');
+  const matEnd=html.indexOf('function renderMatSelectOptions(');
+  assert.ok(matStart>=0 && matEnd>matStart);
+  const matContext={};
+  vm.createContext(matContext);
+  vm.runInContext(html.slice(matStart, matEnd), matContext);
+  const items=[
+    {id:'normal-hot',name:'Vijak',qty:80,lastFullQty:100,usageCount:100,usageLast:300,updatedAt:1},
+    {id:'low-quiet',name:'Kabel',qty:5,lastFullQty:100,usageCount:1,usageLast:100,updatedAt:1},
+    {id:'normal-recent',name:'Doza',qty:40,lastFullQty:40,usageCount:4,usageLast:200,updatedAt:1},
+    {id:'normal-older',name:'Beta',qty:10,lastFullQty:10,usageCount:4,usageLast:50,updatedAt:5},
+    {id:'normal-alpha',name:'Alfa',qty:12,lastFullQty:12,usageCount:4,usageLast:50,updatedAt:5},
+    {id:'out',name:'Prazno',qty:0,lastFullQty:20,usageCount:0,usageLast:0,updatedAt:1},
+    {id:'low-used',name:'Nizko',qty:10,lastFullQty:100,usageCount:40,usageLast:400,updatedAt:1}
+  ];
+  const expected=['out','low-quiet','low-used','normal-hot','normal-recent','normal-alpha','normal-older'];
+  assert.deepEqual(matContext.sortMaterials(items).map(item=>item.id), expected);
+  assert.deepEqual(sortStock(items).map(item=>item.id), expected);
+  assert.equal(items[0].id, 'normal-hot');
+  assert.equal(matContext.materialIsLowStock({qty:5,lastFullQty:100}), true);
+  assert.equal(matContext.materialIsLowStock({qty:80,lastFullQty:100}), false);
+  assert.equal(matContext.materialIsLowStock({qty:0,lastFullQty:0}), true);
+
+  const weekStart=html.indexOf('function weekRange(');
+  const weekEnd=html.indexOf('\nfunction todayYMD(', weekStart);
+  assert.ok(weekStart>=0 && weekEnd>weekStart);
+  const weekSource=html.slice(weekStart, weekEnd);
+  const heading=weekSource.slice(weekSource.indexOf('function applyWeekPlanHeading'), weekSource.indexOf('let weekRenderVersion'));
+  assert.match(heading, /textContent/);
+  assert.doesNotMatch(heading, /innerHTML/);
+  assert.match(weekSource, /applyWeekPlanHeading\(weekRef/);
+  const today=new Date(2026,11,2);
+  const shift=days=>{const date=new Date(today); date.setDate(date.getDate()+days); return date;};
+  const weekContext={Date,document:{getElementById(){return undefined;}},HTSaveGuard:{wrap:fn=>fn}};
+  weekContext.window=weekContext;
+  vm.createContext(weekContext);
+  vm.runInContext(weekSource, weekContext);
+  const label=view=>weekContext.weekPlanRelativeLabel(weekContext.weekPlanOffset(view, today));
+  const jump=view=>weekContext.weekPlanJumpLabel(weekContext.weekPlanOffset(view, today));
+  assert.equal(label(today), 'Ta teden');
+  assert.equal(label(shift(1)), 'Ta teden');
+  assert.equal(label(shift(7)), 'Naslednji teden');
+  assert.equal(label(shift(-7)), 'Prejšnji teden');
+  assert.equal(label(shift(14)), 'Čez 2 tedna');
+  assert.equal(label(shift(21)), 'Čez 3 tedne');
+  assert.equal(label(shift(35)), 'Čez 5 tednov');
+  assert.equal(label(shift(-14)), 'Pred 2 tednoma');
+  assert.equal(label(shift(-21)), 'Pred 3 tedni');
+  assert.equal(jump(today), 'Ta teden');
+  assert.equal(jump(shift(7)), 'Nazaj na ta teden');
+  assert.equal(jump(shift(-14)), 'Nazaj na ta teden');
+  assert.notEqual(label(shift(7)), 'Ta teden');
+  assert.notEqual(jump(shift(7)), 'Ta teden');
+
+  function element(){
+    const node={textContent:'',disabled:false,attrs:{}};
+    node.classList={
+      _c:new Set(),
+      toggle(name, on){const next=on===undefined?!this._c.has(name):!!on; if(next)this._c.add(name); else this._c.delete(name); return next;},
+      contains(name){return this._c.has(name);}
+    };
+    node.setAttribute=(name, value)=>{node.attrs[name]=String(value);};
+    return node;
+  }
+  const nodes={weekRange:element(),weekRelative:element(),weekToday:element(),weekLabel:element()};
+  const dom={Date,document:{getElementById:id=>nodes[id]},HTSaveGuard:{wrap:fn=>fn}};
+  dom.window=dom;
+  vm.createContext(dom);
+  vm.runInContext(weekSource, dom);
+  const nextWeek=shift(7);
+  assert.equal(dom.applyWeekPlanHeading(nextWeek, today, dom.weekRange(nextWeek)), 1);
+  assert.equal(nodes.weekRange.textContent, '7. 12. 2026 – 12. 12. 2026');
+  assert.equal(nodes.weekRelative.textContent, 'Naslednji teden');
+  assert.equal(nodes.weekRelative.classList.contains('is-current'), false);
+  assert.equal(nodes.weekToday.textContent, 'Nazaj na ta teden');
+  assert.equal(nodes.weekToday.disabled, false);
+  assert.equal(nodes.weekToday.attrs['aria-disabled'], 'false');
+  assert.equal(nodes.weekLabel.textContent, '');
+  assert.equal(dom.applyWeekPlanHeading(today, today, dom.weekRange(today)), 0);
+  assert.equal(nodes.weekRange.textContent, '30. 11. 2026 – 5. 12. 2026');
+  assert.equal(nodes.weekRelative.textContent, 'Ta teden');
+  assert.equal(nodes.weekRelative.classList.contains('is-current'), true);
+  assert.equal(nodes.weekToday.textContent, 'Ta teden');
+  assert.equal(nodes.weekToday.disabled, true);
+  assert.equal(nodes.weekToday.attrs['aria-disabled'], 'true');
+  dom.applyWeekPlanHeading(shift(-7), today, dom.weekRange(shift(-7)));
+  assert.equal(nodes.weekRelative.textContent, 'Prejšnji teden');
+  assert.equal(nodes.weekToday.textContent, 'Nazaj na ta teden');
+  assert.equal(nodes.weekToday.disabled, false);
+});

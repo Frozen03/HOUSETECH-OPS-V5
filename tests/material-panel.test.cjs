@@ -9,7 +9,7 @@ function fixture(){
 test('material cards retain quantities, selection, stock warnings and escaped names',()=>{
  const {context,elements}=fixture();context.renderMaterialTable();
  assert.match(elements.matTbody.innerHTML,/Kabel &lt;test&gt;/);assert.match(elements.matTbody.innerHTML,/Nizka zaloga/);assert.match(elements.matTbody.innerHTML,/material-selected/);
- assert.equal(elements.matResults.textContent,'Prikazanih 1 od 30 materialov · najpogosteje uporabljeni najprej');assert.equal(context.matStock[0].qty,5);
+ assert.equal(elements.matResults.textContent,'Prikazanih 1 od 30 materialov · najprej nizka zaloga, nato najpogosteje uporabljeni');assert.equal(context.matStock[0].qty,5);
  context.canEditMaterial=()=>false;context.canWriteMaterialNfc=()=>false;context.renderMaterialTable();assert.doesNotMatch(elements.matTbody.innerHTML,/> Uredi<|> Zgodovina<|Zapiši NFC/);assert.match(elements.matTbody.innerHTML,/Zaloga/);
 });
 test('refresh preserves valid material selections and clears missing selections',()=>{
