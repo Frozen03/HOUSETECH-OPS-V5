@@ -79,7 +79,7 @@ function context(){
     ['function renderUsersAdmin(){','async function admToggleTv(email){'],
     ['function renderMaterialsCatalogDatalist(){','(function initLogTimeCalc(){'],
     ['function renderProjectObjects(){','async function saveProjectObjects(objects){'],
-    ['async function refreshProjectMediaAndFiles(){',"document.getElementById('projUploadBtn')"],
+    ['function projectItemExtension(item){',"document.getElementById('projUploadBtn')"],
     ['async function renderJobLogs(){','async function deleteLog(id){'],
     ['async function renderTimeEntries(){','async function deletePresence(id){'],
     ['function qjOpen(projectId, activity){',"const tf = document.getElementById('qjTimeFrom');"],

@@ -259,6 +259,17 @@ input[type="checkbox"]:checked::after{
 .media-thumb img, .media-thumb video{
   width:100%; height:100px; object-fit:cover; border-radius:.5rem; border:1px solid var(--border);
 }
+.media-thumb button{display:block; width:100%; padding:0; border:0; background:transparent; cursor:pointer; text-align:left;}
+.media-fallback{
+  width:100%; height:100px; display:flex; align-items:center; justify-content:center;
+  border-radius:.5rem; border:1px solid var(--border); color:var(--muted); background:var(--panel); font-size:1.35rem;
+}
+.proj-preview-stage{display:flex; align-items:center; justify-content:center; min-height:160px;}
+.proj-preview-stage img,.proj-preview-stage video{max-width:100%; max-height:70vh; border-radius:.5rem;}
+.proj-preview-stage iframe{width:100%; height:70vh; border:0; border-radius:.5rem; background:#fff;}
+.proj-preview-file{display:flex; flex-direction:column; align-items:center; gap:.75rem; padding:1.5rem 1rem; text-align:center; color:var(--muted);}
+.proj-preview-file i{font-size:2.5rem; color:var(--primary);}
+.proj-preview-file strong{color:var(--text); word-break:break-word;}
 
 /* ====== Obvestilo o shranjevanju ====== */
 .save-notification{
@@ -751,12 +762,36 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         <button id="projUploadBtn" class="btn btn-primary mt-2"><i class="fas fa-upload"></i> Naloži</button>
       </div>
 
-      <h4 class="font-semibold mb-2"><i class="fas fa-image mr-2 text-blue-500"></i>Slike/Video (iz dnevnikov)</h4>
+      <div id="projFolderTabs" class="plan-filters mb-3" role="tablist" aria-label="Mape projekta">
+        <button type="button" class="chip active" data-folder="Vse" role="tab" aria-selected="true">Vse <span data-count>0</span></button>
+        <button type="button" class="chip" data-folder="Fotografije" role="tab" aria-selected="false">Fotografije <span data-count>0</span></button>
+        <button type="button" class="chip" data-folder="Načrti" role="tab" aria-selected="false">Načrti <span data-count>0</span></button>
+        <button type="button" class="chip" data-folder="Dokumenti" role="tab" aria-selected="false">Dokumenti <span data-count>0</span></button>
+      </div>
+
+      <h4 id="projMediaHeading" class="font-semibold mb-2"><i class="fas fa-image mr-2 text-blue-500"></i>Slike/Video (iz dnevnikov)</h4>
       <div id="projMedia" class="media-grid mb-4"></div>
 
-      <h4 class="font-semibold mb-2"><i class="fas fa-file mr-2 text-blue-500"></i>Datoteke</h4>
+      <h4 id="projFilesHeading" class="font-semibold mb-2"><i class="fas fa-file mr-2 text-blue-500"></i>Datoteke</h4>
       <div id="projFiles" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"></div>
       <p id="projFilesEmpty" class="text-sm" style="color:var(--muted)"></p>
+    </div>
+  </div>
+</div>
+
+<div id="projPreview" class="fixed inset-0 z-[140] hidden" role="dialog" aria-modal="true" aria-labelledby="projPreviewTitle">
+  <button type="button" class="absolute inset-0 bg-black/70" onclick="closeProjectPreview()" aria-label="Zapri predogled"></button>
+  <div class="absolute inset-0 flex items-center justify-center p-4 pointer-events-none">
+    <div class="card relative w-full sm:max-w-4xl max-h-[90vh] overflow-y-auto p-4 pointer-events-auto">
+      <div class="flex items-start justify-between gap-3 mb-3">
+        <h3 id="projPreviewTitle" class="text-lg font-semibold">Predogled</h3>
+        <button type="button" class="btn btn-outline !py-1 !px-2" onclick="closeProjectPreview()" aria-label="Zapri predogled">Zapri</button>
+      </div>
+      <div id="projPreviewBody" class="proj-preview-stage"></div>
+      <div class="flex flex-wrap gap-2 mt-3">
+        <a id="projPreviewDownload" class="btn btn-outline hidden">Prenesi</a>
+        <button type="button" id="projPreviewOpen" class="btn btn-outline hidden">Odpri</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1985,9 +2020,13 @@ function escapeHtml(input) {
     return s.replace(/[&<>"'`]/g, ch => map[ch]);
   }
 
+function isStrictProjectMediaRoute(value){
+  return /^\/projects\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\/media\/[0-9a-f]{32}(?:\/thumb)?$/.test(String(value || ''));
+}
 function safeRelativeMediaUrl(url) {
   const raw = String(url ?? '').trim();
-  if (!raw.startsWith('/uploads/') || raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001F\u007F\s"'<>`]/.test(raw)) return '';
+  const projectMedia = isStrictProjectMediaRoute(raw);
+  if ((!raw.startsWith('/uploads/') && !projectMedia) || raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001F\u007F\s"'<>`]/.test(raw)) return '';
   if (raw.split('/').some(part => part === '.' || part === '..')) return '';
   let base = 'https://housetech.invalid';
   try {
@@ -1997,12 +2036,16 @@ function safeRelativeMediaUrl(url) {
   try { parsed = new URL(raw, base + '/'); }
   catch { return ''; }
   if (parsed.origin !== base || parsed.username || parsed.password) return '';
-  if (parsed.search || parsed.hash || !parsed.pathname.startsWith('/uploads/')) return '';
+  if (parsed.search || parsed.hash) return '';
+  if (projectMedia) {
+    if (!isStrictProjectMediaRoute(parsed.pathname)) return '';
+  } else if (!parsed.pathname.startsWith('/uploads/')) return '';
   let decoded;
   try { decoded = decodeURIComponent(parsed.pathname); }
   catch { return ''; }
   if (/[\u0000-\u001F\u007F\s"'<>`\\]/.test(decoded)) return '';
   if (decoded.split('/').some(part => part === '.' || part === '..')) return '';
+  if (projectMedia && !isStrictProjectMediaRoute(decoded)) return '';
   return parsed.pathname;
 }
 
@@ -3702,6 +3745,11 @@ function projectShowPage(page){
 }
 let prOpenId = null;         // trenutno odprt projekt v modalu
 let prFilter = "all";        // all | active | paused | done
+let projFolder = 'Vse';
+let projMediaObjectUrls = [];
+let projPreviewObjectUrl = '';
+let projMediaRenderVersion = 0;
+let projPreviewVersion = 0;
 
 function getProjectState(p){
   const s = (p.status || p.state || "").toLowerCase();
@@ -3858,6 +3906,7 @@ async function renderProjectSummaries(){
 
 async function openProjectModal(id, name){
   prOpenId = id;
+  projFolder = 'Vse';
   document.querySelectorAll(".project-card").forEach(c=>c.classList.toggle("project-selected",c.dataset.projectId===String(id)));
   document.getElementById('pmTitle').innerText = name;
   document.getElementById('projectModal').classList.remove('hidden');
@@ -3905,34 +3954,306 @@ async function deleteProjectObject(id){ if(!confirm('Izbrišem objekt? Obstoječ
 document.getElementById('projObjectAddBtn')?.addEventListener('click', addProjectObject);
 
 function closeProjectModal(){
+  projMediaRenderVersion++;
   prOpenId = null;
+  revokeProjectMediaObjectUrls();
+  closeProjectPreview();
   document.getElementById('projectModal').classList.add('hidden');
+}
+
+function projectItemExtension(item){
+  const type = String(item?.type || item?.mime || '').toLowerCase().split(';')[0].trim();
+  const name = String(item?.originalName || item?.filename || item?.name || item?.url || '');
+  const match = name.split('?')[0].split('#')[0].match(/\.([a-z0-9]+)$/i);
+  return { type, ext: match ? match[1].toLowerCase() : '' };
+}
+function projectItemFolder(item){
+  const folder = String(item?.folder || '');
+  if (folder === 'Fotografije' || folder === 'Načrti' || folder === 'Dokumenti') return folder;
+  const { type, ext } = projectItemExtension(item);
+  if (type.startsWith('image/') || type.startsWith('video/') || ['jpg','jpeg','png','webp','heic','gif','mp4','mov'].includes(ext)) return 'Fotografije';
+  if (ext === 'dwg' || ext === 'dxf') return 'Načrti';
+  return 'Dokumenti';
+}
+function projectMediaKind(item){
+  const { type, ext } = projectItemExtension(item);
+  if (ext === 'pdf' || type === 'application/pdf') return 'pdf';
+  if (['heic','heif','dwg','dxf','doc','docx','xls','xlsx','ppt','pptx','csv','zip'].includes(ext) || type === 'image/heic' || type === 'image/heif' || type === 'image/svg+xml') return 'file';
+  if (type.startsWith('video/') || ext === 'mp4' || ext === 'webm' || ext === 'mov') return 'video';
+  if ((type.startsWith('image/') && type !== 'image/svg+xml') || ['jpg','jpeg','png','gif','webp','bmp'].includes(ext)) return 'image';
+  return 'file';
+}
+function projectFileIcon(item){
+  const kind = projectMediaKind(item);
+  const { ext } = projectItemExtension(item);
+  if (kind === 'video') return 'fa-video';
+  if (kind === 'pdf') return 'fa-file-pdf';
+  if (ext === 'dwg' || ext === 'dxf' || projectItemFolder(item) === 'Načrti') return 'fa-drafting-compass';
+  if (kind === 'image' || projectItemFolder(item) === 'Fotografije') return 'fa-image';
+  return 'fa-file';
+}
+function projectFileLabel(item){
+  const raw = String(item?.name || item?.originalName || item?.filename || '').trim();
+  if (raw) return raw;
+  const kind = projectMediaKind(item);
+  if (kind === 'video') return 'Video';
+  if (kind === 'image') return 'Fotografija';
+  return 'Datoteka';
+}
+function projectDownloadName(item){
+  const raw = String(item?.originalName || item?.filename || item?.name || 'datoteka').split(/[/\\]/).pop();
+  const clean = raw.replace(/[^\w.\- ()\u00C0-\u024f]+/g, '_').slice(0, 120);
+  return clean || 'datoteka';
+}
+function projectMediaFallback(iconClass, label){
+  const fallback = document.createElement('span');
+  fallback.className = 'media-fallback';
+  fallback.setAttribute('role', 'img');
+  fallback.setAttribute('aria-label', label || 'Sličica ni na voljo');
+  const icon = document.createElement('i');
+  icon.className = 'fas ' + (iconClass || 'fa-image');
+  icon.setAttribute('aria-hidden', 'true');
+  fallback.appendChild(icon);
+  return fallback;
+}
+function revokeProjectMediaObjectUrls(){
+  if (typeof projMediaObjectUrls === 'undefined' || !Array.isArray(projMediaObjectUrls)) {
+    projMediaObjectUrls = [];
+    return;
+  }
+  for (const url of projMediaObjectUrls) {
+    try { URL.revokeObjectURL(url); } catch {}
+  }
+  projMediaObjectUrls = [];
+}
+function rememberProjectMediaObjectUrl(objectUrl){
+  projMediaObjectUrls.push(objectUrl);
+  return objectUrl;
+}
+function updateProjectFolderTabs(media, files, activeFolder){
+  const counts = { Vse: 0, Fotografije: 0, 'Načrti': 0, Dokumenti: 0 };
+  for (const item of [...(media || []), ...(files || [])]) {
+    counts.Vse++;
+    const folder = projectItemFolder(item);
+    if (Object.prototype.hasOwnProperty.call(counts, folder)) counts[folder]++;
+  }
+  const wrap = document.getElementById('projFolderTabs');
+  if (wrap) {
+    for (const button of wrap.children) {
+      const name = button.getAttribute && button.getAttribute('data-folder');
+      if (!name || !Object.prototype.hasOwnProperty.call(counts, name)) continue;
+      const selected = name === activeFolder;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-selected', selected ? 'true' : 'false');
+      for (const child of button.children) {
+        if (child.getAttribute && child.getAttribute('data-count') !== null) child.textContent = String(counts[name]);
+      }
+    }
+  }
+  return counts;
+}
+function closeProjectPreview(){
+  projPreviewVersion++;
+  const modal = document.getElementById('projPreview');
+  if (modal) modal.classList.add('hidden');
+  const body = document.getElementById('projPreviewBody');
+  if (body) body.replaceChildren();
+  const download = document.getElementById('projPreviewDownload');
+  const openBtn = document.getElementById('projPreviewOpen');
+  if (download) {
+    download.classList.add('hidden');
+    download.removeAttribute('href');
+  }
+  if (openBtn) openBtn.classList.add('hidden');
+  if (projPreviewObjectUrl) {
+    try { URL.revokeObjectURL(projPreviewObjectUrl); } catch {}
+    projPreviewObjectUrl = '';
+  }
+}
+function projectPreviewUrl(item){
+  return safeRelativeMediaUrl(item?.fullUrl) || safeRelativeMediaUrl(item?.url) || '';
+}
+async function openProjectPreview(item){
+  const version = ++projPreviewVersion;
+  const kind = projectMediaKind(item);
+  const source = projectPreviewUrl(item);
+  const modal = document.getElementById('projPreview');
+  const body = document.getElementById('projPreviewBody');
+  const download = document.getElementById('projPreviewDownload');
+  const openBtn = document.getElementById('projPreviewOpen');
+  const title = document.getElementById('projPreviewTitle');
+  if (!modal || !body) return;
+  if (projPreviewObjectUrl) {
+    try { URL.revokeObjectURL(projPreviewObjectUrl); } catch {}
+    projPreviewObjectUrl = '';
+  }
+  body.replaceChildren();
+  if (download) download.classList.add('hidden');
+  if (openBtn) openBtn.classList.add('hidden');
+  if (title) title.textContent = 'Predogled';
+  modal.classList.remove('hidden');
+  const showFile = (message) => {
+    const box = document.createElement('div');
+    box.className = 'proj-preview-file';
+    const icon = document.createElement('i');
+    icon.className = 'fas ' + projectFileIcon(item);
+    icon.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('strong');
+    name.textContent = projectFileLabel(item);
+    const note = document.createElement('p');
+    note.textContent = message;
+    box.append(icon, name, note);
+    body.replaceChildren(box);
+  };
+  if (!source) {
+    showFile('Povezava do datoteke ni na voljo.');
+    return;
+  }
+  if (kind === 'file') showFile('Predogled v brskalniku ni na voljo. Datoteko lahko odprete ali prenesete.');
+  else {
+    const waiting = document.createElement('p');
+    waiting.className = 'text-sm';
+    waiting.style.color = 'var(--muted)';
+    waiting.textContent = 'Nalagam predogled …';
+    body.replaceChildren(waiting);
+  }
+  try {
+    const res = await fetchBlob(source, { toastError: false });
+    if (version !== projPreviewVersion) return;
+    const blob = await res.blob();
+    if (version !== projPreviewVersion) return;
+    const objectUrl = URL.createObjectURL(blob);
+    if (version !== projPreviewVersion) {
+      try { URL.revokeObjectURL(objectUrl); } catch {}
+      return;
+    }
+    projPreviewObjectUrl = objectUrl;
+    if (kind === 'image') {
+      const img = document.createElement('img');
+      img.setAttribute('alt', projectFileLabel(item));
+      img.setAttribute('src', objectUrl);
+      img.addEventListener('error', () => {
+        if (version === projPreviewVersion) showFile('Predogled v brskalniku ni na voljo. Datoteko lahko prenesete.');
+      });
+      body.replaceChildren(img);
+    } else if (kind === 'video') {
+      const video = document.createElement('video');
+      video.setAttribute('controls', '');
+      video.setAttribute('preload', 'metadata');
+      video.setAttribute('src', objectUrl);
+      video.addEventListener('error', () => {
+        if (version === projPreviewVersion) showFile('Videoposnetka ni mogoče predvajati v brskalniku. Datoteko lahko prenesete.');
+      });
+      body.replaceChildren(video);
+    } else if (kind === 'pdf') {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('title', 'Predogled dokumenta');
+      frame.setAttribute('src', objectUrl);
+      body.replaceChildren(frame);
+    }
+    const filename = projectDownloadName(item);
+    if (download) {
+      download.setAttribute('href', objectUrl);
+      download.setAttribute('download', filename);
+      download.classList.remove('hidden');
+    }
+    const type = String(blob.type || '').toLowerCase();
+    const canOpen = kind !== 'image' && type && !type.includes('svg') && !type.includes('html') && !type.includes('javascript');
+    if (openBtn && canOpen) {
+      openBtn.classList.remove('hidden');
+      openBtn.onclick = () => { window.open(objectUrl, '_blank'); };
+    }
+  } catch {
+    if (version === projPreviewVersion) showFile('Predogleda ni mogoče naložiti.');
+  }
 }
 
 async function refreshProjectMediaAndFiles(){
   if(!prOpenId) return;
+  if (typeof projMediaRenderVersion !== 'number') projMediaRenderVersion = 0;
+  const version = ++projMediaRenderVersion;
+  const activeFolder = (typeof projFolder === 'string' && ['Vse','Fotografije','Načrti','Dokumenti'].includes(projFolder)) ? projFolder : 'Vse';
+  revokeProjectMediaObjectUrls();
 
   // MEDIA iz dnevnikov
   const media = await htPageRows('media',`/projects/${encodeURIComponent(prOpenId)}/media`,'projMedia',refreshProjectMediaAndFiles);
+  if (version !== projMediaRenderVersion) return;
   const mg = document.getElementById('projMedia');
   mg.innerHTML = "";
   let shownMedia = 0;
+  const showProjectThumb = (parent, iconClass) => {
+    const placeholder = projectMediaFallback(iconClass, 'Sličica ni na voljo');
+    parent.replaceChildren(placeholder);
+    return placeholder;
+  };
+  const loadProjectThumb = async (parent, thumbUrl, iconClass) => {
+    if (typeof fetchBlob !== 'function' || typeof URL.createObjectURL !== 'function') return;
+    try {
+      const res = await fetchBlob(thumbUrl, { toastError: false });
+      if (version !== projMediaRenderVersion || !prOpenId) return;
+      const type = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!type.startsWith('image/')) throw new Error('Ni sličice');
+      const blob = await res.blob();
+      if (version !== projMediaRenderVersion || !prOpenId) return;
+      const objectUrl = URL.createObjectURL(blob);
+      if (version !== projMediaRenderVersion || !prOpenId) {
+        try { URL.revokeObjectURL(objectUrl); } catch {}
+        return;
+      }
+      rememberProjectMediaObjectUrl(objectUrl);
+      if (version !== projMediaRenderVersion || !prOpenId) {
+        try { URL.revokeObjectURL(objectUrl); } catch {}
+        projMediaObjectUrls = projMediaObjectUrls.filter(url => url !== objectUrl);
+        return;
+      }
+      const img = document.createElement('img');
+      img.setAttribute('alt', '');
+      img.setAttribute('loading', 'lazy');
+      img.setAttribute('decoding', 'async');
+      img.setAttribute('src', objectUrl);
+      img.addEventListener('error', () => {
+        try { URL.revokeObjectURL(objectUrl); } catch {}
+        projMediaObjectUrls = projMediaObjectUrls.filter(url => url !== objectUrl);
+        if (version === projMediaRenderVersion) showProjectThumb(parent, iconClass);
+      });
+      parent.replaceChildren(img);
+    } catch {
+      if (version === projMediaRenderVersion) showProjectThumb(parent, iconClass);
+    }
+  };
   media.forEach(m=>{
-    const url = safeRelativeMediaUrl(m.url);
-    if(!url) return;
+    if (projectItemFolder(m) !== activeFolder && activeFolder !== 'Vse') return;
+    const thumb = safeRelativeMediaUrl(m.thumbUrl);
+    const legacy = safeRelativeMediaUrl(m.url);
+    const iconClass = projectFileIcon(m);
+    if (thumb && typeof fetchBlob === 'function') {
+      const wrap = document.createElement('div');
+      wrap.className = 'media-thumb';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Odpri predogled');
+      showProjectThumb(button, iconClass);
+      button.addEventListener('click', () => openProjectPreview(m));
+      wrap.appendChild(button);
+      mg.appendChild(wrap);
+      shownMedia++;
+      loadProjectThumb(button, thumb, iconClass);
+      return;
+    }
+    if(!legacy) return;
     const wrap = document.createElement('div'); wrap.className="media-thumb";
     if(String(m.type||'').startsWith('video')){
       const video = document.createElement('video');
-      video.setAttribute('src', url);
+      video.setAttribute('src', legacy);
       video.setAttribute('preload', 'none');
       video.setAttribute('controls', '');
       wrap.appendChild(video);
     }else{
       const link = document.createElement('a');
-      link.setAttribute('href', url);
+      link.setAttribute('href', legacy);
       link.setAttribute('target', '_blank');
       const img = document.createElement('img');
-      img.setAttribute('src', url);
+      img.setAttribute('src', legacy);
       img.setAttribute('loading', 'lazy');
       img.setAttribute('decoding', 'async');
       img.setAttribute('alt', '');
@@ -3942,28 +4263,39 @@ async function refreshProjectMediaAndFiles(){
     mg.appendChild(wrap);
     shownMedia++;
   });
+  const showMediaSection = activeFolder === 'Vse' || activeFolder === 'Fotografije' || shownMedia > 0;
+  document.getElementById('projMediaHeading')?.classList.toggle('hidden', !showMediaSection);
+  mg.classList.toggle('hidden', !showMediaSection);
+  if (!showMediaSection) document.getElementById('pager-media')?.classList.add('hidden');
   if(shownMedia===0){
     const emptyMedia = document.createElement('div');
     emptyMedia.className = 'text-sm';
     emptyMedia.style.color = 'var(--muted)';
-    emptyMedia.textContent = 'Ni slik/videa iz dnevnikov.';
+    emptyMedia.textContent = activeFolder === 'Vse' ? 'Ni slik/videa iz dnevnikov.' : 'Ni fotografij ali videov v tej mapi.';
     mg.appendChild(emptyMedia);
   }
+  updateProjectFolderTabs(media, [], activeFolder);
 
   // DATOTEKE
   const files = await htPageRows('project-files',`/projects/${encodeURIComponent(prOpenId)}/files`,'projFiles',refreshProjectMediaAndFiles);
+  if (version !== projMediaRenderVersion) return;
+  updateProjectFolderTabs(media, files, activeFolder);
   const fg = document.getElementById('projFiles');
   const empty = document.getElementById('projFilesEmpty');
   fg.innerHTML=""; empty.textContent="";
-  if(!files.length){ empty.textContent="Ni datotek."; return; }
+  const visibleFiles = files.filter(file => activeFolder === 'Vse' || projectItemFolder(file) === activeFolder);
+  if(!visibleFiles.length){
+    empty.textContent = files.length && activeFolder !== 'Vse' ? 'Ni datotek v tej mapi.' : 'Ni datotek.';
+    return;
+  }
 
-  files.forEach(f=>{
+  visibleFiles.forEach(f=>{
     const card = document.createElement('div');
     card.className = "card flex justify-between items-center";
     const row = document.createElement('div');
     row.className = 'flex items-center gap-3';
     const icon = document.createElement('i');
-    icon.className = 'fas fa-file text-lg';
+    icon.className = 'fas ' + projectFileIcon(f) + ' text-lg';
     const meta = document.createElement('div');
     const link = document.createElement('a');
     link.className = 'font-medium underline';
@@ -3971,6 +4303,11 @@ async function refreshProjectMediaAndFiles(){
     if(url){
       link.setAttribute('href', url);
       link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener noreferrer');
+      link.addEventListener('click', event => {
+        event.preventDefault();
+        openProjectPreview(f);
+      });
     }
     link.textContent = f.name || f.originalName || f.filename || '';
     const sub = document.createElement('div');
@@ -3998,6 +4335,15 @@ async function refreshProjectMediaAndFiles(){
 }
 
 // upload
+document.getElementById('projFolderTabs')?.addEventListener('click', event => {
+  const button = event.target.closest('button[data-folder]');
+  if (!button || !prOpenId) return;
+  const folder = button.getAttribute('data-folder');
+  if (!['Vse','Fotografije','Načrti','Dokumenti'].includes(folder) || folder === projFolder) return;
+  projFolder = folder;
+  refreshProjectMediaAndFiles();
+});
+
 document.getElementById('projUploadBtn')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
   const inp = document.getElementById('projUploadInput');
   if(!prOpenId || !inp.files?.length) return;
@@ -4008,6 +4354,13 @@ document.getElementById('projUploadBtn')?.addEventListener('click', HTSaveGuard.
   toast("Naloženo.");
   await refreshProjectMediaAndFiles();
 },'ops:project-upload'));
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const preview = document.getElementById('projPreview');
+  if (!preview || preview.classList.contains('hidden')) return;
+  event.preventDefault();
+  closeProjectPreview();
+});
 
 async function deleteProjectFile(fid){
   if(!confirm("Izbrišem datoteko?")) return;
@@ -5644,7 +5997,8 @@ async function renderJournals(){
       <div class="journals-log-meta"><span><i class="fas fa-user" aria-hidden="true"></i> ${escapeHtml(j.employee||usersDir[j.email]?.name||j.email||'')}</span><strong>${format(j.hours)} h skupaj</strong></div>
       ${journalTimeRange(j)}${journalWorkDetails(j)}
       ${Array.isArray(j.photos)&&j.photos.length?`<details class="journals-attachments"><summary>Fotografije in videi (${j.photos.length})</summary><div class="media-grid">${j.photos.map(p=>{
-        let url;try{const parsed=new URL(p.url,location.href);if(!['http:','https:'].includes(parsed.protocol))return '';url=escapeHtml(parsed.href);}catch{return '';}
+        const url=escapeHtml(safeRelativeMediaUrl(p.url));
+        if(!url)return '';
         return (p.mime||p.type||'').startsWith('video')?`<div class="media-thumb"><video src="${url}" preload="none" controls aria-label="${escapeHtml(p.name||'Video dnevnika')}"></video></div>`:`<div class="media-thumb"><a href="${url}" target="_blank" rel="noopener noreferrer"><img src="${url}" loading="lazy" decoding="async" alt="${escapeHtml(p.name||'Fotografija dnevnika')}"></a></div>`;
       }).join('')}</div></details>`:''}
     </article>`).join('')||'<p class="journals-empty">Za izbrane filtre ni dnevnikov.</p>';

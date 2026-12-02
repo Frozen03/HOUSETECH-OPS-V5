@@ -1,4 +1,4 @@
-const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os'),net=require('net'),crypto=require('crypto'),{spawn}=require('child_process'),jwt=require('jsonwebtoken');
+const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os'),net=require('net'),crypto=require('crypto'),vm=require('vm'),{spawn}=require('child_process'),jwt=require('jsonwebtoken');
 const repo=path.resolve(__dirname,'..');
 const FINANCE='FINANCE-SECRET-MARKER';
 const FINANCE_ENC='FINANCE-ENCODED-SECRET-MARKER';
@@ -263,4 +263,74 @@ test('journal access is required for the original and the thumb',async()=>{
   assert.deepEqual(JSON.parse(thumb.text),{error:'Ni dovoljenja.'});
   const ownerFile=await get('/projects/proj-a/media/keep-id');
   assert.equal(ownerFile.status,200,ownerFile.text.slice(0,180));
+});
+
+test('EVI-E1b folder tabs and gallery urls stay on uploads or strict project media routes',()=>{
+  const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
+  for(const label of ['Fotografije','Načrti','Dokumenti']){
+    assert.match(html,new RegExp('data-folder="'+label+'"'));
+    assert.match(html,new RegExp('>'+label+' <span data-count>'));
+  }
+  assert.match(html,/data-folder="Vse"/);
+  assert.match(html,/id="projPreview"/);
+  assert.match(html,/>Zapri</);
+  assert.match(html,/>Prenesi</);
+  const galleryStart=html.indexOf('async function refreshProjectMediaAndFiles(){');
+  const galleryEnd=html.indexOf("document.getElementById('projUploadBtn')",galleryStart);
+  assert.ok(galleryStart>=0&&galleryEnd>galleryStart);
+  const gallery=html.slice(galleryStart,galleryEnd);
+  assert.match(gallery,/safeRelativeMediaUrl\(m\.thumbUrl\)/);
+  assert.match(gallery,/openProjectPreview\(m\)/);
+  assert.match(html,/function projectPreviewUrl\(item\)\{\s*return safeRelativeMediaUrl\(item\?\.fullUrl\)/);
+  assert.match(html,/fetchBlob\(source,/);
+  assert.match(gallery,/fetchBlob\(/);
+  assert.match(gallery,/URL\.createObjectURL/);
+  assert.match(gallery,/URL\.revokeObjectURL/);
+  assert.match(gallery,/projectItemFolder/);
+  assert.doesNotMatch(gallery,/\$\{(?:m|f|p)\.(?:url|thumbUrl|fullUrl|name|originalName|filename)\}/);
+  const journalsStart=html.indexOf('async function renderJournals(){');
+  const journalsEnd=html.indexOf('function openMaterialFromAlert',journalsStart);
+  const journals=html.slice(journalsStart,journalsEnd);
+  assert.match(journals,/safeRelativeMediaUrl\(p\.url\)/);
+  assert.doesNotMatch(journals,/parsed\.protocol/);
+  const start=html.indexOf('function isStrictProjectMediaRoute');
+  const end=html.indexOf('function renderTodayMaterialList',start);
+  assert.ok(start>=0&&end>start);
+  const sandbox={URL,location:{origin:'https://ops.example',href:'https://ops.example/index.html'}};
+  vm.createContext(sandbox);
+  vm.runInContext(html.slice(start,end),sandbox);
+  const id='0123456789abcdef0123456789abcdef';
+  const pid='550e8400-e29b-41d4-a716-446655440000';
+  assert.equal(sandbox.safeRelativeMediaUrl('/uploads/ok.jpg'),'/uploads/ok.jpg');
+  assert.equal(sandbox.safeRelativeMediaUrl('/uploads/projects/p1/file.pdf'),'/uploads/projects/p1/file.pdf');
+  assert.equal(sandbox.safeRelativeMediaUrl('/projects/'+pid+'/media/'+id),'/projects/'+pid+'/media/'+id);
+  assert.equal(sandbox.safeRelativeMediaUrl('/projects/proj-a/media/'+id+'/thumb'),'/projects/proj-a/media/'+id+'/thumb');
+  const bad=[
+    'javascript:alert(1)',
+    '//evil.example/a.jpg',
+    '//evil',
+    '/finance/secret.pdf',
+    '/finance/',
+    '/uploads/../secret.jpg',
+    '/uploads/%2e%2e/secret.jpg',
+    '..',
+    '/projects/../media/'+id,
+    '/projects/proj-a/../media/'+id,
+    '/projects/proj-a/media/../'+id,
+    '/projects/proj-a/media/'+id+'/../../etc/passwd',
+    '/projects/proj-a/media/'+id+'?x=1',
+    '/projects/proj-a/media/'+id+'/thumb?download=1',
+    '/projects/proj-a/media/'+id+'#x',
+    'https://evil.example/uploads/a.jpg',
+    'https://evil.example/projects/proj-a/media/'+id,
+    '/projects/proj-a/media/'+id+'/thumb/extra',
+    '/projects/proj-a/media/not-a-hex-id',
+    '/projects/proj-a/media/'+id.toUpperCase(),
+    '/projects//media/'+id,
+    '/projects/proj-a/media/'+id.slice(0,31),
+    '/uploads/a.jpg?onerror=1',
+    '/\\evil.example/a.jpg',
+    'uploads/ok.jpg'
+  ];
+  for(const url of bad) assert.equal(sandbox.safeRelativeMediaUrl(url),'',url);
 });
