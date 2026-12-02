@@ -19,6 +19,7 @@ const journalGrouping = require('./journal-grouping');
 const createOnce=require('./create-once').create();
 const testRole=require('./test-role');
 const teamPolicy=require('./team-access');
+const teamPlan=require('./team-plan');
 const {journalDay,workTimestamp,validDate}=require('./journal-date');
 const { contractor, noLeave, prepareJournalMaterials,materialPermissions } = require('./worker-policy');
 const durable = require('./v5-storage');
@@ -675,6 +676,9 @@ app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), createOnce, (
   const name = String(req.body?.name || "").trim();
   const address = String(req.body?.address || "").trim();
   if (!name) return res.status(400).json({ error: "Manjka name" });
+  let planning;
+  try { planning = teamPlan.takePlanning(req.body || {}); }
+  catch (e) { return res.status(400).json({ error: e.code || "INVALID_PLAN", code: e.code || "INVALID_PLAN" }); }
 
   const proj = {
     id: crypto.randomUUID(),
@@ -684,7 +688,8 @@ app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), createOnce, (
     paused: false,
     status: "active",  
     done: false,
-    objects: []
+    objects: [],
+    ...planning
   };
 
   projects.push(proj);
@@ -693,11 +698,14 @@ app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), createOnce, (
 });
 
 
-app.patch("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
+function updateProject(req, res) {
   thumbnails.stripClientThumbs(req.body);
   const id = req.params.id;
   const i = projects.findIndex(p => p.id === id);
   if (i === -1) return res.status(404).json({ error: "Ni projekta" });
+  let planning;
+  try { planning = teamPlan.takePlanning(req.body || {}); }
+  catch (e) { return res.status(400).json({ error: e.code || "INVALID_PLAN", code: e.code || "INVALID_PLAN" }); }
 
   const { name, address, locked, paused, status, done, objects } = req.body || {};
   const p = projects[i];
@@ -723,10 +731,13 @@ app.patch("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, re
   if (Array.isArray(objects)) {
     p.objects = objects.map(o => ({ id: String(o?.id || crypto.randomUUID()), name: String(o?.name || "").trim() })).filter(o => o.name);
   }
+  Object.assign(p, planning);
 
   saveProjects();
   res.json(p);
-});
+}
+app.patch("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), updateProject);
+app.put("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), updateProject);
 
 app.delete("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
   const id = req.params.id;
@@ -2710,6 +2721,7 @@ app.put("/workplan/month", authRequired, (req, res) => {
     const isManager = hasManagerRole(req.user);
     if(teamPolicy.leaderRole(req.user)&&teamAccess.led(req.user).length){
       try{
+        for(const items of Object.values(days))for(const item of items||[])if(projects.some(p=>p.id===item?.projectId&&p.locked===true))return res.status(403).json({error:'PROJECT_LOCKED'});
         for(const items of Object.values(days))for(const item of items||[])if(!item.id)item.id=crypto.randomUUID();
         const merged=teamAccess.mergePlan(req.user,current,days,yearMonth);writeJSON(planFile,merged);return res.json({success:true,mode:'team-merge'});
       }catch(e){return res.status(403).json({error:e.message});}
@@ -2727,6 +2739,14 @@ app.put("/workplan/month", authRequired, (req, res) => {
 
     // zaposleni: posodobijo samo svoj status
     const email = req.user.email.toLowerCase();
+    for (const dayKey of Object.keys(days || {})) {
+      const incomingArr = Array.isArray(days[dayKey]) ? days[dayKey] : [];
+      const existingArr = Array.isArray(current.days[dayKey]) ? current.days[dayKey] : [];
+      for (const inc of incomingArr) {
+        const ex = existingArr.find(item => item?.id && item.id === inc?.id);
+        if (ex && projects.some(p => p.id === ex.projectId && p.locked === true)) return res.status(403).json({ error: "PROJECT_LOCKED" });
+      }
+    }
     const merged = { days: { ...current.days } };
     for (const dayKey of Object.keys(days || {})) {
       const incomingArr = Array.isArray(days[dayKey]) ? days[dayKey] : [];
@@ -2758,6 +2778,76 @@ app.put("/workplan/month", authRequired, (req, res) => {
   } catch (e) {
     console.error("PUT /workplan/month error:", e);
     res.status(500).json({ error: "Napaka pri shranjevanju plana" });
+  }
+});
+
+function readPlanRange(from, to) {
+  const days = {};
+  const months = [];
+  for (const date of teamPlan.eachDate(from, to)) {
+    const month = teamPlan.monthKey(date);
+    if (!months.includes(month)) months.push(month);
+  }
+  for (const month of months) {
+    const raw = readJSON(path.join(P.workplans, "plan-" + month + ".json"), null);
+    const stored = raw && raw.days && typeof raw.days === "object" && !Array.isArray(raw.days) ? raw.days : null;
+    if (!stored) continue;
+    for (const date of Object.keys(stored)) {
+      if (date < from || date > to || !teamPlan.isIsoDate(date)) continue;
+      days[date] = stored[date];
+    }
+  }
+  return days;
+}
+function planError(res, error) {
+  if (!error || !error.status) {
+    console.error("team-plan", error);
+    return res.status(500).json({ error: "PLAN_FAILED" });
+  }
+  return res.status(error.status).json({ error: error.code || "INVALID_PLAN", code: error.code || "INVALID_PLAN" });
+}
+app.post("/workplan/team-plan/propose", authRequired, (req, res) => {
+  if (!isOwnerOrCEO(req.user)) return res.status(403).json({ error: "Ni dovoljenja" });
+  try {
+    const body = req.body || {};
+    const range = teamPlan.assertRange(body.from, body.to);
+    const existingDays = readPlanRange(range.from, range.to);
+    const safeLeaves = (leaves || []).map(leave => ({ email: leave && leave.email, status: leave && leave.status, from: leave && leave.from, to: leave && leave.to }));
+    res.json(teamPlan.propose({
+      from: range.from,
+      to: range.to,
+      projectIds: body.projectIds,
+      keepExisting: body.keepExisting
+    }, { projects, teams, users, leaves: safeLeaves, existingDays }));
+  } catch (error) {
+    planError(res, error);
+  }
+});
+app.post("/workplan/team-plan/apply", authRequired, (req, res) => {
+  if (!isOwnerOrCEO(req.user)) return res.status(403).json({ error: "Ni dovoljenja" });
+  try {
+    const ready = teamPlan.buildApply(req.body || {}, { projects, users, loadExisting: readPlanRange });
+    const months = ready.mode === "merge"
+      ? [...new Set(Object.keys(ready.days).map(date => teamPlan.monthKey(date)))]
+      : [...new Set(ready.dates.map(date => teamPlan.monthKey(date)))];
+    let daysUpdated = 0;
+    for (const month of months) {
+      const file = path.join(P.workplans, "plan-" + month + ".json");
+      const current = readJSON(file, { days: {} });
+      const base = current && typeof current === "object" && !Array.isArray(current) ? current : { days: {} };
+      const days = base.days && typeof base.days === "object" && !Array.isArray(base.days) ? { ...base.days } : {};
+      const monthDates = ready.mode === "merge" ? Object.keys(ready.days).filter(date => teamPlan.monthKey(date) === month) : ready.dates.filter(date => teamPlan.monthKey(date) === month);
+      for (const date of monthDates) {
+        const incoming = (ready.days[date] || []).map(ensurePlanItemId);
+        if (ready.mode === "merge") days[date] = (Array.isArray(days[date]) ? days[date] : []).concat(incoming);
+        else days[date] = incoming;
+        daysUpdated += 1;
+      }
+      writeJSON(file, { ...base, days });
+    }
+    res.json({ ok: true, monthsUpdated: months, daysUpdated });
+  } catch (error) {
+    planError(res, error);
   }
 });
 
