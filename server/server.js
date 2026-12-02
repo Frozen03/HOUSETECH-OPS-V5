@@ -22,6 +22,7 @@ const teamPolicy=require('./team-access');
 const {journalDay,workTimestamp,validDate}=require('./journal-date');
 const { contractor, noLeave, prepareJournalMaterials,materialPermissions } = require('./worker-policy');
 const durable = require('./v5-storage');
+const thumbnails = require('./thumbnails');
 const app = express();
 app.use((req,res,next)=>{req.receivedAt=Date.now();if(SANDBOX)res.set('X-Robots-Tag','noindex');next();});
 app.get('/health',(req,res)=>{const state=durable.status();res.status(state.backend==='postgres'&&!state.connected?503:200).json({ok:state.backend!=='postgres'||state.connected,version:'5.0.0'});});
@@ -389,6 +390,7 @@ app.use("/uploads",authRequired,(req,res,next)=>{
   if(!safe)return res.sendStatus(404);
   const query=req.url.includes("?")?req.url.slice(req.url.indexOf("?")):"";
   req.url=safe+query;
+  uploadPolicy.applyDownloadHeaders(res, safe);
   if(/^\/(finance|incoming|generated)/i.test(safe))return financeAccess(req,res,next);
   if(teamPolicy.leaderRole(req.user)){
     const projectId=safe.match(/^\/projects\/([^/]+)/)?.[1];
@@ -396,7 +398,7 @@ app.use("/uploads",authRequired,(req,res,next)=>{
     const refs=jobs.filter(j=>(j.photos||[]).some(ph=>ph.url==='/uploads'+safe));
     if(refs.length&&!refs.some(j=>teamAccess.journal(req.user,j)))return res.status(403).json({error:'Ni dovoljenja.'});
   }
-  uploadPolicy.applyDownloadHeaders(res, safe);next();
+  next();
 }, driveArchive.serve, express.static(path.join(DATA_DIR, "uploads"),{dotfiles:'deny',index:false}));
 
 const projUpload = uploadPolicy.createUploader((req, file, cb) => {
@@ -663,6 +665,7 @@ app.get("/projects", authRequired, (req,res)=>{
 });
 
 app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), createOnce, (req, res) => {
+  thumbnails.stripClientThumbs(req.body);
   const name = String(req.body?.name || "").trim();
   const address = String(req.body?.address || "").trim();
   if (!name) return res.status(400).json({ error: "Manjka name" });
@@ -685,6 +688,7 @@ app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), createOnce, (
 
 
 app.patch("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
+  thumbnails.stripClientThumbs(req.body);
   const id = req.params.id;
   const i = projects.findIndex(p => p.id === id);
   if (i === -1) return res.status(404).json({ error: "Ni projekta" });
@@ -875,17 +879,22 @@ app.get("/projects/:id/files", authRequired, (req, res) => {
 });
 
 // UPLOAD (managerji)
-app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja"]), projUpload.array("file", 20), (req, res) => {
+app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja"]), projUpload.array("file", 20), async (req, res) => {
   const p = getProjectById(req.params.id);
   if(!p) return res.status(404).json({ error: "Ni projekta" });
   ensureProjFilesArray(p);
 
-  const items = (req.files || []).map(f => {
+  const items = [];
+  for (const f of req.files || []) {
     const url = `/uploads/projects/${req.params.id}/${f.filename}`;
     const meta = { id: crypto.randomUUID(), filename: f.filename, originalName: f.originalname, type: f.mimetype, size: f.size, url, by: req.user.email, ts: Date.now() };
+    try {
+      const generated = await thumbnails.createThumbnail(f.path, DATA_DIR);
+      if (generated?.thumb) meta.thumb = generated.thumb;
+    } catch {}
     p.files.push(meta);
-    return meta;
-  });
+    items.push(meta);
+  }
   saveProjects();
   res.status(201).json(items);
 });
@@ -2258,8 +2267,32 @@ function upsertMaterialsFromLogs(mats){
   if (changed) saveMaterials();
 }
 
+function restoreStoredThumbs(incoming, existing) {
+  const stored = new Map();
+  const seen = new WeakSet();
+  const visit = node => {
+    if (!node || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (typeof node.url === 'string' && typeof node.thumb === 'string' && thumbnails.THUMB_NAME_RE.test(node.thumb)) stored.set(node.url, node.thumb);
+    for (const key of Object.keys(node)) visit(node[key]);
+  };
+  visit(existing);
+  const list = Array.isArray(incoming) ? incoming : [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.url !== 'string') continue;
+    const thumb = stored.get(item.url);
+    if (thumb) item.thumb = thumb;
+  }
+  return list;
+}
+
 app.post("/jobs", authRequired, (req, res) => {
   // NOTE: dateISO omogoÄŤa vnos za pretekli datum (YYYY-MM-DD)
+  thumbnails.stripClientThumbs(req.body);
   let fields;
   try { fields = journalFields(prepareJournalMaterials(req.body || {}, {email:req.user.email,canUseOwn:contractor(req.user),companyPrice:companyJournalPrice}), projects); }
   catch(e){ return res.status(400).json({error:e.message}); }
@@ -2289,6 +2322,8 @@ app.post("/jobs", authRequired, (req, res) => {
 
   const service=centralCatalog.items.find(c=>c.id===req.body?.serviceCatalogId&&c.kind!=='MATERIAL'&&['h','ura'].includes(c.uom.toLowerCase()))||centralCatalog.items.find(c=>c.defaultWorkRate);
   if(req.body?.serviceCatalogId&&service?.id!==req.body.serviceCatalogId)return res.status(400).json({error:'Izbrana storitev ne obstaja v centralnem ceniku.'});
+  const prior = jobs.find(j => journalGrouping.sameInterval({ email, projectId, dateISO: dateISO || journalDay({ ts: tsVal }), ts: tsVal, timeFrom: String(timeFrom || ''), timeTo: String(timeTo || '') }, j));
+  const photos = restoreStoredThumbs(Array.isArray(photosBody) ? photosBody : [], prior && prior.photos);
   const item = {
     id: crypto.randomUUID(),
     projectId,
@@ -2301,7 +2336,7 @@ app.post("/jobs", authRequired, (req, res) => {
     timeTo: String(timeTo || ""),
     serviceCatalogId:service?.id||'',serviceName:service?.name||'',serviceRate:service?.activePrice??0,serviceVat:service?.vat??22,
     materials: Array.isArray(mats) ? mats.map(m=>{if(m.ownership==='own')return m;const hit=materials.find(x=>x.id===m.id||x.name===m.name);return {...m,price:m.price??(hit?catalogMaterial(hit).price:0)};}) : [],
-    photos: Array.isArray(photosBody) ? photosBody : [],
+    photos,
     email,
     employee,
     ts: tsVal,
@@ -2362,6 +2397,7 @@ app.get("/jobs", authRequired, (req, res) => {
 
 app.put("/jobs/:id", authRequired, (req, res) => {
   try {
+    if (typeof thumbnails !== 'undefined') thumbnails.stripClientThumbs(req.body);
     const id = req.params.id;
     const idx = jobs.findIndex(j => j.id === id);
     if (idx === -1) return res.status(404).json({ error: "Dnevnik ne obstaja" });
@@ -2398,7 +2434,7 @@ app.put("/jobs/:id", authRequired, (req, res) => {
     if (typeof timeTo === "string") j.timeTo = timeTo.trim();
     if (typeof hours !== "undefined" && !Number.isNaN(Number(hours))) j.hours = Number(hours);
     if (Array.isArray(mats)) j.materials = mats;
-    if (Array.isArray(photos)) j.photos = photos;
+    if (Array.isArray(photos)) j.photos = typeof restoreStoredThumbs === 'function' ? restoreStoredThumbs(photos, j.photos) : photos;
     if (fields) Object.assign(j, fields);
     if(duplicateReview.audit.length)j.materialDuplicateReviews=[...(j.materialDuplicateReviews||[]),...duplicateReview.audit.map(a=>({...a,reviewedBy:req.user.email}))];
 
@@ -2444,7 +2480,15 @@ app.delete("/jobs/:id", authRequired, (req, res) => {
 
 // ---- upload fotografij ----
 app.post("/upload", authRequired, upload.array("photos", 10), async (req, res) => {
-  const files = (req.files || []).map(f => ({ url: `/uploads/${f.filename}`, name: f.originalname || f.filename, size: f.size, mime: f.mimetype }));
+  const files = [];
+  for (const f of req.files || []) {
+    const item = { url: `/uploads/${f.filename}`, name: f.originalname || f.filename, size: f.size, mime: f.mimetype };
+    try {
+      const generated = await thumbnails.createThumbnail(f.path, DATA_DIR);
+      if (generated?.thumb) item.thumb = generated.thumb;
+    } catch {}
+    files.push(item);
+  }
   res.json({ files });
 });
 
