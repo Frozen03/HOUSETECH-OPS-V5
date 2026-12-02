@@ -719,3 +719,194 @@ test('EVI-E3 recovers Slovenian upload names and builds clean export filenames',
   const reports=await request('/reports/export-word?from='+from+'&to='+to);
   assertNamedDisposition(reports.headers.get('content-disposition'),{inline:false,name:'Poročila_2026-03-01_2026-03-31.doc'});
 });
+
+test('PLAN-2 Plan ekip controls render proposal text and project schedule fields', async ()=>{
+  const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
+  const tabStart=html.indexOf('id="tab-plan"');
+  const tabEnd=html.indexOf('id="planModal"', tabStart);
+  assert.ok(tabStart>=0 && tabEnd>tabStart);
+  const tab=html.slice(tabStart, tabEnd);
+  for(const marker of ['id="plan-team-wrap"','id="teamPlanFrom"','id="teamPlanTo"','id="teamPlanMode"','id="teamPlanKeep"','id="teamPlanProjects"','id="teamPlanPropose"','id="teamPlanApply"','id="teamPlanCancel"','id="teamPlanDraft"','Ohrani obstoječi razpored','Združi z obstoječim','Nadomesti v obdobju','value="merge"','value="replace-range"','Pripravi predlog','Potrdi in shrani v Plan dela','Prekliči predlog','/workplan/team-plan/propose','/workplan/team-plan/apply']){
+    assert.ok(tab.includes(marker), marker);
+  }
+  const blockStart=html.indexOf('/* PLAN-2 */');
+  const blockEnd=html.indexOf('/* /PLAN-2 */');
+  assert.ok(blockStart>=0 && blockEnd>blockStart);
+  const block=html.slice(blockStart, blockEnd);
+  assert.match(block, /textContent/);
+  assert.doesNotMatch(block, /innerHTML|insertAdjacentHTML/);
+  assert.match(block, /\/workplan\/team-plan\/propose/);
+  assert.match(block, /\/workplan\/team-plan\/apply/);
+  const prepare=block.slice(block.indexOf('async function prepareTeamPlan'), block.indexOf('async function applyTeamPlan'));
+  const apply=block.slice(block.indexOf('async function applyTeamPlan'), block.indexOf('function cancelTeamPlan'));
+  assert.ok(prepare.indexOf('isOwnerOrCeo')>=0 && prepare.indexOf('isOwnerOrCeo')<prepare.indexOf("'/workplan/team-plan/propose'"));
+  assert.ok(apply.indexOf('isOwnerOrCeo')>=0 && apply.indexOf('isOwnerOrCeo')<apply.indexOf("'/workplan/team-plan/apply'"));
+  for(const id of ['projectEditPriority','projectEditDeadline','projectEditRequiredCrew','admProjectPriority','admProjectDeadline','admProjectRequiredCrew']){
+    assert.match(html, new RegExp('id="'+id+'"'));
+  }
+  assert.match(html, /name="priority"/);
+  assert.match(html, /name="deadline"/);
+  assert.match(html, /name="requiredCrew"/);
+  assert.match(html, />Nizka</);
+  assert.match(html, />Običajna</);
+  assert.match(html, />Visoka</);
+  assert.match(html, /Potrebno št\. ljudi/);
+  const edit=html.slice(html.indexOf("document.getElementById('projectEditForm')"), html.indexOf('async function admDelProject'));
+  assert.match(edit, /method:'PATCH'/);
+  assert.match(edit, /priority:schedule\.priority/);
+  assert.match(edit, /deadline:schedule\.deadline/);
+  assert.match(edit, /requiredCrew:schedule\.requiredCrew/);
+  const create=html.slice(html.indexOf("document.getElementById('admAddProject')"), html.indexOf('let projectEditId'));
+  assert.match(create, /\/projects/);
+  assert.match(create, /method:'POST'/);
+  assert.match(create, /priority:schedule\.priority/);
+  assert.match(create, /requiredCrew:schedule\.requiredCrew/);
+
+  function element(tag){
+    const node={tag, id:'', className:'', type:'', value:'', checked:false, disabled:false, maxLength:0, rows:0, children:[], _text:'', listeners:{}, attrs:{}};
+    node.classList={
+      add(...names){names.forEach(name=>node.classList._c.add(name));},
+      remove(...names){names.forEach(name=>node.classList._c.delete(name));},
+      toggle(name, on){const next=on===undefined?!node.classList._c.has(name):!!on; if(next)node.classList._c.add(name); else node.classList._c.delete(name); return next;},
+      contains(name){return node.classList._c.has(name);},
+      _c:new Set()
+    };
+    Object.defineProperty(node, 'textContent', {
+      get(){return node._text;},
+      set(value){node._text=String(value??''); node.children=[];}
+    });
+    node.appendChild=child=>{node.children.push(child); return child;};
+    node.append=(...children)=>{children.forEach(child=>node.appendChild(child));};
+    node.setAttribute=(name, value)=>{node.attrs[name]=String(value);};
+    node.getAttribute=name=>node.attrs[name];
+    node.addEventListener=(type, fn)=>{(node.listeners[type]||=[]).push(fn);};
+    node.dispatch=type=>{(node.listeners[type]||[]).forEach(fn=>fn());};
+    node.querySelectorAll=selector=>{
+      const found=[];
+      const visit=current=>{
+        for(const child of current.children||[]){
+          const checkbox=child.tag==='input' && child.type==='checkbox';
+          const checkedOk=!selector.includes(':checked') || child.checked;
+          if(selector.includes('checkbox') && checkbox && checkedOk) found.push(child);
+          else if(!selector.includes('checkbox') && ((selector.includes('textarea') && child.tag==='textarea') || (selector.includes('button') && child.tag==='button') || (selector.includes('input') && child.tag==='input'))) found.push(child);
+          visit(child);
+        }
+      };
+      visit(node);
+      return found;
+    };
+    return node;
+  }
+  const nodes={};
+  const calls=[];
+  const toasts=[];
+  const payload='<img src=x onerror=alert(1)>';
+  const sandbox={
+    document:{
+      getElementById(id){if(!nodes[id]){nodes[id]=element('div'); nodes[id].id=id;} return nodes[id];},
+      createElement:element
+    },
+    isOwnerOrCeo:()=>false,
+    projects:[],
+    usersDir:{},
+    planningTeams:[],
+    fetchJSON:async()=>{throw new Error('fetch should not run');},
+    toast(message){toasts.push(message);},
+    renderCalendar:async()=>{},
+    confirm(){throw new Error('confirm should not run');},
+    calMonth:new Date(2026, 11, 1)
+  };
+  sandbox.window=sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(block, sandbox);
+  const plain=value=>JSON.parse(JSON.stringify(value));
+  assert.deepEqual(plain(sandbox.teamPlanWorkWeek(new Date(2026, 11, 2))), {from:'2026-11-30', to:'2026-12-04'});
+  assert.deepEqual(plain(sandbox.teamPlanWorkWeek(new Date(2026, 11, 5))), {from:'2026-12-07', to:'2026-12-11'});
+  assert.deepEqual(plain(sandbox.teamPlanWorkWeek(new Date(2026, 11, 6))), {from:'2026-12-07', to:'2026-12-11'});
+  assert.deepEqual(plain(sandbox.teamPlanWorkWeek(new Date(2026, 11, 7))), {from:'2026-12-07', to:'2026-12-11'});
+  assert.equal(sandbox.teamPlanRangeError('2026-12-01', '2026-12-31'), '');
+  assert.equal(sandbox.teamPlanRangeError('2026-12-07', '2026-12-07'), '');
+  assert.equal(sandbox.teamPlanRangeError('2026-12-01', '2027-01-01'), 'Obdobje je lahko največ 31 dni.');
+  assert.match(sandbox.teamPlanRangeError('2026-12-10', '2026-12-01'), /ne sme biti za/);
+  assert.match(sandbox.teamPlanRangeError('2026-02-31', '2026-03-02'), /veljavna/);
+  await sandbox.prepareTeamPlan();
+  await sandbox.applyTeamPlan();
+  assert.deepEqual(calls, []);
+  sandbox.syncTeamPlanAccess();
+  assert.equal(nodes['plan-team-wrap'].classList.contains('hidden'), true);
+
+  sandbox.isOwnerOrCeo=()=>true;
+  sandbox.projects=[{id:'p1', name:payload, locked:false, objects:[{id:'o1', name:payload}]}, {id:'closed', name:'Konec', done:true}, {id:'locked', name:'Sejf', locked:true}];
+  sandbox.usersDir={'ada@example.test':{name:payload, roles:['zaposlen']}};
+  sandbox.planningTeams=[{id:'t1', name:payload}];
+  nodes.teamPlanFrom.value='2026-12-07';
+  nodes.teamPlanTo.value='2026-12-11';
+  nodes.teamPlanKeep.checked=true;
+  nodes.teamPlanMode.value='merge';
+  sandbox.fetchJSON=async(url, options)=>{
+    calls.push({url, body:options && options.body, method:options && options.method});
+    if(url==='/users') return sandbox.usersDir;
+    if(url==='/teams') return sandbox.planningTeams;
+    if(url==='/projects') return sandbox.projects;
+    if(url==='/workplan/team-plan/propose') return {from:'2026-12-07', to:'2026-12-11', days:{}, unassigned:[], warnings:[]};
+    if(url==='/workplan/team-plan/apply') return {ok:true, monthsUpdated:['2026-12'], daysUpdated:1};
+    throw new Error('unexpected '+url);
+  };
+  await sandbox.prepareTeamPlan();
+  const proposed=calls.find(call=>call.url==='/workplan/team-plan/propose');
+  assert.ok(proposed);
+  assert.equal(proposed.method, 'POST');
+  assert.deepEqual(plain(proposed.body), {from:'2026-12-07', to:'2026-12-11', keepExisting:true});
+  sandbox.teamPlanDraft={
+    from:'2026-12-07',
+    to:'2026-12-07',
+    days:{'2026-12-07':[{teamId:'t1', projectId:'p1', objectId:'o1', people:['ada@example.test'], note:payload, reason:payload}]},
+    unassigned:[{date:'2026-12-07', projectId:'p1', missing:2, reason:payload}],
+    warnings:[{code:'APPROVED_LEAVE', date:'2026-12-07', email:'ada@example.test', message:payload}]
+  };
+  sandbox.renderTeamPlanDraft();
+  const texts=[];
+  const tags=[];
+  (function walk(node){
+    tags.push(node.tag);
+    if(node._text) texts.push(node._text);
+    for(const child of node.children||[]) walk(child);
+  })(nodes.teamPlanDraft);
+  const rendered=texts.join('\n');
+  assert.equal(tags.includes('img') || tags.includes('script'), false);
+  assert.ok(rendered.includes(payload));
+  assert.ok(rendered.includes('Opozorilo:'));
+  assert.ok(rendered.includes('Brez razporeda:'));
+  assert.ok(rendered.includes('Manjka: 2'));
+  assert.ok(rendered.includes('Ekipa:'));
+  assert.ok(rendered.includes('Objekt:'));
+  assert.ok(rendered.includes('Ljudje:'));
+  const note=nodes.teamPlanDraft.querySelectorAll('textarea')[0];
+  assert.equal(note.textContent, payload);
+  note.value='Nova <opomba>';
+  note.dispatch('input');
+  const reviewed=sandbox.teamPlanApplyBody(sandbox.teamPlanDraft, 'replace-range');
+  assert.equal(reviewed.mode, 'replace-range');
+  assert.deepEqual(plain(reviewed.days['2026-12-07'][0].people), ['ada@example.test']);
+  assert.equal(reviewed.days['2026-12-07'][0].note, 'Nova <opomba>');
+  assert.equal(reviewed.days['2026-12-07'][0].projectId, 'p1');
+  note.dispatch('click');
+  const remove=nodes.teamPlanDraft.querySelectorAll('button').find(button=>button.textContent==='Odstrani');
+  remove.dispatch('click');
+  assert.equal(sandbox.teamPlanDraft.days['2026-12-07'], undefined);
+  calls.length=0;
+  toasts.length=0;
+  sandbox.teamPlanDraft={from:'2026-12-07', to:'2026-12-07', days:{'2026-12-07':[{projectId:'p1', people:['ada@example.test'], note:'opomba', reason:'razlog'}]}, warnings:[], unassigned:[]};
+  await sandbox.applyTeamPlan();
+  const saved=calls.find(call=>call.url==='/workplan/team-plan/apply');
+  assert.ok(saved);
+  assert.equal(saved.method, 'POST');
+  assert.equal(saved.body.mode, 'merge');
+  assert.deepEqual(toasts, ['Plan ekip shranjen']);
+  assert.equal(nodes.teamPlanStatus.textContent, 'Plan ekip shranjen.');
+  sandbox.isOwnerOrCeo=()=>false;
+  sandbox.teamPlanDraft={from:'2026-12-07', to:'2026-12-07', days:{}, warnings:[{date:'2026-12-07', email:'ada@example.test', message:payload}], unassigned:[{date:'2026-12-07', projectId:'p1', missing:1, reason:payload}]};
+  sandbox.renderTeamPlanDraft();
+  assert.equal(nodes.teamPlanDraft.children.length, 0);
+  assert.equal(nodes.teamPlanDraft.textContent.includes(payload), false);
+});
