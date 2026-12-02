@@ -210,7 +210,132 @@ function parseKeep(value) {
   return value;
 }
 
-function sortProjects(projects, yesterday) {
+const BLOCKED_CREW_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function readCrewOverrides(value, projects) {
+  if (value === undefined) return new Map();
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new PlanError("INVALID_CREW", "crewByProject mora biti objekt.");
+  }
+  const keys = Object.keys(value);
+  if (keys.length > 100) throw new PlanError("INVALID_CREW", "crewByProject ima preveč projektov.");
+  const list = Array.isArray(projects) ? projects : [];
+  const overrides = new Map();
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(value, key) || BLOCKED_CREW_KEYS.has(key)) {
+      throw new PlanError("PROJECT_NOT_FOUND", "Projekt ne obstaja.");
+    }
+    const project = list.find(item => item && String(item.id) === key);
+    if (!project) throw new PlanError("PROJECT_NOT_FOUND", "Projekt ne obstaja.");
+    if (project.locked === true) throw new PlanError("PROJECT_LOCKED", "Projekt je zaklenjen.");
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    const crew = descriptor ? descriptor.value : undefined;
+    if (typeof crew !== "number" || !Number.isInteger(crew) || crew < 0 || crew > 50) {
+      throw new PlanError("INVALID_CREW", "crewByProject mora biti celo število od 0 do 50.");
+    }
+    overrides.set(String(project.id), crew);
+  }
+  return overrides;
+}
+
+function isOpenTodo(todo) {
+  if (!todo || typeof todo !== "object" || Array.isArray(todo)) return false;
+  if (todo.done === true || todo.completed === true) return false;
+  const status = String(todo.status || todo.state || "").toLowerCase();
+  return status !== "done" && status !== "completed";
+}
+
+function mapTodoPriority(todo) {
+  const raw = String(todo && todo.priority != null ? todo.priority : "").trim().toLowerCase();
+  if (raw === "visoka" || raw === "high") return "high";
+  if (raw === "srednja" || raw === "medium") return "medium";
+  return "low";
+}
+
+function emptyTodoCounts() {
+  return { open: 0, high: 0, medium: 0, low: 0 };
+}
+
+function reviewTodos(projects, todos) {
+  const summary = Object.create(null);
+  const grouped = new Map();
+  const projectsById = new Map();
+  for (const project of projects) {
+    if (!project || project.id == null || project.locked === true || isClosed(project)) continue;
+    const id = String(project.id);
+    if (Object.prototype.hasOwnProperty.call(summary, id)) continue;
+    summary[id] = emptyTodoCounts();
+    grouped.set(id, []);
+    projectsById.set(id, project);
+  }
+  for (const todo of Array.isArray(todos) ? todos : []) {
+    if (!isOpenTodo(todo) || todo.projectId == null) continue;
+    const id = String(todo.projectId);
+    const row = summary[id];
+    if (!row) continue;
+    const level = mapTodoPriority(todo);
+    row.open += 1;
+    row[level] += 1;
+    grouped.get(id).push(todo);
+  }
+  const ordered = Object.create(null);
+  for (const id of Object.keys(summary).sort((a, b) => a.localeCompare(b))) ordered[id] = summary[id];
+  const objects = new Map();
+  for (const [id, project] of projectsById) {
+    const chosen = urgentObjectId(project, grouped.get(id) || []);
+    if (chosen) objects.set(id, chosen);
+  }
+  return { summary: ordered, objects };
+}
+
+function urgentObjectId(project, todos) {
+  const allowed = new Set();
+  if (Array.isArray(project?.objects)) {
+    for (const object of project.objects) {
+      if (!object || object.id == null) continue;
+      const id = String(object.id);
+      if (id) allowed.add(id);
+    }
+  }
+  if (!allowed.size) return null;
+  const counts = new Map();
+  for (const todo of todos) {
+    if (typeof todo?.objectId !== "string" || !allowed.has(todo.objectId)) continue;
+    const objectId = todo.objectId;
+    let row = counts.get(objectId);
+    if (!row) {
+      row = { high: 0, medium: 0, open: 0 };
+      counts.set(objectId, row);
+    }
+    row.open += 1;
+    const level = mapTodoPriority(todo);
+    if (level === "high" || level === "medium") row[level] += 1;
+  }
+  const ranked = [...counts.entries()].sort((a, b) =>
+    b[1].high - a[1].high ||
+    b[1].medium - a[1].medium ||
+    b[1].open - a[1].open ||
+    a[0].localeCompare(b[0])
+  );
+  return ranked.length ? ranked[0][0] : null;
+}
+
+function todoCounts(summary, id) {
+  const row = summary && Object.prototype.hasOwnProperty.call(summary, String(id)) ? summary[String(id)] : null;
+  return row || emptyTodoCounts();
+}
+
+function proposalReason(project, stayed, summary) {
+  const deadline = deadlineOf(project);
+  const base = stayed
+    ? "Kontinuiteta ekipe na istem projektu."
+    : "Prioriteta " + priorityOf(project) + (deadline ? ", rok " + deadline : "") + ".";
+  const counts = todoCounts(summary, project.id);
+  if (counts.open <= 0) return base;
+  return base + " Odprti ToDo: " + counts.open + " (visoka " + counts.high + ", srednja " + counts.medium + ", nizka " + counts.low + ").";
+}
+
+function sortProjects(projects, yesterday, summary) {
   const continued = new Set(yesterday.values());
   return [...projects].sort((a, b) => {
     const byPriority = priorityOf(b) - priorityOf(a);
@@ -222,6 +347,11 @@ function sortProjects(projects, yesterday) {
       if (right === null) return -1;
       return left < right ? -1 : 1;
     }
+    const aCounts = todoCounts(summary, a.id);
+    const bCounts = todoCounts(summary, b.id);
+    if (aCounts.high !== bCounts.high) return bCounts.high - aCounts.high;
+    if (aCounts.medium !== bCounts.medium) return bCounts.medium - aCounts.medium;
+    if (aCounts.open !== bCounts.open) return bCounts.open - aCounts.open;
     const aContinued = continued.has(String(a.id)) ? 0 : 1;
     const bContinued = continued.has(String(b.id)) ? 0 : 1;
     if (aContinued !== bContinued) return aContinued - bContinued;
@@ -246,6 +376,9 @@ function propose(input, context) {
   const { from, to, dates } = assertRange(body.from, body.to);
   const keepExisting = parseKeep(body.keepExisting);
   const projects = selectProjects(ctx.projects, body.projectIds);
+  const crewOverrides = readCrewOverrides(body.crewByProject, ctx.projects);
+  const reviewed = reviewTodos(projects, ctx.todos);
+  const todoSummary = reviewed.summary;
   const teams = normalizeTeams(ctx.teams);
   const users = ctx.users && typeof ctx.users === "object" ? ctx.users : {};
   const leaves = leaveIndex(ctx.leaves);
@@ -317,10 +450,12 @@ function propose(input, context) {
       entries.push(assignment(teamId, projectId, objectId, people, raw.note, typeof raw.reason === "string" ? raw.reason : "Obstoječi plan."));
     }
 
-    for (const project of sortProjects(projects, yesterday)) {
+    for (const project of sortProjects(projects, yesterday, todoSummary)) {
       const projectId = String(project.id);
+      const hasOverride = crewOverrides.has(projectId);
+      if (hasOverride && crewOverrides.get(projectId) === 0) continue;
       const have = onProject.get(projectId) || [];
-      const crew = crewOf(project);
+      const crew = hasOverride ? crewOverrides.get(projectId) : crewOf(project);
       const roles = rolesOf(project);
       const countOk = crew > 0 ? have.length >= crew : have.length > 0;
       if (countOk && covers(have, roles, users)) continue;
@@ -369,9 +504,9 @@ function propose(input, context) {
         busyTeams.add(row.team.id);
         today.set(row.team.id, projectId);
         const stayed = yesterday.get(row.team.id) === projectId;
-        const deadline = deadlineOf(project);
-        const reason = stayed ? "Kontinuiteta ekipe na istem projektu." : "Prioriteta " + priorityOf(project) + (deadline ? ", rok " + deadline : "") + ".";
-        entries.push(assignment(row.team.id, projectId, null, row.available, "Plan ekip", reason));
+        const reason = proposalReason(project, stayed, todoSummary);
+        const objectId = reviewed.objects.get(projectId) || null;
+        entries.push(assignment(row.team.id, projectId, objectId, row.available, "Plan ekip", reason));
         if (!onProject.has(projectId)) onProject.set(projectId, []);
         onProject.get(projectId).push(...row.available);
       }
@@ -382,7 +517,7 @@ function propose(input, context) {
   }
 
   warnings.sort((a, b) => a.date.localeCompare(b.date) || String(a.email).localeCompare(String(b.email)));
-  return { from, to, days, unassigned, warnings };
+  return { from, to, days, unassigned, warnings, todoSummary };
 }
 
 function normalizeMode(mode) {

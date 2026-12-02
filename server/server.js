@@ -2821,11 +2821,20 @@ function ensurePlanItemId(it){
   return { ...it, id: it?.id || crypto.randomUUID(), people: Array.isArray(it?.people) ? it.people.map(toEmailLike) : [] };
 }
 
+function workplanYearMonth(start) {
+  if (typeof start !== "string") return "";
+  const match = /^(\d{4}-(?:0[1-9]|1[0-2]))(?:-(?:0[1-9]|[12]\d|3[01]))?$/.exec(start);
+  if (!match) return "";
+  const yearMonth = match[1];
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth) ? yearMonth : "";
+}
+
 app.get("/workplan/month", authRequired, (req, res) => {
   try {
     const { start } = req.query;
     if (!start) return res.status(400).json({ error: "Manjka parameter start" });
-    const yearMonth = String(start).slice(0, 7);
+    const yearMonth = workplanYearMonth(start);
+    if (!yearMonth) return res.status(400).json({ error: "INVALID_MONTH" });
     const planFile = path.join(P.workplans, `plan-${yearMonth}.json`);
     if(isTvOnly(req.user)){
       const raw=fs.existsSync(planFile)?JSON.parse(fs.readFileSync(planFile,'utf8')):{days:{}};
@@ -2957,6 +2966,30 @@ function planError(res, error) {
   }
   return res.status(error.status).json({ error: error.code || "INVALID_PLAN", code: error.code || "INVALID_PLAN" });
 }
+function projectClosedForPlan(project) {
+  const status = String(project && (project.status || project.state) || "").toLowerCase();
+  return !!(project && (project.completed || project.done || status === "done" || status === "completed" || status === "zaključen"));
+}
+function openTeamPlanTodos(list, projectList) {
+  const projectsById = new Map();
+  for (const project of Array.isArray(projectList) ? projectList : []) {
+    if (!project || project.id == null || project.locked === true || projectClosedForPlan(project)) continue;
+    projectsById.set(String(project.id), project);
+  }
+  const open = [];
+  for (const todo of Array.isArray(list) ? list : []) {
+    if (!todo || typeof todo !== "object" || Array.isArray(todo)) continue;
+    if (todo.done === true || todo.completed === true) continue;
+    const status = String(todo.status || todo.state || "").toLowerCase();
+    if (status === "done" || status === "completed") continue;
+    const projectId = todo.projectId == null ? "" : String(todo.projectId);
+    if (!projectsById.has(projectId)) continue;
+    const item = { projectId, priority: typeof todo.priority === "string" ? todo.priority : "" };
+    if (typeof todo.objectId === "string") item.objectId = todo.objectId;
+    open.push(item);
+  }
+  return open;
+}
 app.post("/workplan/team-plan/propose", authRequired, (req, res) => {
   if (!isOwnerOrCEO(req.user)) return res.status(403).json({ error: "Ni dovoljenja" });
   try {
@@ -2964,12 +2997,21 @@ app.post("/workplan/team-plan/propose", authRequired, (req, res) => {
     const range = teamPlan.assertRange(body.from, body.to);
     const existingDays = readPlanRange(range.from, range.to);
     const safeLeaves = (leaves || []).map(leave => ({ email: leave && leave.email, status: leave && leave.status, from: leave && leave.from, to: leave && leave.to }));
-    res.json(teamPlan.propose({
+    const proposal = {
       from: range.from,
       to: range.to,
       projectIds: body.projectIds,
       keepExisting: body.keepExisting
-    }, { projects, teams, users, leaves: safeLeaves, existingDays }));
+    };
+    if (body && Object.prototype.hasOwnProperty.call(body, "crewByProject")) proposal.crewByProject = body.crewByProject;
+    res.json(teamPlan.propose(proposal, {
+      projects,
+      teams,
+      users,
+      leaves: safeLeaves,
+      existingDays,
+      todos: openTeamPlanTodos(todos, projects)
+    }));
   } catch (error) {
     planError(res, error);
   }
