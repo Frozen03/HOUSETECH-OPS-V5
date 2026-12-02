@@ -116,7 +116,45 @@ function moveFile(from, to, cb) {
   });
 }
 
-function policyStorage(destination) {
+// Resize only newly uploaded, decodable photographs before persistent storage.
+let photoQueue = Promise.resolve();
+async function resizePhoto(file, type) {
+  if (!['jpeg', 'png', 'webp', 'heic'].includes(type)) return null;
+  const sharp = require('sharp');
+  const input = sharp(file, { limitInputPixels: 100_000_000, sequentialRead: true });
+  let meta;
+  try { meta = await input.metadata(); }
+  catch (err) {
+    // Preserve legacy upload handling for unrecognizable or unsupported images.
+    // These are not successfully decoded photographs.
+    return null;
+  }
+  if (!meta.width || !meta.height) return null;
+  const portrait = [5, 6, 7, 8].includes(meta.orientation);
+  const width = portrait ? meta.height : meta.width;
+  const height = portrait ? meta.width : meta.height;
+  const bounds = width >= height ? [2560, 1440] : [1440, 2560];
+  if (width <= bounds[0] && height <= bounds[1]) return null;
+  const output = file + '.resized';
+  const format = type === 'heic' ? 'jpeg' : type;
+  try {
+    let image = input.rotate().resize(bounds[0], bounds[1], { fit: 'inside', withoutEnlargement: true });
+    if (format === 'jpeg') image = image.jpeg({ quality: 85, mozjpeg: true });
+    else if (format === 'webp') image = image.webp({ quality: 85 });
+    else image = image.png({ compressionLevel: 9 });
+    await image.toFile(output);
+    const size = fs.statSync(output).size;
+    fs.renameSync(output, file);
+    return { type: format, ext: STORED_EXT[format], size };
+  } finally { try { fs.unlinkSync(output); } catch {} }
+}
+function queuePhoto(file, type) {
+  const task = photoQueue.then(() => resizePhoto(file, type));
+  photoQueue = task.catch(() => {});
+  return task;
+}
+
+function policyStorage(destination, options = {}) {
   return {
     _handleFile(req, file, cb) {
       const tmp = path.join(os.tmpdir(), 'ht-upload-' + crypto.randomUUID());
@@ -136,12 +174,24 @@ function policyStorage(destination) {
         file.stream.resume();
         out.end();
       });
-      out.on('finish', () => {
+      out.on('finish', async () => {
         if (file._htLimited) return finish(null, { path: tmp, size: out.bytesWritten });
         let result;
         try { result = checkUpload({ originalname: file.originalname, path: tmp }); }
         catch (err) { return fail(err); }
         if (!result.ok) return fail(denied());
+        if (options.resizePhotos) {
+          try {
+            const resized = await queuePhoto(tmp, result.type);
+            if (resized) {
+              if (result.type !== resized.type) {
+                file.originalname = file.originalname.slice(0, -path.extname(file.originalname).length) + resized.ext;
+                file.mimetype = 'image/jpeg';
+              }
+              result = { ...result, ...resized };
+            }
+          } catch (err) { return fail(err); }
+        }
         destination(req, file, (destErr, dir) => {
           if (destErr) return fail(destErr);
           let filename;
@@ -178,12 +228,12 @@ function cleanupRequestFiles(req) {
   }
 }
 
-function createUploader(destination) {
+function createUploader(destination, options = {}) {
   const dest = typeof destination === 'function'
     ? destination
     : (req, file, cb) => cb(null, destination);
   const instance = multer({
-    storage: policyStorage(dest),
+    storage: policyStorage(dest, options),
     limits: { fileSize: MAX_FILE_BYTES, files: MAX_FILES },
     fileFilter
   });

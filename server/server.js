@@ -466,7 +466,7 @@ app.use((req,res,next)=>{
 });
 // ---- upload ----
 const uploadPolicy = require('./upload-policy.cjs');
-const upload = uploadPolicy.createUploader((req, file, cb) => cb(null, path.join(DATA_DIR, "uploads")));
+const upload = uploadPolicy.createUploader((req, file, cb) => cb(null, path.join(DATA_DIR, "uploads")), { resizePhotos: true });
 app.use("/uploads",authRequired,(req,res,next)=>{
   const safe=onedriveApi.safeUploadPath(req.url,path.join(DATA_DIR,"uploads"));
   if(!safe)return res.sendStatus(404);
@@ -493,7 +493,7 @@ const projUpload = uploadPolicy.createUploader((req, file, cb) => {
   try { fs.mkdirSync(dir, { recursive: true }); }
   catch (err) { return cb(err); }
   cb(null, dir);
-});
+}, { resizePhotos: true });
 
 // ---- FINANCE 2FA (TOTP) + DETAILED LOGGING ----
 const LOG_DIR = path.join(DATA_DIR, "logs");
