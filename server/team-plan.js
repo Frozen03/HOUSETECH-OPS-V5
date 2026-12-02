@@ -521,7 +521,7 @@ function propose(input, context) {
 }
 
 function normalizeMode(mode) {
-  if (mode === undefined) return "replace-range";
+  if (mode === undefined) return "merge";
   if (mode === "replace-range" || mode === "merge") return mode;
   throw new PlanError("INVALID_MODE", "mode mora biti replace-range ali merge.");
 }
