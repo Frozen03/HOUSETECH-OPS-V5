@@ -18,29 +18,46 @@
   for(const [id,key]of Object.entries({itemName:'desc',itemDescription:'detail',itemCategory:'workCategory',itemUnit:'uom',itemQuantity:'qty',itemPrice:'price',itemDiscount:'discount',itemVat:'vat',itemTaxCategory:'taxCategory'}))$(id).value=draft[key]??'';
   $('itemEditorForm').querySelector('details').open=false;totals();$('itemEditor').showModal();$('itemName').focus();
  }
+ function blank(){return {id:crypto.randomUUID(),refKind:'manual',refId:'',desc:'',detail:'',qty:1,uom:'kos',price:null,discount:0,vat:api.defaultVat(),taxCategory:''};}
  function render(){
-  const rows=api.items();let category='';
+  const rows=api.items(),options=api.catalog();
   $('itemsCount').textContent=rows.length?rows.length+' '+(rows.length===1?'postavka':'postavk'):'';
   $('itemsBody').innerHTML=rows.map((row,i)=>{
-   let group='';if(row.workCategory&&row.workCategory!==category){category=row.workCategory;group=`<tr class="item-group"><td colspan="6">${esc(category)}</td></tr>`;}else if(!row.workCategory)category='';
-   const missing=row.qty==null||row.price==null||row.vat==null,result=api.calculate(row);
-   return group+`<tr class="document-item-row" data-item-index="${i}">
-    <td class="item-name-cell"><button type="button" class="item-open" data-edit-item="${i}"><span data-item-name>${esc(row.desc||'Neimenovana postavka')}</span>${row.detail?`<small>${esc(row.detail)}</small>`:''}</button>${missing?'<span class="item-incomplete">Dopolni podatke</span>':''}</td>
-    <td data-label="Količina"><span data-item-qty>${row.qty==null?'—':qty(row.qty)}</span> <small>${esc(row.uom)}</small></td>
-    <td data-label="Cena na enoto"><span data-item-price>${row.price==null?'—':money(row.price)}</span></td>
-    <td data-label="Popust">${row.discount?qty(row.discount)+' %':'—'}</td>
-    <td class="item-line-total" data-label="Skupaj brez DDV">${row.qty==null||row.price==null?'—':money(result.net)}</td>
-    <td class="item-row-actions"><button type="button" class="icon-btn" data-remove-item="${i}" title="Izbriši postavko" aria-label="Izbriši ${esc(row.desc||'postavko')}"><i class="fa-solid fa-trash-can"></i></button><button type="button" class="icon-btn" data-edit-item="${i}" title="Uredi postavko" aria-label="Uredi ${esc(row.desc||'postavko')}"><i class="fa-solid fa-chevron-right"></i></button></td>
+   const missing=row.price==null||row.price==='';
+   const catalog=options.map((option,n)=>`<option value="${n}" ${option.kind===row.refKind&&String(option.id)===String(row.refId)?'selected':''}>${esc(option.label)}</option>`).join('');
+   return `<tr class="document-item-row${missing?' price-missing':''}" data-item-index="${i}">
+    <td><select data-item-field="catalog" aria-label="Cenik"><option value="">Iz cenika</option>${catalog}</select><input data-item-field="desc" value="${esc(row.desc||'')}" placeholder="Opis"></td>
+    <td><input data-item-field="qty" type="number" min="0" step="any" value="${row.qty??''}" aria-label="Količina"></td>
+    <td><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
+    <td><input data-item-field="price" type="number" step="0.0001" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
+    <td><input data-item-field="discount" type="number" min="0" max="100" step="0.01" value="${row.discount??0}" aria-label="Popust"></td>
+    <td><select data-item-field="vat" aria-label="DDV">${[22,9.5,5,0].map(rate=>`<option value="${rate}" ${Number(row.vat)===rate?'selected':''}>${String(rate).replace('.',',')} %</option>`).join('')}</select></td>
+    <td><button type="button" class="icon-btn" data-remove-item="${i}" aria-label="Izbriši"><i class="fa-solid fa-trash-can"></i></button></td>
    </tr>`;
-  }).join('')||'<tr><td colspan="6"><div class="items-empty"><i class="fa-regular fa-file-lines"></i><b>Dodaj prvo postavko</b><p>Vnesi delo ali material, količino in ceno.</p><button type="button" class="btn btn-primary" data-add-item><i class="fa-solid fa-plus"></i> Dodaj postavko</button></div></td></tr>';
+  }).join('')||'<tr><td colspan="7"><div class="items-empty"><b>Dodaj prvo postavko</b><p>Cena brez vnosa ostane prazna.</p><button type="button" class="btn btn-primary" data-add-item>Dodaj postavko</button></div></td></tr>';
  }
  window.HTDocumentItems={render,open,
   init(config){api=config;
-   $('addItemBtn').onclick=()=>open();
+   $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('itemsBody').onclick=e=>{
-    if(e.target.closest('[data-add-item]'))return open();
+    if(e.target.closest('[data-add-item]')){api.items().push(blank());api.changed();return;}
     const remove=e.target.closest('[data-remove-item]');if(remove){api.items().splice(Number(remove.dataset.removeItem),1);api.changed();return;}
-    const row=e.target.closest('[data-item-index]');if(row)open(Number(row.dataset.itemIndex));
+   };
+   $('itemsBody').oninput=e=>{
+    const el=e.target.closest('[data-item-field]');if(!el)return;
+    const row=api.items()[Number(el.closest('[data-item-index]').dataset.itemIndex)];if(!row)return;
+    const field=el.dataset.itemField;
+    if(field==='catalog'){
+     const option=el.value===''?null:api.catalog()[Number(el.value)];
+     if(!option){row.refKind='manual';row.refId='';}
+     else{row.refKind=option.kind;row.refId=option.id;row.desc=option.desc||'';row.uom=option.uom||row.uom;row.price=option.price==null?null:option.price;row.vat=option.vat??row.vat;}
+     api.changed();return;
+    }
+    if(field==='desc'||field==='uom')row[field]=el.value;
+    else if(field==='price')row.price=el.value===''?null:Number(el.value);
+    else row[field]=el.value===''?null:Number(el.value);
+    el.closest('tr')?.classList.toggle('price-missing',row.price==null||row.price==='');
+    api.changed({rerender:false});
    };
    $('itemEditorClose').onclick=$('itemEditorCancel').onclick=()=>$('itemEditor').close();
    $('itemEditorForm').oninput=totals;

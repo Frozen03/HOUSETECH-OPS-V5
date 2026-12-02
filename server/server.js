@@ -10,7 +10,6 @@ const fs = require("fs");
 const path = require("path");
 const jwt = require("jsonwebtoken");
 const { OAuth2Client } = require("google-auth-library");
-const multer = require("multer");
 const crypto = require("crypto");
 
 const { journalFields } = require('./journal-core');
@@ -20,12 +19,13 @@ const journalGrouping = require('./journal-grouping');
 const createOnce=require('./create-once').create();
 const testRole=require('./test-role');
 const teamPolicy=require('./team-access');
+const teamPlan=require('./team-plan');
 const {journalDay,workTimestamp,validDate}=require('./journal-date');
-const aiProvider=require('./v5-ai');
 const { contractor, noLeave, prepareJournalMaterials,materialPermissions } = require('./worker-policy');
 const durable = require('./v5-storage');
+const thumbnails = require('./thumbnails');
 const app = express();
-app.use((req,res,next)=>{req.receivedAt=Date.now();next();});
+app.use((req,res,next)=>{req.receivedAt=Date.now();if(SANDBOX)res.set('X-Robots-Tag','noindex');next();});
 app.get('/health',(req,res)=>{const state=durable.status();res.status(state.backend==='postgres'&&!state.connected?503:200).json({ok:state.backend!=='postgres'||state.connected,version:'5.0.0'});});
 app.use(durable.middleware);
 
@@ -35,10 +35,10 @@ const PRODUCTION=process.env.NODE_ENV==='production';
 const JWT_SECRET = process.env.JWT_SECRET || "dev-secret";
 const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
 const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
-const FINANCE_REQUIRE_2FA=process.env.FINANCE_REQUIRE_2FA==='true'||(PRODUCTION&&process.env.FINANCE_REQUIRE_2FA!=='false');
+let FINANCE_REQUIRE_2FA=process.env.FINANCE_REQUIRE_2FA==='true'||(PRODUCTION&&process.env.FINANCE_REQUIRE_2FA!=='false');
+let SANDBOX=false;
 if(PRODUCTION&&(!process.env.JWT_SECRET||JWT_SECRET==='dev-secret'))throw new Error('JWT_SECRET manjka ali je privzet. Preverite Render Environment ali .env (tudi /etc/secrets/.env).');
 if(PRODUCTION&&JWT_SECRET.length<32)console.warn('Obstoječi JWT_SECRET je krajši od priporočenih 32 znakov. Za združljivost ostaja nespremenjen; načrtujte zamenjavo z močnim naključnim ključem.');
-if(PRODUCTION&&!process.env.GOOGLE_CLIENT_ID)throw new Error('Production requires GOOGLE_CLIENT_ID.');
 app.disable('x-powered-by');
 if(process.env.TRUST_PROXY)app.set('trust proxy',Number(process.env.TRUST_PROXY));
 else if(process.env.RENDER==='true')app.set('trust proxy',1);
@@ -60,6 +60,19 @@ app.use((req,res,next)=>{
   next();
 });
 app.use(express.json({ limit: "10mb" }));
+app.use((req,res,next)=>{
+  try{
+    const hdr=req.headers.authorization||'';
+    const token=hdr.startsWith('Bearer ')?hdr.slice(7):cookieToken(req,'housetech_session');
+    if(!token) return next();
+    const payload=jwt.verify(token,JWT_SECRET,{algorithms:['HS256']});
+    const current=users[payload.sub];
+    if(!current||current.disabled||(payload.scope&&payload.scope!=='access')||(payload.ver||0)!==(current.authVersion||0)) return next();
+    const user={email:payload.sub,roles:testRole.effective(current,payload.testRole)};
+    if(isTvOnly(user)&&!tvRequestAllowed(req)) return res.status(403).json({error:'TV_READ_ONLY'});
+    next();
+  }catch{next();}
+});
 const authAttempts=new Map();
 app.use(['/auth/google/verify','/auth/2fa/verify','/auth/2fa/setup'],(req,res,next)=>{
   const key=req.ip+'|'+req.path,now=Date.now(),entry=authAttempts.get(key);
@@ -75,6 +88,15 @@ const WEB_DIR  = process.env.WEB_DIR  || path.resolve(__dirname, "../web");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(path.join(DATA_DIR, "uploads"), { recursive: true });
+// Sandbox is decided only from the environment and the data-store marker.
+const sandboxGuard=require('./sandbox-guard.cjs');
+const sandboxDecision=sandboxGuard.decide(process.env, DATA_DIR);
+if(sandboxDecision.refuse){console.error(sandboxDecision.message);throw new Error(sandboxDecision.message);}
+SANDBOX=sandboxDecision.on;
+if(SANDBOX)FINANCE_REQUIRE_2FA=false;
+if(PRODUCTION&&!SANDBOX&&!process.env.GOOGLE_CLIENT_ID)throw new Error('Production requires GOOGLE_CLIENT_ID.');
+if(String(process.env.HT_SANDBOX||'').trim()==='true'&&!SANDBOX)console.warn('Sandbox ostane izklopljen: '+sandboxDecision.reasons.join('; ')+'.');
+if(SANDBOX)app.use(require('./sandbox-auth.cjs').banner());
 
 const P = {
   users:      path.join(DATA_DIR, "users.json"),
@@ -137,6 +159,51 @@ const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 function signJWT(email, roles) { return jwt.sign({ sub: email, roles: roles || [],scope:'access',ver:users[email]?.authVersion||0 }, JWT_SECRET, { expiresIn: "12h",algorithm:'HS256' }); }
 function cookieToken(req,name){const part=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));return part?decodeURIComponent(part.slice(name.length+1)):null;}
 function setSessionCookie(res,token){res.cookie('housetech_session',token,{httpOnly:true,secure:PRODUCTION,sameSite:'lax',maxAge:12*60*60*1000,path:'/'});}
+require('./sandbox-auth.cjs').mount(app,{
+  enabled:()=>SANDBOX,
+  users:()=>users,
+  issue(res,email){
+    const user=users[email];
+    const token=signJWT(email, user.roles||[]);
+    setSessionCookie(res, token);
+    return {access_token:token, user:{email, name:user.name||email, roles:user.roles||[]}};
+  },
+  describe:()=>({commit:sandboxGuard.commitSha(), sandbox:true, storage:durable.status().backend, markerCreatedAt:sandboxGuard.createdAt(sandboxDecision.marker)})
+});
+function isTvOnly(user){
+  if(!Array.isArray(user?.roles)) return false;
+  const roles=user.roles.filter(role=>typeof role==='string'&&role.trim());
+  return roles.length===1&&roles[0].trim().toLowerCase()==='tv zaslon';
+}
+const TV_ROUTES=new Set(['GET /auth/session','POST /auth/logout','GET /workplan/month','GET /projects','GET /users','GET /teams']);
+function tvRequestAllowed(req){
+  const path=String(req.originalUrl||req.url||'').split('?')[0];
+  return TV_ROUTES.has(req.method+' '+path);
+}
+const TV_PLAN_FIELDS=['id','projectId','objectId','teamId','people','note','time','timeFrom','timeTo','status','statuses','doneBy','category','hours'];
+function tvPlanItem(item){
+  const out={};
+  if(!item||typeof item!=='object'||Array.isArray(item)) return out;
+  for(const key of TV_PLAN_FIELDS) if(Object.prototype.hasOwnProperty.call(item,key)) out[key]=item[key];
+  return out;
+}
+function tvProject(project){
+  return {
+    id:project.id,
+    name:project.name??'',
+    address:project.address??'',
+    status:project.status??'',
+    paused:!!project.paused,
+    done:!!project.done,
+    objects:(Array.isArray(project.objects)?project.objects:[]).map(object=>({id:object?.id,name:object?.name??''}))
+  };
+}
+const USER_ROLES=['Owner','CEO','vodja','zaposlen','zaposleni','študent','student','sp','s.p.','racunovodja','računovodja','Admin','admin','finance','TV','TV zaslon'];
+function acceptedUserRole(role){
+  if(typeof role!=='string') return '';
+  if(role.trim().toLowerCase()==='tv zaslon') return 'TV zaslon';
+  return USER_ROLES.includes(role)?role:'';
+}
 function authRequired(req, res, next) {
   try {
     const hdr = req.headers.authorization || "";
@@ -148,6 +215,7 @@ function authRequired(req, res, next) {
     req.user = { email: payload.sub, roles: testRole.effective(current,payload.testRole) };
     req.testRole=testRole.enabled()?(payload.testRole||null):null;
     req.accessToken=token;res.set('Cache-Control','no-store');
+    if(isTvOnly(req.user)&&!tvRequestAllowed(req)) return res.status(403).json({error:'TV_READ_ONLY'});
     next();
   } catch {
     return res.status(401).json({ error: "AUTH_REQUIRED" });
@@ -167,6 +235,39 @@ function hasManagerRole(user) {
 function hasAccountantRole(user){
   const roles = user?.roles || [];
   return roles.includes("racunovodja");
+}
+function canAccessLockedProject(user, projectId){
+  return !!(projectId && (hasManagerRole(user) || hasAccountantRole(user)) && teamAccess.project(user, projectId));
+}
+function otherTeamProject(user, projectId){
+  return !teamPolicy.globalAccess(user) && !teamAccess.isMyTeamProject(user, projectId);
+}
+function denyOtherTeamWrite(req, res, next){
+  if(!otherTeamProject(req.user, req.params.id)) return next();
+  return res.status(403).json({ error: "Ni dovoljenja." });
+}
+function denyOtherTeamProjectFile(req, res, next){
+  if(!otherTeamProject(req.user, req.params.id)) return next();
+  const roles = req.user?.roles || [];
+  if(roles.includes("racunovodja") || roles.includes("računovodja")) return next();
+  return res.status(403).json({ error: "Ni dovoljenja." });
+}
+const TODO_COMPLETION_FIELDS = new Set(["done", "doneBy", "doneAt", "completed"]);
+function completionFlag(body){
+  if(typeof body?.done === "boolean") return body.done;
+  if(typeof body?.completed === "boolean") return body.completed;
+  return undefined;
+}
+function canReadProjectUpload(user, projectId){
+  const project=projects.find(p=>p.id===projectId);
+  if(project&&project.locked!==true) return true;
+  if(project&&project.locked===true) return canAccessLockedProject(user, projectId);
+  return teamAccess.project(user, projectId);
+}
+function canReadOwnJob(user, job){
+  if(!job||job.email!==user?.email) return false;
+  if(!isProjectLocked(job.projectId)) return true;
+  return canAccessLockedProject(user, job.projectId);
 }
 
 // ---- helpers za ToDo prioritete ----
@@ -353,7 +454,8 @@ function computeEffectivePriority(todo, nowMs) {
 }
 
 
-const driveArchive=require('./v5-onedrive').create({dataDir:DATA_DIR,readJSON,writeJSON,mutate:durable.mutate});
+const onedriveApi=require('./v5-onedrive');
+const driveArchive=onedriveApi.create({dataDir:DATA_DIR,readJSON,writeJSON,mutate:durable.mutate});
 app.use((req,res,next)=>{
   if(!driveArchive.status().configured)return next();
   const end=res.end.bind(res);let sent=false;
@@ -363,32 +465,35 @@ app.use((req,res,next)=>{
   };next();
 });
 // ---- upload ----
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, path.join(DATA_DIR, "uploads")),
-  filename: (req, file, cb) => cb(null, crypto.randomUUID() + (path.extname(file.originalname || "").toLowerCase() || "")),
-});
-const upload = multer({ storage, limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
+const uploadPolicy = require('./upload-policy.cjs');
+const upload = uploadPolicy.createUploader((req, file, cb) => cb(null, path.join(DATA_DIR, "uploads")), { resizePhotos: true });
 app.use("/uploads",authRequired,(req,res,next)=>{
-  if(/^\/(finance|incoming|generated)/i.test(req.path))return financeAccess(req,res,next);
+  const safe=onedriveApi.safeUploadPath(req.url,path.join(DATA_DIR,"uploads"));
+  if(!safe)return res.sendStatus(404);
+  const query=req.url.includes("?")?req.url.slice(req.url.indexOf("?")):"";
+  req.url=safe+query;
+  uploadPolicy.applyDownloadHeaders(res, safe);
+  if(/^\/(finance|incoming|generated)/i.test(safe))return financeAccess(req,res,next);
   if(teamPolicy.leaderRole(req.user)){
-    const projectId=req.path.match(/^\/projects\/([^/]+)/)?.[1];
-    if(projectId&&!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Ni dovoljenja.'});
-    const refs=jobs.filter(j=>(j.photos||[]).some(ph=>ph.url==='/uploads'+req.path));
-    if(refs.length&&!refs.some(j=>teamAccess.journal(req.user,j)))return res.status(403).json({error:'Ni dovoljenja.'});
+    const projectId=safe.match(/^\/projects\/([^/]+)/)?.[1];
+    if(projectId&&!canReadProjectUpload(req.user,projectId))return res.status(403).json({error:'Ni dovoljenja.'});
+    const refs=jobs.filter(j=>(j.photos||[]).some(ph=>ph&&ph.url==='/uploads'+safe));
+    if(refs.length&&!refs.some(j=>canReadOwnJob(req.user,j)))return res.status(403).json({error:'Ni dovoljenja.'});
   }
-  const ext=path.extname(req.path).toLowerCase();if(['.html','.htm','.svg','.js','.xml'].includes(ext))res.set('Content-Disposition','attachment');next();
+  next();
 }, driveArchive.serve, express.static(path.join(DATA_DIR, "uploads"),{dotfiles:'deny',index:false}));
 
-const projStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    const pid = req.params.id;
-    const dir = path.join(P.projUploads, pid);
-    fs.mkdirSync(dir, { recursive: true });
-    cb(null, dir);
-  },
-  filename: (req, file, cb) => cb(null, crypto.randomUUID() + (path.extname(file.originalname||"").toLowerCase() || "")),
-});
-const projUpload = multer({ storage: projStorage, limits: { fileSize: 100 * 1024 * 1024, files: 20 } });
+const projUpload = uploadPolicy.createUploader((req, file, cb) => {
+  const dir = projectUploadDir(req.params.id);
+  if (!dir) {
+    const err = new Error('Ni projekta');
+    err.code = 'PROJECT_NOT_FOUND';
+    return cb(err);
+  }
+  try { fs.mkdirSync(dir, { recursive: true }); }
+  catch (err) { return cb(err); }
+  cb(null, dir);
+}, { resizePhotos: true });
 
 // ---- FINANCE 2FA (TOTP) + DETAILED LOGGING ----
 const LOG_DIR = path.join(DATA_DIR, "logs");
@@ -544,7 +649,14 @@ app.get('/auth/config',(req,res)=>{
 });
 app.get('/health',(_req,res)=>res.json({ok:true}));
 function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0,canPreviewJournalAlerts:testRole.allowed(users[req.user.email])};}
-app.get('/auth/session',authRequired,(req,res)=>{setSessionCookie(res,req.accessToken);res.json(sessionUser(req));});
+app.get('/auth/session',authRequired,(req,res)=>{
+  setSessionCookie(res,req.accessToken);
+  if(isTvOnly(req.user)){
+    const stored=users[req.user.email]||{};
+    return res.json({email:req.user.email,name:stored.name||req.user.email,roles:req.user.roles,tvOnly:true});
+  }
+  res.json(sessionUser(req));
+});
 app.get('/journal-alerts',authRequired,(req,res)=>res.json(journalReminders.view(req.user)));
 app.post('/journal-alerts/dismiss',authRequired,(req,res)=>{try{res.json(journalReminders.dismiss(req.user,req.body||{}));}catch(error){res.status(error.status||500).json({error:error.message});}});
 app.post('/journal-alerts/restore',authRequired,(req,res)=>{try{res.json(journalReminders.restore(req.user,req.body||{}));}catch(error){res.status(error.status||500).json({error:error.message});}});
@@ -561,9 +673,10 @@ app.post('/auth/test-role',authRequired,(req,res)=>{
   const current=users[req.user.email];
   if(!testRole.allowed(current))return res.status(403).json({error:'Testni preklop je na voljo samo Owner računu.'});
   const role=req.body.role;
-  if(role!==null&&!testRole.roles.includes(role))return res.status(400).json({error:'Neveljavna testna vloga.'});
-  const token=jwt.sign({sub:req.user.email,scope:'access',ver:current.authVersion||0,...(role?{testRole:role}:{})},JWT_SECRET,{expiresIn:'12h',algorithm:'HS256'});
-  req.user.roles=testRole.effective(current,role);req.testRole=role;
+  const chosen=testRole.canonical(role);
+  if(role!==null&&!testRole.roles.includes(chosen))return res.status(400).json({error:'Neveljavna testna vloga.'});
+  const token=jwt.sign({sub:req.user.email,scope:'access',ver:current.authVersion||0,...(chosen?{testRole:chosen}:{})},JWT_SECRET,{expiresIn:'12h',algorithm:'HS256'});
+  req.user.roles=testRole.effective(current,chosen);req.testRole=chosen;
   setSessionCookie(res,token);res.json({access_token:token,user:sessionUser(req)});
 });
 app.post('/auth/logout',authRequired,(req,res)=>{users[req.user.email].authVersion=(users[req.user.email].authVersion||0)+1;saveUsers();res.clearCookie('housetech_session',{path:'/'});res.clearCookie('housetech_finance',{path:'/'});res.json({ok:true});});
@@ -571,8 +684,14 @@ app.get('/tv/access',authRequired,(req,res)=>{
   const allowed=(req.user.roles||[]).includes('TV');
   res.status(allowed?200:403).json({allowed});
 });
-app.get("/users",authRequired,(req,res)=>res.json(Object.fromEntries(Object.entries(users).filter(([email])=>!teamPolicy.leaderRole(req.user)||teamAccess.person(req.user,email)).map(([email,u])=>[email,{name:u.name||email,roles:u.roles||[],disabled:!!u.disabled,...(teamPolicy.globalAccess(req.user)?{finance2faResetRequestedAt:u.finance2faResetRequestedAt}:{})}]))));
-app.get('/teams',authRequired,(req,res)=>res.json(teamPolicy.globalAccess(req.user)?teams:teamAccess.led(req.user)));
+app.get("/users",authRequired,(req,res)=>{
+  if(isTvOnly(req.user))return res.json(Object.fromEntries(Object.entries(users).filter(([,u])=>u&&!u.disabled).map(([email,u])=>[email,{email,name:u.name||''}])));
+  res.json(Object.fromEntries(Object.entries(users).filter(([email])=>!teamPolicy.leaderRole(req.user)||teamAccess.person(req.user,email)).map(([email,u])=>[email,{name:u.name||email,roles:u.roles||[],disabled:!!u.disabled,...(teamPolicy.globalAccess(req.user)?{finance2faResetRequestedAt:u.finance2faResetRequestedAt}:{})}])));
+});
+app.get('/teams',authRequired,(req,res)=>{
+  if(isTvOnly(req.user))return res.json(teams.map(t=>({id:t.id,name:t.name,leaderEmail:t.leaderEmail,members:t.members||[],projectIds:t.projectIds||[]})));
+  res.json(teamPolicy.globalAccess(req.user)?teams:teamAccess.led(req.user));
+});
 app.post('/teams',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
   try{const row=teamPolicy.validate(req.body,teams,users,projects,crypto.randomUUID());teams.push(row);saveTeams();res.status(201).json(row);}catch(e){res.status(400).json({error:e.message});}
 });
@@ -584,8 +703,17 @@ app.delete('/teams/:id',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
   const i=teams.findIndex(t=>t.id===req.params.id);if(i<0)return res.status(404).json({error:'Ekipa ne obstaja.'});teams.splice(i,1);saveTeams();res.status(204).end();
 });
 // Authorize direct project and journal URLs as well as list endpoints.
-app.use('/projects/:id',authRequired,(req,res,next)=>teamAccess.project(req.user,req.params.id)?next():res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'}));
-app.use('/jobs/:id',authRequired,(req,res,next)=>{const row=jobs.find(j=>j.id===req.params.id);return !row||teamAccess.journal(req.user,row)?next():res.status(403).json({error:'Dnevnik ne pripada tvoji ekipi.'});});
+app.use('/projects/:id',authRequired,(req,res,next)=>{
+  const project=projects.find(p=>p.id===req.params.id);
+  if(project&&project.locked===true&&!canAccessLockedProject(req.user,req.params.id))return res.status(403).json({error:'PROJECT_LOCKED'});
+  next();
+});
+app.use('/jobs/:id',authRequired,(req,res,next)=>{
+  const row=jobs.find(j=>j.id===req.params.id);
+  if(!row||teamAccess.journal(req.user,row)||canReadOwnJob(req.user,row))return next();
+  if(isProjectLocked(row.projectId)&&!canAccessLockedProject(req.user,row.projectId))return res.status(403).json({error:'PROJECT_LOCKED'});
+  return res.status(403).json({error:'Dnevnik ne pripada tvoji ekipi.'});
+});
 
 app.post('/users/:email/finance-2fa/reset',authRequired,requireRole(['Owner','CEO']),(req,res,next)=>FINANCE_REQUIRE_2FA?finance2faRequired(req,res,next):next(),(req,res)=>{
   const email=String(req.params.email).toLowerCase(),u=users[email];
@@ -608,11 +736,12 @@ app.patch("/users/:email", authRequired, requireRole(["Owner", "CEO"]), (req, re
   const email = decodeURIComponent(req.params.email).toLowerCase();
   if (!users[email]) return res.status(404).json({ error: "Uporabnik ne obstaja" });
   const { name, roles } = req.body || {};
-  if(Array.isArray(roles)&&roles.some(r=>typeof r!=='string'||!['Owner','CEO','vodja','zaposlen','zaposleni','študent','student','sp','s.p.','racunovodja','računovodja','Admin','admin','finance','TV'].includes(r)))return res.status(400).json({error:'Neveljavna pravica.'});
-  if(Array.isArray(roles)&&(users[email].roles||[]).includes('Owner')&&!roles.includes('Owner')&&!Object.entries(users).some(([e,u])=>e!==email&&(u.roles||[]).includes('Owner')))return res.status(400).json({error:'Zadnjega Ownerja ni dovoljeno odstraniti.'});
-  if(Array.isArray(roles)&&teams.some(t=>t.leaderEmail===email)&&!roles.includes('vodja'))return res.status(400).json({error:'Uporabnik vodi ekipo. Najprej zamenjaj vodjo ekipe.'});
+  const nextRoles=Array.isArray(roles)?roles.map(acceptedUserRole):roles;
+  if(Array.isArray(roles)&&nextRoles.some(role=>!role))return res.status(400).json({error:'Neveljavna pravica.'});
+  if(Array.isArray(nextRoles)&&(users[email].roles||[]).includes('Owner')&&!nextRoles.includes('Owner')&&!Object.entries(users).some(([e,u])=>e!==email&&(u.roles||[]).includes('Owner')))return res.status(400).json({error:'Zadnjega Ownerja ni dovoljeno odstraniti.'});
+  if(Array.isArray(nextRoles)&&teams.some(t=>t.leaderEmail===email)&&!nextRoles.includes('vodja'))return res.status(400).json({error:'Uporabnik vodi ekipo. Najprej zamenjaj vodjo ekipe.'});
   if (typeof name === "string") users[email].name = name;
-  if (Array.isArray(roles)) users[email].roles = roles;
+  if (Array.isArray(nextRoles)) users[email].roles = nextRoles;
   saveUsers();
   res.json({ email, name:users[email].name,roles:users[email].roles });
 });
@@ -635,7 +764,14 @@ function projectState(project){
   return 'active';
 }
 app.get("/projects", authRequired, (req,res)=>{
-  let rows=projects.filter(p=>teamAccess.project(req.user,p.id)).filter(p=>hasManagerRole(req.user)||hasAccountantRole(req.user)||!p.locked);
+  if(isTvOnly(req.user)){
+    let rows=projects.filter(p=>p&&p.locked!==true);
+    if(req.query.state&&req.query.state!=='all')rows=rows.filter(p=>projectState(p)===req.query.state);
+    const order={active:0,paused:1,done:2};
+    rows.sort((a,b)=>order[projectState(a)]-order[projectState(b)]);
+    return require('./paging').send(req,res,rows.map(tvProject));
+  }
+  let rows=projects.filter(p=>p.locked!==true||canAccessLockedProject(req.user,p.id)).map(p=>({...p,myTeam:teamAccess.isMyTeamProject(req.user,p.id),teamIds:teamAccess.projectTeamIds(p.id)}));
   if(req.query.state&&req.query.state!=='all')rows=rows.filter(p=>projectState(p)===req.query.state);
   const order={active:0,paused:1,done:2};
   rows.sort((a,b)=>order[projectState(a)]-order[projectState(b)]);
@@ -643,9 +779,13 @@ app.get("/projects", authRequired, (req,res)=>{
 });
 
 app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), createOnce, (req, res) => {
+  thumbnails.stripClientThumbs(req.body);
   const name = String(req.body?.name || "").trim();
   const address = String(req.body?.address || "").trim();
   if (!name) return res.status(400).json({ error: "Manjka name" });
+  let planning;
+  try { planning = teamPlan.takePlanning(req.body || {}); }
+  catch (e) { return res.status(400).json({ error: e.code || "INVALID_PLAN", code: e.code || "INVALID_PLAN" }); }
 
   const proj = {
     id: crypto.randomUUID(),
@@ -655,7 +795,8 @@ app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), createOnce, (
     paused: false,
     status: "active",  
     done: false,
-    objects: []
+    objects: [],
+    ...planning
   };
 
   projects.push(proj);
@@ -664,10 +805,14 @@ app.post("/projects", authRequired, requireRole(["Owner", "CEO"]), createOnce, (
 });
 
 
-app.patch("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
+function updateProject(req, res) {
+  thumbnails.stripClientThumbs(req.body);
   const id = req.params.id;
   const i = projects.findIndex(p => p.id === id);
   if (i === -1) return res.status(404).json({ error: "Ni projekta" });
+  let planning;
+  try { planning = teamPlan.takePlanning(req.body || {}); }
+  catch (e) { return res.status(400).json({ error: e.code || "INVALID_PLAN", code: e.code || "INVALID_PLAN" }); }
 
   const { name, address, locked, paused, status, done, objects } = req.body || {};
   const p = projects[i];
@@ -693,10 +838,13 @@ app.patch("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, re
   if (Array.isArray(objects)) {
     p.objects = objects.map(o => ({ id: String(o?.id || crypto.randomUUID()), name: String(o?.name || "").trim() })).filter(o => o.name);
   }
+  Object.assign(p, planning);
 
   saveProjects();
   res.json(p);
-});
+}
+app.patch("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), updateProject);
+app.put("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), updateProject);
 
 app.delete("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
   const id = req.params.id;
@@ -707,6 +855,180 @@ app.delete("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, r
   res.status(204).end();
 });
 
+// Virtual folders are derived from type/extension only. Nothing is written back to project.files.
+const PHOTO_FOLDER_EXT=new Set(['.jpg','.jpeg','.png','.webp','.heic','.gif','.mp4','.mov']);
+const PLAN_FOLDER_EXT=new Set(['.dwg','.dxf']);
+const THUMB_NAME=/^[0-9a-f-]{36}\.webp$/i;
+function itemExtension(item){
+  for(const raw of [item?.originalName,item?.filename,item?.name,item?.url]){
+    if(typeof raw!=='string'||!raw)continue;
+    const ext=path.extname(raw.split('?')[0].split('#')[0]).toLowerCase();
+    if(ext)return ext;
+  }
+  return '';
+}
+function virtualFolder(item){
+  const ext=itemExtension(item);
+  if(PLAN_FOLDER_EXT.has(ext))return 'Načrti';
+  const type=String(item?.type||item?.mime||'').toLowerCase().split(';')[0].trim();
+  if(type.startsWith('image/')||type.startsWith('video/')||PHOTO_FOLDER_EXT.has(ext))return 'Fotografije';
+  return 'Dokumenti';
+}
+function safeProjectSegment(value){
+  const id=String(value||'');
+  if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id))return '';
+  return id;
+}
+function safeStoredFilename(value){
+  const name=String(value||'');
+  if(!name||name!==path.basename(name)||name.includes('..')||name.startsWith('.'))return '';
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/.test(name))return '';
+  return name;
+}
+function projectDisplayName(raw){
+  let base=uploadPolicy.decodeUploadFilename(raw);
+  if(!base)return 'datoteka';
+  if(base.length>180){
+    const ext=path.posix.extname(base).slice(0,16);
+    base=(base.slice(0,Math.max(1,180-ext.length))+ext).slice(0,180);
+  }
+  return base||'datoteka';
+}
+function presentProjectFile(file){
+  const item={...file,folder:virtualFolder(file)};
+  if(typeof item.originalName==='string'&&item.originalName)item.originalName=projectDisplayName(item.originalName);
+  if(typeof item.name==='string'&&item.name)item.name=projectDisplayName(item.name);
+  return item;
+}
+function ljubljanaDay(ts){
+  const n=Number(ts);
+  if(!Number.isFinite(n)||n<=0)return '';
+  return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(n));
+}
+function exportPeriod(req){
+  const from=ljubljanaDay(req.query.from);
+  const to=ljubljanaDay(req.query.to);
+  if(from&&to&&from!==to)return from+'_'+to;
+  return from||to||'';
+}
+function exportNameParts(req,singular,plural){
+  const project=req.query.projectId?(projects.find(p=>p.id===String(req.query.projectId))?.name||''):'';
+  const person=req.query.email?(users[String(req.query.email)]?.name||String(req.query.email)):'';
+  return [project?singular:plural,project,person,exportPeriod(req)];
+}
+function setExportDisposition(res,parts,ext){
+  const filename=uploadPolicy.exportFilename(parts,ext);
+  res.setHeader('Content-Disposition',uploadPolicy.contentDisposition(filename));
+  return filename;
+}
+function resolveProjectStoredFile(projectId, filename){
+  const id=safeProjectSegment(projectId);
+  const name=safeStoredFilename(filename);
+  if(!id||!name)return null;
+  const root=path.resolve(P.projUploads);
+  const dir=path.resolve(root,id);
+  const file=path.resolve(dir,name);
+  if(!insideDirectory(root,dir)||!insideDirectory(dir,file)||path.basename(file)!==name)return null;
+  return file;
+}
+function projectUploadDir(projectId){
+  const id=safeProjectSegment(projectId);
+  if(!id||!getProjectById(id))return null;
+  const root=path.resolve(P.projUploads);
+  const dir=path.resolve(root,id);
+  if(!insideDirectory(root,dir))return null;
+  return dir;
+}
+const PROJECT_UPLOAD_ERRORS={
+  UPLOAD_TYPE_DENIED:'Ta vrsta datoteke ni dovoljena. Dovoljene so fotografije, načrti DWG/DXF, PDF in Office dokumenti.',
+  UPLOAD_TOO_LARGE:'Datoteka je prevelika. Največja dovoljena velikost je 50 MB.'
+};
+function projectUploadMessages(req,res,next){
+  const send=res.json.bind(res);
+  res.json=body=>{
+    const code=body&&typeof body==='object'&&!Array.isArray(body)?body.error:'';
+    if(PROJECT_UPLOAD_ERRORS[code])return send({error:PROJECT_UPLOAD_ERRORS[code],code});
+    return send(body);
+  };
+  next();
+}
+function ensureProjectUploadTarget(req,res,next){
+  if(!projectUploadDir(req.params.id))return res.status(404).json({error:'Ni projekta'});
+  next();
+}
+function mediaIdOf(ph){
+  if(ph&&ph.id!=null&&String(ph.id)!=='')return String(ph.id);
+  if(typeof ph?.url!=='string')return '';
+  return crypto.createHash('sha256').update(ph.url).digest('hex').slice(0,32);
+}
+function insideDirectory(root,file){
+  const base=path.resolve(root);
+  const resolved=path.resolve(file);
+  const prefix=base.endsWith(path.sep)?base:base+path.sep;
+  return resolved.startsWith(prefix);
+}
+function forbiddenUploadSegment(segment){
+  const name=String(segment||'').toLowerCase();
+  return name.startsWith('finance')||name==='incoming'||name==='generated';
+}
+function resolveJournalUpload(raw){
+  if(typeof raw!=='string'||!raw.startsWith('/uploads/'))return null;
+  const value=raw.split('?')[0].split('#')[0];
+  if(value.includes('\\')||value.includes('\0'))return null;
+  let decoded;
+  try{decoded=decodeURIComponent(value);}catch{return null;}
+  if(decoded.includes('\\')||decoded.includes('\0')||decoded.includes('..'))return null;
+  let again;
+  try{again=decodeURIComponent(decoded);}catch{return null;}
+  if(again!==decoded||again.includes('\0')||again.includes('..')||again.includes('\\'))return null;
+  const normalized=path.posix.normalize(decoded);
+  if(!normalized.startsWith('/uploads/')||normalized.includes('..')||normalized.includes('\\')||normalized.includes('\0'))return null;
+  const relative=normalized.slice('/uploads/'.length).replace(/^\/+/,'');
+  if(!relative||relative.endsWith('/'))return null;
+  const segments=relative.split('/');
+  if(segments.some(seg=>!seg||seg==='.'||seg==='..'||forbiddenUploadSegment(seg)))return null;
+  const root=path.resolve(path.join(DATA_DIR,'uploads'));
+  const resolved=path.resolve(root,...segments);
+  if(!insideDirectory(root,resolved))return null;
+  const fromRoot=path.relative(root,resolved);
+  if(!fromRoot||fromRoot.startsWith('..')||path.isAbsolute(fromRoot)||fromRoot.includes('\0')||fromRoot.split(path.sep).some(forbiddenUploadSegment))return null;
+  return resolved;
+}
+function resolveJournalThumb(thumb){
+  if(typeof thumb!=='string'||thumb.includes('/')||thumb.includes('\\')||thumb.includes('\0')||thumb.includes('..'))return null;
+  if(path.basename(thumb)!==thumb||!THUMB_NAME.test(thumb))return null;
+  const root=path.resolve(path.join(DATA_DIR,'uploads-thumbs'));
+  const resolved=path.resolve(root,thumb);
+  if(!insideDirectory(root,resolved)||path.basename(resolved)!==thumb)return null;
+  return resolved;
+}
+function regularFile(file){
+  try{return !!file&&fs.statSync(file).isFile();}catch{return false;}
+}
+function projectMediaMatches(projectId,mid){
+  const matches=[];
+  for(const job of jobs){
+    if(job.projectId!==projectId||!Array.isArray(job.photos))continue;
+    for(const ph of job.photos){
+      if(ph&&typeof ph==='object'&&mediaIdOf(ph)===mid)matches.push({job,ph});
+    }
+  }
+  return matches;
+}
+function openProjectMedia(req,res){
+  const matches=projectMediaMatches(req.params.id,String(req.params.mid||''));
+  if(!matches.length){res.status(404).json({error:'Ni medija'});return null;}
+  const allowed=matches.find(item=>teamAccess.journal(req.user,item.job));
+  if(!allowed){res.status(403).json({error:'Ni dovoljenja.'});return null;}
+  return allowed.ph;
+}
+function sendProjectFile(res,file,{webp=false,downloadName=''}={}){
+  res.set('X-Content-Type-Options','nosniff');
+  if(webp)res.type('image/webp');
+  else uploadPolicy.applyDownloadHeaders(res,file,downloadName);
+  res.sendFile(file,err=>{if(err&&!res.headersSent)res.status(404).json({error:'Ni datoteke'});});
+}
+
 // MEDIA (slike/video) iz dnevnikov po projektu
 app.get("/projects/:id/media", authRequired, (req, res) => {
   const id = req.params.id;
@@ -714,15 +1036,43 @@ app.get("/projects/:id/media", authRequired, (req, res) => {
     .filter(j => j.projectId === id&&teamAccess.journal(req.user,j))
     .flatMap(j => Array.isArray(j.photos) ? j.photos.map(ph => ({ ...ph, __jts: j.ts, __jmail: j.email })) : [])
     .filter(ph => typeof ph?.url === "string" && (((ph.type || ph.mime || "").startsWith("image/")) || ((ph.type || ph.mime || "").startsWith("video/"))))
-    .map(ph => ({
-      id: ph.id || crypto.randomUUID(),
-      url: ph.url,
-      type: ph.type || ph.mime || "image/*",
-      ts: ph.ts || ph.__jts || Date.now(),
-      by: ph.by || ph.__jmail || ""
-    }))
+    .map(ph => {
+      const mid=mediaIdOf(ph);
+      return {
+        id: mid,
+        url: ph.url,
+        type: ph.type || ph.mime || "image/*",
+        ts: ph.ts || ph.__jts || Date.now(),
+        by: ph.by || ph.__jmail || "",
+        ...(ph.name || ph.originalName ? { name: projectDisplayName(ph.name || ph.originalName) } : {}),
+        thumbUrl: `/projects/${encodeURIComponent(id)}/media/${encodeURIComponent(mid)}/thumb`,
+        fullUrl: `/projects/${encodeURIComponent(id)}/media/${encodeURIComponent(mid)}`,
+        folder: virtualFolder(ph)
+      };
+    })
     .sort((a,b) => b.ts - a.ts);
   require('./paging').send(req,res,list);
+});
+
+app.get("/projects/:id/media/:mid/thumb", authRequired, (req, res) => {
+  const ph=openProjectMedia(req,res);
+  if(!ph)return;
+  const file=resolveJournalThumb(ph.thumb);
+  if(!regularFile(file))return res.status(404).json({error:'Ni sličice'});
+  sendProjectFile(res,file,{webp:true});
+});
+
+app.get("/projects/:id/media/:mid", authRequired, (req, res) => {
+  const ph=openProjectMedia(req,res);
+  if(!ph)return;
+  const file=resolveJournalUpload(ph.url);
+  if(!regularFile(file))return res.status(404).json({error:'Ni datoteke'});
+  let checked;
+  try{checked=uploadPolicy.checkUpload({originalname:path.basename(file),path:file});}
+  catch{return res.status(404).json({error:'Ni datoteke'});}
+  if(!checked.ok)return res.status(403).json({error:'UPLOAD_TYPE_DENIED'});
+  const named=ph.name||ph.originalName;
+  sendProjectFile(res,file,{downloadName:named?projectDisplayName(named):''});
 });
 
 function getProjectById(id){ return projects.find(p=>p.id===id); }
@@ -733,36 +1083,82 @@ app.get("/projects/:id/files", authRequired, (req, res) => {
   const p = getProjectById(req.params.id);
   if(!p) return res.status(404).json({ error: "Ni projekta" });
   ensureProjFilesArray(p);
-  require('./paging').send(req,res,p.files);
+  require('./paging').send(req,res,p.files.map(presentProjectFile));
 });
 
-// UPLOAD (managerji)
-app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja"]), projUpload.array("file", 20), (req, res) => {
-  const p = getProjectById(req.params.id);
+app.get("/projects/:id/files/:fid", authRequired, (req, res) => {
+  const id = safeProjectSegment(req.params.id);
+  const p = id && getProjectById(id);
   if(!p) return res.status(404).json({ error: "Ni projekta" });
   ensureProjFilesArray(p);
+  const meta = p.files.find(f => f && String(f.id) === String(req.params.fid));
+  if(!meta) return res.status(404).json({ error: "Ni datoteke" });
+  const file = resolveProjectStoredFile(id, meta.filename);
+  if(!regularFile(file)) return res.status(404).json({ error: "Ni datoteke" });
+  const named=meta.originalName||meta.name;
+  sendProjectFile(res, file, { downloadName: named ? projectDisplayName(named) : '' });
+});
 
-  const items = (req.files || []).map(f => {
-    const url = `/uploads/projects/${req.params.id}/${f.filename}`;
-    const meta = { id: crypto.randomUUID(), filename: f.filename, originalName: f.originalname, type: f.mimetype, size: f.size, url, by: req.user.email, ts: Date.now() };
-    p.files.push(meta);
-    return meta;
-  });
-  saveProjects();
-  res.status(201).json(items);
+// UPLOAD (managerji in računovodstvo). S1 checkUpload runs inside projUpload.
+// Detached from the Postgres request lock (same as /upload): busboy and sharp drop
+// AsyncLocalStorage, and Express 4 does not catch the rejection from saveProjects().
+app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja","racunovodja","računovodja"]), denyOtherTeamProjectFile, ensureProjectUploadTarget, projectUploadMessages, projUpload.array("file", 20), async (req, res) => {
+  try {
+    const id = safeProjectSegment(req.params.id);
+    const p = id && getProjectById(id);
+    if(!p) return res.status(404).json({ error: "Ni projekta" });
+
+    const prepared = [];
+    for (const f of req.files || []) {
+      const stored = safeStoredFilename(f.filename);
+      const filePath = resolveProjectStoredFile(id, stored);
+      if(!stored || !regularFile(filePath)) continue;
+      const url = `/uploads/projects/${id}/${stored}`;
+      const meta = { id: crypto.randomUUID(), filename: stored, originalName: projectDisplayName(f.originalname), type: f.mimetype, size: f.size, url, by: req.user.email, ts: Date.now() };
+      try {
+        const generated = await thumbnails.createThumbnail(f.path, DATA_DIR);
+        if (generated?.thumb) meta.thumb = generated.thumb;
+      } catch {}
+      prepared.push(meta);
+    }
+    if(!prepared.length) return res.status(400).json({ error: "Izberite datoteko za nalaganje." });
+    const items = await durable.mutate(() => {
+      const project = getProjectById(id);
+      if(!project) {
+        const missing = new Error("Ni projekta");
+        missing.statusCode = 404;
+        throw missing;
+      }
+      ensureProjFilesArray(project);
+      const saved = [];
+      for (const meta of prepared) {
+        project.files.push(meta);
+        saved.push({ ...meta, folder: virtualFolder(meta) });
+      }
+      saveProjects();
+      return saved;
+    });
+    res.status(201).json(items);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (Number(err && err.statusCode) === 404) return res.status(404).json({ error: "Ni projekta" });
+    console.error("POST /projects/:id/files error:", err);
+    res.status(500).json({ error: "Nalaganje ni uspelo." });
+  }
 });
 
 // DELETE file (managerji)
-app.delete("/projects/:id/files/:fid", authRequired, requireRole(["Owner","CEO","vodja"]), (req, res) => {
-  const p = getProjectById(req.params.id);
+app.delete("/projects/:id/files/:fid", authRequired, requireRole(["Owner","CEO","vodja"]), denyOtherTeamWrite, (req, res) => {
+  const id = safeProjectSegment(req.params.id);
+  const p = id && getProjectById(id);
   if(!p) return res.status(404).json({ error: "Ni projekta" });
   ensureProjFilesArray(p);
 
-  const i = p.files.findIndex(f => f.id === req.params.fid);
+  const i = p.files.findIndex(f => f && String(f.id) === String(req.params.fid));
   if(i === -1) return res.status(404).json({ error: "Ni datoteke" });
 
-  const filePath = path.join(P.projUploads, req.params.id, p.files[i].filename);
-  try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch {}
+  const filePath = resolveProjectStoredFile(id, p.files[i].filename);
+  try { if (regularFile(filePath)) fs.unlinkSync(filePath); } catch {}
   p.files.splice(i,1);
   saveProjects();
   res.status(204).end();
@@ -800,7 +1196,7 @@ if (isOwnerOrCEO(req.user)) {
 if(req.query.summary==='1')return res.json({total:visible.length,done:visible.filter(t=>t.done).length});let sorted=visible.filter(t=>!req.query.open||!t.done).filter(t=>!req.query.objectId||!t.objectId||t.objectId===req.query.objectId).sort((a,b)=>Number(a.done)-Number(b.done)||require('../web/task-priority').rank(require('../web/task-priority').effective(a))-require('../web/task-priority').rank(require('../web/task-priority').effective(b))||a.ts-b.ts);require('./paging').send(req,res,sorted);
 });
 
-app.post("/projects/:id/todos", authRequired, createOnce, (req, res) => {
+app.post("/projects/:id/todos", authRequired, denyOtherTeamWrite, createOnce, (req, res) => {
   const text = String(req.body?.text || "").trim();
   if (!text) return res.status(400).json({ error: "Manjka text" });
   const objectId=String(req.body.objectId||'');if(!projects.some(p=>p.id===req.params.id&&(!objectId||(p.objects||[]).some(o=>o.id===objectId))))return res.status(400).json({error:'Izberi veljaven projekt in objekt.'});
@@ -841,6 +1237,16 @@ app.post("/projects/:id/todos", authRequired, createOnce, (req, res) => {
 app.patch("/projects/:id/todos/:tid", authRequired, (req,res)=>{
   const i = todos.findIndex(t=>t.id===req.params.tid && t.projectId===req.params.id);
   if(i===-1) return res.status(404).json({ error:"Ni naloge" });
+  if(otherTeamProject(req.user, req.params.id)){
+    const body=req.body||{};
+    if(Object.keys(body).some(key=>!TODO_COMPLETION_FIELDS.has(key)))return res.status(403).json({error:'Ni dovoljenja.'});
+    const done=completionFlag(body);
+    const reopenError=todoPolicy.transitionError(todos[i],done,Date.now(),req.user);
+    if(reopenError)return res.status(403).json({error:reopenError,code:'TODO_REOPEN_WINDOW_CLOSED'});
+    if(typeof done==='boolean')todoPolicy.setDone(todos[i],done,Date.now(),req.user);
+    saveTodos();
+    return res.json(todos[i]);
+  }
   if(typeof req.body?.text==='string'&&!req.body.text.trim())return res.status(400).json({error:'Vnesi besedilo naloge.'});
   if(!todoPolicy.canEdit(req.user)&&Object.keys(req.body||{}).some(key=>key!=='done'))return res.status(403).json({error:'Študent ne more urejati To-Do nalog.'});
   const reopenError=todoPolicy.transitionError(todos[i],req.body?.done,Date.now(),req.user);
@@ -859,7 +1265,7 @@ app.patch("/projects/:id/todos/:tid", authRequired, (req,res)=>{
   res.json(todos[i]);
 });
 
-app.delete("/projects/:id/todos/:tid", authRequired, requireRole(["Owner","CEO","vodja"]), (req,res)=>{
+app.delete("/projects/:id/todos/:tid", authRequired, requireRole(["Owner","CEO","vodja"]), denyOtherTeamWrite, (req,res)=>{
   const before = todos.length;
   todos = todos.filter(t=>!(t.id===req.params.tid && t.projectId===req.params.id));
   if(before===todos.length) return res.status(404).json({ error:"Ni naloge" });
@@ -923,7 +1329,8 @@ app.get("/materials/stock", authRequired, (req, res) => {
   if (category) list = list.filter(m => String(m.category || "").toLowerCase() === category.toLowerCase());
   if (q) list = list.filter(m => String(m.name || "").toLowerCase().includes(q));
   const selectedIds=new Set(list.map(m=>m.id));
-  list = require('./material-usage').rank(materials,materialTx,jobs).filter(m=>selectedIds.has(m.id));
+  const materialUsage=require('./material-usage');
+  list = materialUsage.sortStock(materialUsage.rank(materials,materialTx,jobs).filter(m=>selectedIds.has(m.id)));
   require('./paging').send(req,res,list,{categories:[...new Set(materials.map(m=>m.category||'Ostalo'))]});
 });
 
@@ -1486,10 +1893,7 @@ app.get("/journals/export", authRequired, requireRole(["Owner","CEO","vodja","ra
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     );
-    res.setHeader(
-      "Content-Disposition",
-      'attachment; filename="dnevniki.xlsx"'
-    );
+    setExportDisposition(res, exportNameParts(req, "Dnevnik", "Dnevniki"), ".xlsx");
     await wb.xlsx.write(res);
     res.end();
   } catch (e) {
@@ -1627,28 +2031,8 @@ app.get("/journals/export-word", authRequired, requireRole(["Owner","CEO","vodja
 </body>
 </html>`;
 
-    // pametno ime datoteke glede na filter
-    let filename = "dnevniki.doc";
-    if (req.query.projectId) {
-      const proj = projects.find(p => p.id === req.query.projectId);
-      if (proj?.name) {
-        filename =
-          "dnevniki_" +
-          proj.name.replace(/[^a-z0-9]+/gi, "_") +
-          ".doc";
-      }
-    } else if (req.query.email) {
-      const u = users[req.query.email];
-      const label = (u?.name || req.query.email)
-        .replace(/[^a-z0-9]+/gi, "_");
-      filename = "dnevniki_" + label + ".doc";
-    }
-
     res.setHeader("Content-Type", "application/msword; charset=utf-8");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${filename}"`
-    );
+    setExportDisposition(res, exportNameParts(req, "Dnevnik", "Dnevniki"), ".doc");
     res.send(html);
   } catch (e) {
     console.error("JOURNALS Word export error:", e);
@@ -1828,10 +2212,7 @@ app.get("/reports/export-excel", authRequired, requireRole(["Owner","CEO","vodja
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     );
-    res.setHeader(
-      "Content-Disposition",
-      'attachment; filename="porocila.xlsx"'
-    );
+    setExportDisposition(res, exportNameParts(req, "Poročilo", "Poročila"), ".xlsx");
     await wb.xlsx.write(res);
     res.end();
   } catch (e) {
@@ -1941,10 +2322,7 @@ app.get("/reports/export-word", authRequired, requireRole(["Owner","CEO","vodja"
 </html>`;
 
     res.setHeader("Content-Type", "application/msword; charset=utf-8");
-    res.setHeader(
-      "Content-Disposition",
-      'attachment; filename="porocila.doc"'
-    );
+    setExportDisposition(res, exportNameParts(req, "Poročilo", "Poročila"), ".doc");
     res.send(html);
   } catch (e) {
     console.error("REPORTS Word export error:", e);
@@ -2120,8 +2498,33 @@ function upsertMaterialsFromLogs(mats){
   if (changed) saveMaterials();
 }
 
+function restoreStoredThumbs(incoming, existing) {
+  const stored = new Map();
+  const seen = new WeakSet();
+  const visit = node => {
+    if (!node || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (typeof node.url === 'string' && typeof node.thumb === 'string' && thumbnails.THUMB_NAME_RE.test(node.thumb)) stored.set(node.url, node.thumb);
+    for (const key of Object.keys(node)) visit(node[key]);
+  };
+  visit(existing);
+  const list = Array.isArray(incoming) ? incoming : [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.url !== 'string') continue;
+    // Client thumbs are already stripped. Prior journal photos win; otherwise the upload index.
+    const thumb = stored.get(item.url) || thumbnails.lookupUploadThumb(DATA_DIR, item.url);
+    if (thumb) item.thumb = thumb;
+  }
+  return list;
+}
+
 app.post("/jobs", authRequired, (req, res) => {
   // NOTE: dateISO omogoÄŤa vnos za pretekli datum (YYYY-MM-DD)
+  thumbnails.stripClientThumbs(req.body);
   let fields;
   try { fields = journalFields(prepareJournalMaterials(req.body || {}, {email:req.user.email,canUseOwn:contractor(req.user),companyPrice:companyJournalPrice}), projects); }
   catch(e){ return res.status(400).json({error:e.message}); }
@@ -2130,11 +2533,9 @@ app.post("/jobs", authRequired, (req, res) => {
   if (!projectId || !activity) return res.status(400).json({ error: "Manjka projectId ali activity" });
   if(!Number.isFinite(Number(hours))||Number(hours)<=0||Number(hours)>24)return res.status(400).json({error:'Vnesi veljavno število ur (več kot 0 in največ 24).'});
 
-  if(!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
-  const isMgr = hasManagerRole(req.user);
-  if (!isMgr && isProjectLocked(projectId)) {
-    return res.status(403).json({ error: "Projekt je zaklenjen." });
-  }
+  const targetProject=projects.find(p=>p.id===projectId);
+  if(targetProject&&targetProject.locked===true&&!canAccessLockedProject(req.user,projectId))return res.status(403).json({error:'PROJECT_LOCKED'});
+  if(!(targetProject&&targetProject.locked!==true)&&!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
 
   const email = req.user.email;
   const employee = users[email]?.name || email;
@@ -2151,6 +2552,8 @@ app.post("/jobs", authRequired, (req, res) => {
 
   const service=centralCatalog.items.find(c=>c.id===req.body?.serviceCatalogId&&c.kind!=='MATERIAL'&&['h','ura'].includes(c.uom.toLowerCase()))||centralCatalog.items.find(c=>c.defaultWorkRate);
   if(req.body?.serviceCatalogId&&service?.id!==req.body.serviceCatalogId)return res.status(400).json({error:'Izbrana storitev ne obstaja v centralnem ceniku.'});
+  const prior = jobs.find(j => journalGrouping.sameInterval({ email, projectId, dateISO: dateISO || journalDay({ ts: tsVal }), ts: tsVal, timeFrom: String(timeFrom || ''), timeTo: String(timeTo || '') }, j));
+  const photos = restoreStoredThumbs(Array.isArray(photosBody) ? photosBody : [], prior && prior.photos);
   const item = {
     id: crypto.randomUUID(),
     projectId,
@@ -2161,9 +2564,9 @@ app.post("/jobs", authRequired, (req, res) => {
     hours: Number(hours || 0),
     timeFrom: String(timeFrom || ""),
     timeTo: String(timeTo || ""),
-    serviceCatalogId:service?.id||'',serviceName:service?.name||'',serviceRate:service?.activePrice??0,serviceVat:service?.vat??22,
-    materials: Array.isArray(mats) ? mats.map(m=>{if(m.ownership==='own')return m;const hit=materials.find(x=>x.id===m.id||x.name===m.name);return {...m,price:m.price??(hit?catalogMaterial(hit).price:0)};}) : [],
-    photos: Array.isArray(photosBody) ? photosBody : [],
+    serviceCatalogId:service?.id||'',serviceName:service?.name||'',serviceRate:Number.isFinite(Number(service?.activePrice))?Number(service.activePrice):null,serviceVat:service?.vat??22,
+    materials: Array.isArray(mats) ? mats.map(m=>{if(m.ownership==='own')return m;const hit=materials.find(x=>x.id===m.id||x.name===m.name);const listed=m.price??(hit?catalogMaterial(hit).price:undefined);return {...m,price:Number.isFinite(Number(listed))?Number(listed):null};}) : [],
+    photos,
     email,
     employee,
     ts: tsVal,
@@ -2201,7 +2604,7 @@ app.get("/jobs", authRequired, (req, res) => {
   const myEmail = req.user.email;
 
   let list = jobs
-    .filter(j => teamAccess.journal(req.user,j))
+    .filter(j => teamAccess.journal(req.user,j) || canReadOwnJob(req.user,j))
     .filter(j => j.ts >= from && j.ts <= to)
     .filter(j => !projectId || j.projectId === projectId);
 
@@ -2224,6 +2627,7 @@ app.get("/jobs", authRequired, (req, res) => {
 
 app.put("/jobs/:id", authRequired, (req, res) => {
   try {
+    if (typeof thumbnails !== 'undefined') thumbnails.stripClientThumbs(req.body);
     const id = req.params.id;
     const idx = jobs.findIndex(j => j.id === id);
     if (idx === -1) return res.status(404).json({ error: "Dnevnik ne obstaja" });
@@ -2234,16 +2638,18 @@ app.put("/jobs/:id", authRequired, (req, res) => {
     if (!admin && !owner) return res.status(403).json({ error: "Ni dovoljenja" });
 
     const { projectId, objectId, activity, hours, materials: mats, photos, dateISO, timeFrom, timeTo } = req.body || {};
-    if(projectId&&!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
+    if(isProjectLocked(j.projectId)&&!canAccessLockedProject(req.user,j.projectId))return res.status(403).json({error:'PROJECT_LOCKED'});
+    if(typeof projectId==='string'&&projectId.trim()){
+      const nextId=projectId.trim();
+      if(isProjectLocked(nextId)&&!canAccessLockedProject(req.user,nextId))return res.status(403).json({error:'PROJECT_LOCKED'});
+      const unlocked=projects.some(p=>p.id===nextId&&p.locked!==true);
+      if(!teamAccess.project(req.user,nextId)&&!(owner&&unlocked))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
+    }
     if(dateISO&&!validDate(dateISO.trim()))return res.status(400).json({error:'Neveljaven datum dnevnika.'});
     let fields;
     try { fields = journalFields(prepareJournalMaterials({...j,...req.body}, {email:j.email,canUseOwn:contractor(users[j.email])||(j.materials||[]).some(m=>m.ownership==='own'),companyPrice:companyJournalPrice}), projects, { allowHistoricalProject: !projectId || projectId === j.projectId }); }
     catch(e){ return res.status(400).json({error:e.message}); }
     const oldMats = Array.isArray(j.materials) ? JSON.parse(JSON.stringify(j.materials)) : [];
-
-    if (!admin && projectId && isProjectLocked(projectId)) {
-      return res.status(403).json({ error: "Projekt je zaklenjen." });
-    }
 
     const updatedSlot={...j,...req.body,email:j.email,projectId:projectId||j.projectId};
     const collision=jobs.find(other=>other.id!==j.id&&journalGrouping.sameInterval(updatedSlot,other));
@@ -2260,7 +2666,7 @@ app.put("/jobs/:id", authRequired, (req, res) => {
     if (typeof timeTo === "string") j.timeTo = timeTo.trim();
     if (typeof hours !== "undefined" && !Number.isNaN(Number(hours))) j.hours = Number(hours);
     if (Array.isArray(mats)) j.materials = mats;
-    if (Array.isArray(photos)) j.photos = photos;
+    if (Array.isArray(photos)) j.photos = typeof restoreStoredThumbs === 'function' ? restoreStoredThumbs(photos, j.photos) : photos;
     if (fields) Object.assign(j, fields);
     if(duplicateReview.audit.length)j.materialDuplicateReviews=[...(j.materialDuplicateReviews||[]),...duplicateReview.audit.map(a=>({...a,reviewedBy:req.user.email}))];
 
@@ -2290,6 +2696,7 @@ app.delete("/jobs/:id", authRequired, (req, res) => {
     const admin = hasManagerRole(req.user);
     const owner = j.email === req.user.email;
     if (!admin && !owner) return res.status(403).json({ error: "Ni dovoljenja" });
+    if(isProjectLocked(j.projectId)&&!canAccessLockedProject(req.user,j.projectId))return res.status(403).json({error:'PROJECT_LOCKED'});
 
     const oldMats = Array.isArray(j.materials) ? JSON.parse(JSON.stringify(j.materials)) : [];
 
@@ -2306,7 +2713,19 @@ app.delete("/jobs/:id", authRequired, (req, res) => {
 
 // ---- upload fotografij ----
 app.post("/upload", authRequired, upload.array("photos", 10), async (req, res) => {
-  const files = (req.files || []).map(f => ({ url: `/uploads/${f.filename}`, name: f.originalname || f.filename, size: f.size, mime: f.mimetype }));
+  const files = [];
+  for (const f of req.files || []) {
+    const fileUrl = `/uploads/${f.filename}`;
+    const item = { url: fileUrl, name: projectDisplayName(f.originalname), size: f.size, mime: f.mimetype };
+    try {
+      const generated = await thumbnails.createThumbnail(f.path, DATA_DIR);
+      if (generated?.thumb) {
+        item.thumb = generated.thumb;
+        thumbnails.recordUploadThumb(DATA_DIR, fileUrl, generated.thumb);
+      }
+    } catch {}
+    files.push(item);
+  }
   res.json({ files });
 });
 
@@ -2402,12 +2821,31 @@ function ensurePlanItemId(it){
   return { ...it, id: it?.id || crypto.randomUUID(), people: Array.isArray(it?.people) ? it.people.map(toEmailLike) : [] };
 }
 
+function workplanYearMonth(start) {
+  if (typeof start !== "string") return "";
+  const match = /^(\d{4}-(?:0[1-9]|1[0-2]))(?:-(?:0[1-9]|[12]\d|3[01]))?$/.exec(start);
+  if (!match) return "";
+  const yearMonth = match[1];
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth) ? yearMonth : "";
+}
+
 app.get("/workplan/month", authRequired, (req, res) => {
   try {
     const { start } = req.query;
     if (!start) return res.status(400).json({ error: "Manjka parameter start" });
-    const yearMonth = String(start).slice(0, 7);
+    const yearMonth = workplanYearMonth(start);
+    if (!yearMonth) return res.status(400).json({ error: "INVALID_MONTH" });
     const planFile = path.join(P.workplans, `plan-${yearMonth}.json`);
+    if(isTvOnly(req.user)){
+      const raw=fs.existsSync(planFile)?JSON.parse(fs.readFileSync(planFile,'utf8')):{days:{}};
+      const source=raw&&raw.days&&typeof raw.days==='object'&&!Array.isArray(raw.days)?raw.days:{};
+      const days={};
+      for(const dayKey of Object.keys(source)){
+        const items=Array.isArray(source[dayKey])?source[dayKey]:[];
+        days[dayKey]=items.filter(it=>!projects.some(p=>p&&p.id===it?.projectId&&p.locked===true)).map(tvPlanItem);
+      }
+      return res.json({days});
+    }
     if (fs.existsSync(planFile)) {
       const raw = JSON.parse(fs.readFileSync(planFile, "utf8"));
       if (raw && raw.days) {
@@ -2443,6 +2881,7 @@ app.put("/workplan/month", authRequired, (req, res) => {
     const isManager = hasManagerRole(req.user);
     if(teamPolicy.leaderRole(req.user)&&teamAccess.led(req.user).length){
       try{
+        for(const items of Object.values(days))for(const item of items||[])if(projects.some(p=>p.id===item?.projectId&&p.locked===true))return res.status(403).json({error:'PROJECT_LOCKED'});
         for(const items of Object.values(days))for(const item of items||[])if(!item.id)item.id=crypto.randomUUID();
         const merged=teamAccess.mergePlan(req.user,current,days,yearMonth);writeJSON(planFile,merged);return res.json({success:true,mode:'team-merge'});
       }catch(e){return res.status(403).json({error:e.message});}
@@ -2460,6 +2899,14 @@ app.put("/workplan/month", authRequired, (req, res) => {
 
     // zaposleni: posodobijo samo svoj status
     const email = req.user.email.toLowerCase();
+    for (const dayKey of Object.keys(days || {})) {
+      const incomingArr = Array.isArray(days[dayKey]) ? days[dayKey] : [];
+      const existingArr = Array.isArray(current.days[dayKey]) ? current.days[dayKey] : [];
+      for (const inc of incomingArr) {
+        const ex = existingArr.find(item => item?.id && item.id === inc?.id);
+        if (ex && projects.some(p => p.id === ex.projectId && p.locked === true)) return res.status(403).json({ error: "PROJECT_LOCKED" });
+      }
+    }
     const merged = { days: { ...current.days } };
     for (const dayKey of Object.keys(days || {})) {
       const incomingArr = Array.isArray(days[dayKey]) ? days[dayKey] : [];
@@ -2491,6 +2938,110 @@ app.put("/workplan/month", authRequired, (req, res) => {
   } catch (e) {
     console.error("PUT /workplan/month error:", e);
     res.status(500).json({ error: "Napaka pri shranjevanju plana" });
+  }
+});
+
+function readPlanRange(from, to) {
+  const days = {};
+  const months = [];
+  for (const date of teamPlan.eachDate(from, to)) {
+    const month = teamPlan.monthKey(date);
+    if (!months.includes(month)) months.push(month);
+  }
+  for (const month of months) {
+    const raw = readJSON(path.join(P.workplans, "plan-" + month + ".json"), null);
+    const stored = raw && raw.days && typeof raw.days === "object" && !Array.isArray(raw.days) ? raw.days : null;
+    if (!stored) continue;
+    for (const date of Object.keys(stored)) {
+      if (date < from || date > to || !teamPlan.isIsoDate(date)) continue;
+      days[date] = stored[date];
+    }
+  }
+  return days;
+}
+function planError(res, error) {
+  if (!error || !error.status) {
+    console.error("team-plan", error);
+    return res.status(500).json({ error: "PLAN_FAILED" });
+  }
+  return res.status(error.status).json({ error: error.code || "INVALID_PLAN", code: error.code || "INVALID_PLAN" });
+}
+function projectClosedForPlan(project) {
+  const status = String(project && (project.status || project.state) || "").toLowerCase();
+  return !!(project && (project.completed || project.done || status === "done" || status === "completed" || status === "zaključen"));
+}
+function openTeamPlanTodos(list, projectList) {
+  const projectsById = new Map();
+  for (const project of Array.isArray(projectList) ? projectList : []) {
+    if (!project || project.id == null || project.locked === true || projectClosedForPlan(project)) continue;
+    projectsById.set(String(project.id), project);
+  }
+  const open = [];
+  for (const todo of Array.isArray(list) ? list : []) {
+    if (!todo || typeof todo !== "object" || Array.isArray(todo)) continue;
+    if (todo.done === true || todo.completed === true) continue;
+    const status = String(todo.status || todo.state || "").toLowerCase();
+    if (status === "done" || status === "completed") continue;
+    const projectId = todo.projectId == null ? "" : String(todo.projectId);
+    if (!projectsById.has(projectId)) continue;
+    const item = { projectId, priority: typeof todo.priority === "string" ? todo.priority : "" };
+    if (typeof todo.objectId === "string") item.objectId = todo.objectId;
+    open.push(item);
+  }
+  return open;
+}
+app.post("/workplan/team-plan/propose", authRequired, (req, res) => {
+  if (!isOwnerOrCEO(req.user)) return res.status(403).json({ error: "Ni dovoljenja" });
+  try {
+    const body = req.body || {};
+    const range = teamPlan.assertRange(body.from, body.to);
+    const existingDays = readPlanRange(range.from, range.to);
+    const safeLeaves = (leaves || []).map(leave => ({ email: leave && leave.email, status: leave && leave.status, from: leave && leave.from, to: leave && leave.to }));
+    const proposal = {
+      from: range.from,
+      to: range.to,
+      projectIds: body.projectIds,
+      keepExisting: body.keepExisting,
+      mode: body.mode
+    };
+    if (body && Object.prototype.hasOwnProperty.call(body, "crewByProject")) proposal.crewByProject = body.crewByProject;
+    res.json(teamPlan.propose(proposal, {
+      projects,
+      teams,
+      users,
+      leaves: safeLeaves,
+      existingDays,
+      todos: openTeamPlanTodos(todos, projects)
+    }));
+  } catch (error) {
+    planError(res, error);
+  }
+});
+app.post("/workplan/team-plan/apply", authRequired, (req, res) => {
+  if (!isOwnerOrCEO(req.user)) return res.status(403).json({ error: "Ni dovoljenja" });
+  try {
+    const ready = teamPlan.buildApply(req.body || {}, { projects, users, loadExisting: readPlanRange });
+    const months = ready.mode === "merge"
+      ? [...new Set(Object.keys(ready.days).map(date => teamPlan.monthKey(date)))]
+      : [...new Set(ready.dates.map(date => teamPlan.monthKey(date)))];
+    let daysUpdated = 0;
+    for (const month of months) {
+      const file = path.join(P.workplans, "plan-" + month + ".json");
+      const current = readJSON(file, { days: {} });
+      const base = current && typeof current === "object" && !Array.isArray(current) ? current : { days: {} };
+      const days = base.days && typeof base.days === "object" && !Array.isArray(base.days) ? { ...base.days } : {};
+      const monthDates = ready.mode === "merge" ? Object.keys(ready.days).filter(date => teamPlan.monthKey(date) === month) : ready.dates.filter(date => teamPlan.monthKey(date) === month);
+      for (const date of monthDates) {
+        const incoming = (ready.days[date] || []).map(ensurePlanItemId);
+        if (ready.mode === "merge") days[date] = (Array.isArray(days[date]) ? days[date] : []).concat(incoming);
+        else days[date] = incoming;
+        daysUpdated += 1;
+      }
+      writeJSON(file, { ...base, days });
+    }
+    res.json({ ok: true, monthsUpdated: months, daysUpdated });
+  } catch (error) {
+    planError(res, error);
   }
 });
 
@@ -2534,6 +3085,8 @@ const saveFinReceived = () => writeJSON(FIN.received, finReceived);
 const saveFinLearned = () => writeJSON(FIN.learned, finLearned);
 
 const FIN_DOC_TYPES = new Set(["invoice", "proforma", "advance", "credit", "offer", "internal"]);
+// Separate official series. Invoice stays unprefixed; the others use one letter so numbers cannot collide.
+const FIN_DOC_SERIES = {invoice:'', proforma:'P', advance:'A', credit:'D', offer:'O', internal:'I'};
 function normalizeFinDocType(type){
   const t = String(type || "invoice").toLowerCase();
   if(t.includes("pred") || t === "proforma") return "proforma";
@@ -2544,26 +3097,64 @@ function normalizeFinDocType(type){
   return "invoice";
 }
 function parseFinDocNo(no){
-  const m = String(no || "").trim().match(/^(\d{1,6})\/(\d{4})$/);
-  return m ? { seq: Number(m[1]), year: Number(m[2]) } : null;
+  const m = String(no || "").trim().match(/^([A-Z]?)(\d+)\/(\d{4})$/);
+  if(!m) return null;
+  const seq = Number(m[2]), year = Number(m[3]);
+  if(!Number.isInteger(seq)||seq<1||!Number.isInteger(year)) return null;
+  return { prefix:m[1], seq, year };
+}
+function formatFinDocNo(type, seq, year){
+  const prefix = FIN_DOC_SERIES[normalizeFinDocType(type)] || '';
+  return prefix + String(seq).padStart(3,'0') + '/' + String(year);
+}
+function finDocDraft(d){return String(d?.status||'').toLowerCase()==='osnutek';}
+function finDocYear(d){
+  const date = String(d?.date||'');
+  if(!require('./journal-date').validDate(date)) return null;
+  const year = Number(date.slice(0,4));
+  return year>=2000&&year<=2199 ? year : null;
+}
+function maxSeriesSeq(docs, prefix, year, ignoreIds){
+  let max = 0;
+  for(const d of docs||[]){
+    if(d?.external===true||finDocDraft(d)||ignoreIds?.has(d.id)) continue;
+    const parsed = parseFinDocNo(d.no||d.number||d.docNo);
+    if(parsed&&parsed.prefix===prefix&&parsed.year===year&&parsed.seq>max) max=parsed.seq;
+  }
+  return max;
 }
 function syncFinanceCountersFromDocs(){
   finSettings.docCounters ||= {};
   for(const type of FIN_DOC_TYPES) finSettings.docCounters[type] ||= {};
   for(const d of finDocs || []){
+    if(d.external===true) continue;
     const type = normalizeFinDocType(d.type || d.docType);
     const parsed = parseFinDocNo(d.no || d.number || d.docNo);
-    if(!parsed) continue;
+    if(!parsed||parsed.prefix!==(FIN_DOC_SERIES[type]||'')) continue;
     const prev = Number(finSettings.docCounters[type][parsed.year] || 0);
     finSettings.docCounters[type][parsed.year] = Math.max(prev, parsed.seq);
   }
+}
+let financeWriteTail = Promise.resolve();
+function withFinanceWrite(fn){
+  const run = financeWriteTail.then(fn, fn);
+  financeWriteTail = run.then(()=>{}, ()=>{});
+  return run;
+}
+function nextObrNumber(list, year){
+  let max = 0;
+  for(const row of list||[]){
+    const m = String(row.number||'').match(new RegExp('^OBR-'+year+'-(\\d+)$'));
+    if(m) max = Math.max(max, Number(m[1]));
+  }
+  return `OBR-${year}-${String(max+1).padStart(4,'0')}`;
 }
 function normalizeFinanceDocs(list){
   // Never silently discard historical records that happen to share a number.
   return (Array.isArray(list) ? list : []).map(d => ({ ...d, type: normalizeFinDocType(d.type || d.docType) }));
 }
 function financeAccess(req,res,next){
-  if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin','racunovodja','računovodja','finance'].includes(r)))return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
+  if(!req.user.roles.some(r=>['Owner','CEO','racunovodja','računovodja','finance'].includes(r)))return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
   return FINANCE_REQUIRE_2FA?finance2faRequired(req,res,next):next();
 }
 
@@ -2602,15 +3193,25 @@ app.get("/finance/docs/:id", authRequired, financeAccess, (req,res)=>{
   if(!d) return res.status(404).json({ error: "Dokument ne obstaja" });
   res.json(d);
 });
-app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>(async()=>{
+app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanceWrite(async()=>{
   if(!Array.isArray(req.body)) return res.status(400).json({error:'Pričakovan seznam dokumentov.'});
   const incoming = normalizeFinanceDocs(req.body);
   if(new Set(incoming.map(d=>d.id)).size!==incoming.length)return res.status(400).json({error:'Podvojeni ID dokumenta.'});
   if(finDocs.some(old=>!incoming.some(d=>d.id===old.id)))return res.status(400).json({error:'Seznam dokumentov se je spremenil. Osveži Finance pred shranjevanjem.'});
   for(const d of incoming){
+    const old=finDocs.find(x=>x.id===d.id);
+    const track=String(d.type||'');
+    if((track!=='invoice'&&track!=='internal')||String(d.status||'').toLowerCase()==='osnutek'||(old&&String(old.status||'').toLowerCase()!=='osnutek'))continue;
+    const ids=new Set((d.sourceJobIds||[]).map(String));if(ids.size!==(d.sourceJobIds||[]).length)return res.status(400).json({error:'Dokument vsebuje isti dnevnik večkrat.'});
+    const other=incoming.find(x=>x.id!==d.id&&finJobBillingDoc(x,track)&&(x.sourceJobIds||[]).some(id=>ids.has(String(id))));
+    if(other)return res.status(400).json({error:`Dnevniki so že obračunani v dokumentu ${other.no||other.id}. Odstrani jih ali storniraj drugi dokument.`});
+  }
+  const freshIssue=new Set(incoming.filter(d=>{if(d.external===true||finDocDraft(d))return false;const old=finDocs.find(x=>x.id===d.id);return !old||finDocDraft(old);}).map(d=>d.id));
+  for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);d.pdfArchive=old?.pdfArchive;
     if(old && old.status && String(old.status).toLowerCase()!=='osnutek'){
       if(String(d.status||'').toLowerCase()==='osnutek')return res.status(400).json({error:'Izdanega dokumenta ni dovoljeno vrniti v osnutek.'});
+      if(d.external!==true&&old.external!==true&&String(d.no??'')!==String(old.no??''))return res.status(400).json({error:'Številke izdanega dokumenta ni dovoljeno spreminjati.'});
       const status=d.status,paidDate=d.paidDate;Object.assign(d,structuredClone(old),{status,paidDate:paidDate??old.paidDate});
       d.items=old.items;d.totals=old.totals;d.settingsSnapshot=old.settingsSnapshot;d.priceSnapshot=old.priceSnapshot;d.sourceKey=old.sourceKey;d.advanceDocIds=old.advanceDocIds;d.taxManualReview=old.taxManualReview;d.taxProfile=old.taxProfile;d.ddvClause=old.ddvClause;
     } else if(String(d.status||'').toLowerCase()!=='osnutek'){
@@ -2621,9 +3222,22 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>(async()=>
         d.taxManualReview={at:Date.now(),by:req.user.email,reason:String(d.taxManualReason).trim(),items:tax.map(i=>({id:i.id,vat:i.tax.vat}))};
       }
       d.items=require('./v5-core').applyAdvances({...d,items:tax.map(i=>({...i,vat:i.tax.vat}))},incoming).items;d.ddvClause=require('./v5-core').taxClause(d.items);d.taxReview=false;d.taxRulesVersion='SI-2026-reviewed-input-v1';
-      const sums=d.items.reduce((t,i)=>{const net=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100)/100;if(!Number.isFinite(net)||Number(i.qty)<=0||(Number(i.price)<0&&!i.advanceDeduction)||Number(i.discount||0)<0||Number(i.discount||0)>100)throw new Error('Neveljavna postavka dokumenta.');const vat=Math.round(net*i.vat)/100;return {net:t.net+net,vat:t.vat+vat,gross:t.gross+net+vat};},{net:0,vat:0,gross:0});
-      d.totals=Object.fromEntries(Object.entries(sums).map(([k,v])=>[k,Math.round(v*100)/100]));d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
+      d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
+      if(d.external===true) continue;
+      const year=finDocYear(d);if(!year)return res.status(400).json({error:'Neveljaven datum dokumenta.'});
+      const type=normalizeFinDocType(d.type),prefix=FIN_DOC_SERIES[type]||'';
+      d.no=formatFinDocNo(type, maxSeriesSeq(incoming, prefix, year, freshIssue)+1, year);
+      freshIssue.delete(d.id);
     }
+  }
+  for(const d of incoming)if(finDocDraft(d))d.no='';
+  const issuedNumbers=new Set();
+  for(const d of incoming){
+    if(d.external===true||finDocDraft(d)) continue;
+    const parsed=parseFinDocNo(d.no);if(!parsed) continue;
+    const key=parsed.prefix+'|'+parsed.year+'|'+parsed.seq;
+    if(issuedNumbers.has(key))return res.status(409).json({error:'DUPLICATE_NUMBER'});
+    issuedNumbers.add(key);
   }
   for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length)d.items=require('./v5-core').applyAdvances(d,incoming).items;
   for(const d of incoming){const old=finDocs.find(x=>x.id===d.id),copy=x=>{const r={...x};delete r.pdfArchive;return JSON.stringify(r);};if(!old||copy(old)!==copy(d)||!d.pdfArchive)await archiveFinancePdf('document',d);}
@@ -2633,7 +3247,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>(async()=>
   saveFinSettings();
   logFinance("put_docs", { by:req.user.email, count: finDocs.length });
   res.json(finDocs);
-})().catch(next));
+}).catch(next));
 
 app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(finSettings || {}));
 app.put("/finance/settings", authRequired, financeAccess, (req,res)=>{
@@ -2651,16 +3265,9 @@ app.get("/finance/next-number", authRequired, financeAccess, (req,res)=>{
   const type = normalizeFinDocType(req.query.type);
   const year = Number(req.query.year || new Date().getFullYear());
   if(!Number.isInteger(year)||year<2000||year>2199)return res.status(400).json({error:"Neveljavno leto dokumenta."});
-  syncFinanceCountersFromDocs();
-  finSettings.docCounters ||= {};
-  finSettings.docCounters[type] ||= {};
-  const prev = Number(finSettings.docCounters[type][year] || 0);
-  const next = prev + 1;
-  finSettings.docCounters[type][year] = next;
-  saveFinSettings();
-  const no = String(next).padStart(3,"0") + "/" + String(year);
-  logFinance("next_number", { by:req.user.email, type, year, no });
-  res.json({ no, seq: next, year, type });
+  const seq = maxSeriesSeq(finDocs, FIN_DOC_SERIES[type]||'', year) + 1;
+  const no = formatFinDocNo(type, seq, year);
+  res.json({ no, seq, year, type, preview:true });
 });
 
 
@@ -2680,14 +3287,7 @@ app.get("/finance/transactions", authRequired, financeAccess, (req,res)=> res.js
 app.put("/finance/transactions", authRequired, financeAccess, (req,res)=>{ if(!Array.isArray(req.body)||req.body.some(t=>!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||!require('./journal-date').validDate(t.date)||t.accountId&&!finAccounts.some(a=>a.id===t.accountId&&a.currency===(t.currency||'EUR'))))return res.status(400).json({error:'Preveri znesek, datum in poslovni račun transakcije.'});finTransactions=req.body; saveFinTransactions(); res.json(finTransactions); });
 const finReceivedUploadDir = path.join(DATA_DIR, "uploads", "finance-received");
 fs.mkdirSync(finReceivedUploadDir, { recursive:true });
-const finReceivedUpload = multer({
-  storage: multer.diskStorage({
-    destination:(req,file,cb)=>cb(null,finReceivedUploadDir),
-    filename:(req,file,cb)=>cb(null,`${Date.now()}-${crypto.randomBytes(5).toString("hex")}.pdf`)
-  }),
-  limits:{ fileSize:25*1024*1024, files:1 },
-  fileFilter:(req,file,cb)=>cb(null, file.mimetype === "application/pdf" || String(file.originalname||"").toLowerCase().endsWith(".pdf"))
-});
+const finReceivedUpload = uploadPolicy.createUploader((req, file, cb) => cb(null, finReceivedUploadDir));
 function isoDateFromInvoice(v){
   const m=String(v||"").match(/\b(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})\b/);
   return m ? `${m[3]}-${String(m[2]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}` : "";
@@ -2713,13 +3313,12 @@ app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUp
     let text=""; let parser="local"; let analysisError="";
     try { text=await imports.documentText(req.file); } catch(e) { parser="unavailable"; analysisError=e.message; }
     let data=extractInvoiceText(text);
-    if(aiProvider.status().configured){ try{ const ai=await openAIJson('Analiziraj prejeti račun slovenskega podjetja. Vrni SAMO JSON z: supplier, vatId, no, date YYYY-MM-DD, dueDate YYYY-MM-DD, amount, vatAmount, net, iban, reference, category, projectHint. Ne ugibaj podatkov, ki jih ni.',[req.file],'invoice'); data={...data,...Object.fromEntries(Object.entries(ai||{}).filter(([k,v])=>v!==null&&v!==''))}; parser=aiProvider.status().provider; }catch(e){ analysisError=e.message; } }
     const learned=aiRules.filter(r=>r.supplier&&r.supplier.toLowerCase()===String(data.supplier||'').toLowerCase());
     for(const rule of learned){if(rule.category)data.category=rule.category;if(rule.projectId)data.projectId=rule.projectId;}
     const known=(finCustomers||[]).find(c=>data.vatId && String(c.vatId||"").replace(/\s/g,"").toUpperCase()===data.vatId);
     if(known) data.supplier=known.name||data.supplier;
     const filled=[data.supplier,data.vatId,data.no,data.date,data.dueDate,data.amount,data.iban].filter(Boolean).length;
-    res.json({...data,source:"pdf",sourceFile:`/uploads/finance-received/${req.file.filename}`,analysisConfidence:Math.round(filled/7*100),analysisMessage: analysisError ? "Analiza: "+analysisError+". Preverite podatke ročno." : ['groq','own-server'].includes(parser) ? `AI je analiziral račun. Pred shranjevanjem preveri podatke.` : parser==="unavailable" ? "PDF je shranjen, vendar PDF analizator na strežniku še ni nameščen. Po namestitvi odvisnosti pdf-parse bo analiza delovala samodejno." : `Samodejno prepoznanih ${filled}/7 ključnih polj (${Math.round(filled/7*100)} %). Pred shranjevanjem preveri podatke.`});
+    res.json({...data,source:"pdf",sourceFile:`/uploads/finance-received/${req.file.filename}`,analysisConfidence:Math.round(filled/7*100),analysisMessage: analysisError ? "Analiza: "+analysisError+". Preverite podatke ročno." : parser==="unavailable" ? "PDF je shranjen, vendar PDF analizator na strežniku še ni nameščen. Po namestitvi odvisnosti pdf-parse bo analiza delovala samodejno." : `Samodejno prepoznanih ${filled}/7 ključnih polj (${Math.round(filled/7*100)} %). Pred shranjevanjem preveri podatke.`});
   }catch(e){ res.status(500).json({error:"PDF_ANALYSIS_FAILED",message:e.message}); }
 });
 
@@ -2748,11 +3347,13 @@ app.post('/finance/work-settlements',authRequired,financeAccess,async(req,res)=>
     const report=buildSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
     if(!report.work.length&&!report.adjustments.length)return res.status(400).json({error:'Za izbrane filtre ni dnevnikov.'});
     if(report.issues.length)return res.status(400).json({error:report.issues[0],issues:report.issues});
-    const year=new Date().getFullYear(), seq=workSettlements.filter(s=>s.number?.startsWith('OBR-'+year+'-')).length+1;
-    Object.assign(report,{id:crypto.randomUUID(),number:`OBR-${year}-${String(seq).padStart(4,'0')}`,createdAt:Date.now(),createdBy:req.user.email});
-    await archiveFinancePdf('settlement',report);
-    const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;
-    res.status(201).json(report);
+    await withFinanceWrite(async()=>{
+      const year=new Date().getFullYear();
+      Object.assign(report,{id:crypto.randomUUID(),number:nextObrNumber(workSettlements, year),createdAt:Date.now(),createdBy:req.user.email});
+      await archiveFinancePdf('settlement',report);
+      const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;
+      res.status(201).json(report);
+    });
   }catch(e){res.status(400).json({error:e.message});}
 });
 app.get('/finance/work-settlements/:id',authRequired,financeAccess,(req,res)=>{
@@ -2768,12 +3369,17 @@ app.get('/finance/work-settlements/:id/excel',authRequired,financeAccess,async(r
 });
 
 // Finance bridge: dnevniki -> obračun. Ne spreminja obstoječih job zapisov.
+// FIN-B1c: isti dnevnik je lahko enkrat na računu stranke (invoice) in enkrat na internem obračunu (internal). Znotraj tira šteje tudi osnutek; storno sprosti.
+function finJobBillingDoc(d,track){return d&&String(d.type||'')===track&&(track==='invoice'||track==='internal')&&!/^storn/i.test(String(d.status||''));}
+function finBilledJobIds(docs,track){const ids=new Set();for(const d of docs||[]){if(!finJobBillingDoc(d,track))continue;for(const id of d.sourceJobIds||[])ids.add(String(id));}return ids;}
 app.get("/finance/unbilled-jobs", authRequired, financeAccess, (req,res)=>{
   const projectId=String(req.query.projectId||"");
   const objectId=String(req.query.objectId||"");
   const from=Number(req.query.from||0), to=Number(req.query.to||32503680000000);
+  const track=req.query.track==='internal'?'internal':'invoice';
   const list=(jobs||[]).filter(j=>(!projectId||String(j.projectId)===projectId)&&(!objectId||(String(j.objectId||"")===objectId||(j.objectEntries||[]).some(e=>String(e.objectId)===objectId)))&&j.ts>=from&&j.ts<=to&&!j.financeDocId);
-  res.json(list);
+  const billed=finBilledJobIds(finDocs,track);
+  res.json(list.filter(j=>!billed.has(String(j.id))));
 });
 app.post("/finance/mark-jobs-billed", authRequired, financeAccess, (req,res)=>{
   const ids=new Set(Array.isArray(req.body?.jobIds)?req.body.jobIds.map(String):[]);
@@ -2806,7 +3412,7 @@ app.get("/finance/stats", authRequired, financeAccess, (req,res)=>{
 // Additive upgrade: existing JSON stores and IDs remain compatible.
 const imports = require('./import-core');
 const finImportDir=path.join(DATA_DIR,'uploads','finance-imports');fs.mkdirSync(finImportDir,{recursive:true});
-const finImportUpload=multer({dest:finImportDir,limits:{fileSize:100*1024*1024,files:50}});
+const finImportUpload=uploadPolicy.createUploader((req, file, cb) => cb(null, finImportDir));
 const finCatalog=path.join(DATA_DIR,'finance_catalog.json'),finRules=path.join(DATA_DIR,'finance_ai_rules.json');
 let centralCatalog=readJSON(finCatalog,{version:2,items:[]}),aiRules=readJSON(finRules,[]);
 centralCatalog.items ||= []; finLearned.priceSources ||= []; finMaterialPrices.byId ||= {};
@@ -2824,15 +3430,15 @@ function syncCatalogFromLegacy(updatePrices=false){
   const defaultRate=centralCatalog.items.find(c=>c.defaultWorkRate);if(defaultRate&&finSettings.hourlyRate!==defaultRate.activePrice){finSettings.hourlyRate=defaultRate.activePrice;saveFinSettings();}
   saveCatalog();
 }
-function catalogMaterial(m){const c=centralCatalog.items.find(x=>x.materialId===m.id);return {...m,price:c?.activePrice??finMaterialPrices.byId[m.id]??m.price??0,catalogId:c?.id};}
+function catalogMaterial(m){const c=centralCatalog.items.find(x=>x.materialId===m.id);const listed=c?.activePrice??finMaterialPrices.byId[m.id]??m.price;return {...m,price:Number.isFinite(Number(listed))?Number(listed):null,catalogId:c?.id};}
 if(!fs.existsSync(finCatalog)){
   const migrationBackup=path.join(DATA_DIR,'backups','before-central-catalog-v2');fs.mkdirSync(migrationBackup,{recursive:true});
   for(const file of [P.materials,FIN.services,FIN.materialPrices,FIN.docs,FIN.settings])if(fs.existsSync(file)&&!fs.existsSync(path.join(migrationBackup,path.basename(file))))fs.copyFileSync(file,path.join(migrationBackup,path.basename(file)));
 }
 syncCatalogFromLegacy();
 if(!centralCatalog.items.some(c=>c.defaultWorkRate)){
-  const serviceId='housetech-default-work-service',price=parseMoneySI(finSettings.hourlyRate??35);
-  const c={id:'housetech-default-work-rate',serviceId,name:'Delo / ura',category:'DELO',kind:'DELO',uom:'h',activePrice:Number.isFinite(price)?price:35,vat:finSettings.defaultVat??22,priceHistory:[],defaultWorkRate:true};centralCatalog.items.push(c);
+  const serviceId='housetech-default-work-service',price=finSettings.hourlyRate==null||finSettings.hourlyRate===''?null:parseMoneySI(finSettings.hourlyRate);
+  const c={id:'housetech-default-work-rate',serviceId,name:'Delo / ura',category:'DELO',kind:'DELO',uom:'h',activePrice:Number.isFinite(price)?price:null,vat:finSettings.defaultVat??22,priceHistory:[],defaultWorkRate:true};centralCatalog.items.push(c);
   if(!finServices.some(s=>s.id===serviceId))finServices.push({id:serviceId,name:c.name,category:c.category,uom:c.uom,price:c.activePrice,vat:c.vat});saveCatalog();saveFinServices();
 }
 finSettings.hourlyRate=centralCatalog.items.find(c=>c.defaultWorkRate).activePrice;
@@ -2843,19 +3449,11 @@ const progressCleanup=setInterval(()=>{for(const [id,p]of progressJobs)if(Date.n
 function cleanupImports(files){for(const f of files||[])if(f.path&&path.resolve(f.path).startsWith(path.resolve(finImportDir)+path.sep)){try{fs.unlinkSync(f.path);}catch{}}const dirs=new Set((files||[]).map(f=>path.dirname(f.path)));for(const d of dirs)if(d!==finImportDir){try{fs.rmdirSync(d);}catch{}}}
 function unpackZip(f){return imports.unzip(f,finImportDir);}
 function expandFiles(files){const all=[];try{for(const f of files)if(path.extname(f.originalname).toLowerCase()==='.zip')all.push(...unpackZip(f));else if(imports.supported(f.originalname))all.push(f);else throw new Error('Nepodprt format: '+f.originalname);if(!all.length)throw new Error('Ni podprtih dokumentov v arhivu.');if(all.length>1000)throw new Error('Največ 1000 dokumentov na analizo.');return all;}catch(e){cleanupImports(all);throw e;}}
-async function openAIJson(prompt, files=[], kind='catalog'){
-  const texts=[];for(const file of files)texts.push({name:file.originalname,text:(await imports.documentText(file)).slice(0,100000)});
-  const data=await require('./v5-ai').json(prompt+' Upoštevaj to JSON shemo: '+JSON.stringify(imports.schemas[kind]),{files:texts,rules:aiRules});
-  return imports.validate(data,kind);
-}
-async function analyzeBankFile(f,fallback){
+function analyzeBankFile(f,fallback){
   const ext=path.extname(f.originalname).toLowerCase();
   if(ext==='.csv')return require('./bank-import').collect(imports.csvTransactions(fs.readFileSync(f.path,'utf8')),[],f.originalname,fallback);
   if(ext==='.xls'||ext==='.xlsx')return require('./bank-import').collect(imports.spreadsheetTransactions(f),[],f.originalname,fallback);
-  if(ext!=='.pdf')throw new Error('Nepodprt format izpiska.');
-  const text=await imports.documentText(f).catch(()=> '');
-  const j=await openAIJson('Preberi VSE transakcije in lastne račune bančnega izpiska. accounts: samo poslovni računi (scope business), osebne označi personal in jih ne mešaj s poslovnimi; lastni IBAN (ne partnerjev), banka, le zadnje štiri številke kartice, valuta, vrsta in izrecno zapisano končno knjigovodsko stanje z datumom. Dolg je negativen. Razpoložljiv limit kartice ni stanje: če ni jasnega dejanskega stanja, closingBalance=null. Ne izmišljaj začetnega stanja ali lastnega IBAN. accountId v transakcijah naj bo prazen; pripiši accountIban/bankName/cardLast4 iz pravega lastnega računa. Prazna accounts je dovoljena, če računa ni mogoče prepoznati. Brez ugibanja. Znesek je absolutna vrednost; type in je priliv, out odliv. Manjkajoče besedilo prazno. '+text, text.trim()?[]:[f],'bank');
-  return require('./bank-import').collect(j.transactions.map(t=>({...t,accountId:''})),j.accounts||[],f.originalname,fallback);
+  throw new Error('Nepodprt format izpiska. Uvozi CSV ali Excel.');
 }
 function matchTransaction(t){
   const canonical=v=>String(v||'').replace(/[^a-z0-9]/gi,'').toLowerCase();
@@ -2876,8 +3474,9 @@ function matchTransaction(t){
   return {status:scored.length?'review':'none',candidates:scored};
 }
 function transactionSeen(){return new Set(finTransactions.map(imports.fingerprint));}
-app.get('/finance/integrations/status',authRequired,financeAccess,(req,res)=>res.json({...aiProvider.status(),openai:aiProvider.status().configured}));
-app.post(['/finance/integrations/ai/test','/finance/integrations/openai/test'],authRequired,financeAccess,async(req,res)=>{try{const r=await require('./v5-ai').json('Return {"ok":true}',{},{maxTokens:64});imports.validate(r,'test');if(!r.ok)throw new Error('AI ni potrdil povezave.');res.json({ok:true});}catch(e){res.status(400).json({ok:false,error:e.message,message:e.message});}});
+const aiUnavailable=(req,res)=>res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});
+app.get('/finance/integrations/status',authRequired,financeAccess,aiUnavailable);
+app.post(['/finance/integrations/ai/test','/finance/integrations/openai/test'],authRequired,financeAccess,aiUnavailable);
 app.post('/finance/bank/import',authRequired,financeAccess,finImportUpload.single('statement'),async(req,res)=>{
   let files=[];try{
     if(!req.file)throw new Error('Izberite datoteko.');files=expandFiles([req.file]);const rows=[],accounts=[],errors=[],fallback=finAccounts.find(a=>a.id===req.body?.accountId);
@@ -2936,19 +3535,9 @@ function normalizeCatalogItems(raw){
     return {...g[0],id:crypto.randomUUID(),variants,history,lastPrice:last.price,proposedPrice:last.price,avgPrice:prices.reduce((a,b)=>a+b,0)/prices.length,minPrice:Math.min(...prices),maxPrice:Math.max(...prices),documentCount:new Set(history.map(x=>x.sourceFile+'|'+x.documentNo)).size,status:needsReview?'ZA PREGLED':merge?'MOŽEN DUPLIKAT':existing?(existing.activePrice!==last.price?'SPREMEMBA CENE':'OBSTAJA'):'NOVO',existingId:existing?.id||null,selected:!needsReview&&!merge,mergeConfirmed:false};
   });
 }
-app.post('/finance/ai/catalog-from-samples',authRequired,financeAccess,finImportUpload.array('samples',50),async(req,res)=>{
-  let files=[];try{
-    if(!aiProvider.status().configured)throw new Error('AI ni povezan. V Render Environment dodaj GROQ_API_KEY.');
-    if(!req.files?.length)throw new Error('Izberite dokumente.');files=expandFiles(req.files);let raw=[],errors=[];
-    for(let i=0;i<files.length;i++){const f=files[i];setProgress(req,`Analiziram dokument ${i+1}/${files.length}...`,{completed:i,total:files.length,rawItems:raw.length});try{
-      let text='';try{text=await imports.documentText(f);}catch(e){if(path.extname(f.originalname).toLowerCase()!=='.pdf')throw e;}
-      if(text.length>180000)throw new Error('Dokument presega 180.000 znakov. Razdelite ga; analiza ni bila skrajšana.');
-      const j=await openAIJson(`Izlušči VSE postavke ponudbe/predračuna/računa. price je enotna prodajna cena pred popustom, discountedPrice po popustu. Količina ni cena. Ne ugibaj manjkajočih podatkov. Datum YYYY-MM-DD ali prazno. Potrjena HOUSETECH pravila: ${JSON.stringify(aiRules)}. Navodila: ${finSettings.aiInstructions||''}. DOKUMENT:\n${text}`,text.trim()?[]:[f],'catalog');
-      if(!j.items.length)throw new Error('AI ni našel postavk.');raw.push(...j.items.map(x=>({...x,sourceFile:f.originalname})));
-    }catch(e){errors.push({file:f.originalname,stage:'extraction/own-ai/validation',error:e.message});}}
-    setProgress(req,`AI je našel ${raw.length} postavk... Združujem podobne postavke...`);const items=normalizeCatalogItems(raw);setProgress(req,'Pripravljam predlog cenika...');
-    finLearned.priceSources.push({at:Date.now(),files:files.map(f=>f.originalname),count:items.length});saveFinLearned();setProgress(req,'Predlog cenika je pripravljen.',{done:true});res.json({items,filesAnalyzed:files.length,rawItems:raw.length,errors});
-  }catch(e){setProgress(req,e.message,{done:true,error:true});res.status(400).json({error:'CATALOG_AI_FAILED',message:e.message});}finally{cleanupImports([...files,...(req.files||[])]);}
+app.post('/finance/ai/catalog-from-samples',authRequired,financeAccess,finImportUpload.array('samples',50),(req,res)=>{
+  cleanupImports(req.files||[]);
+  res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});
 });
 app.post('/finance/ai/catalog-publish',authRequired,financeAccess,(req,res)=>{
   try{
@@ -2993,18 +3582,11 @@ require('./v5-routes')(app,{
   received:()=>finReceived,
   addCustomers:rows=>{finCustomers.push(...rows);saveFinCustomers();},
   addReceived:rows=>{finReceived.push(...rows);saveFinReceived();},
-  analyzeIncoming:async(file,useAI)=>{
+  analyzeIncoming:async(file)=>{
     const text=await imports.documentText(file);if(!text.trim())throw new Error('Dokument nima besedila. Skeniran račun potrebuje OCR.');
-    if(useAI&&text.length>100000)throw new Error('Dokument je predolg za en AI pregled. Razdeli ga na posamezne račune.');
     let data=extractInvoiceText(text);
     if(!data.amount)data.amount=null;if(!data.net)data.net=null;if(!data.vatAmount)data.vatAmount=null;
     if(/\b(?:USD|GBP|CHF)\b/.test(text))throw new Error('Račun ni jasno v EUR. Uvoz drugih valut zahteva ločeno obravnavo.');
-    if(useAI){const result=await aiProvider.json('Preberi prejeti račun. Vrni {invoice:{supplier,vatId,no,date,dueDate,amount,vatAmount,net,iban,reference,category,projectHint},items:[{name,qty,uom,price,kind:"MATERIAL"|"STORITVE"}]}. Datumi YYYY-MM-DD. Manjkajoča besedila prazna, manjkajoča števila null. Supplier je dobavitelj, ne prejemnik. Items so samo dejanske postavke: qty in enotna cena price pred popustom, manjkajoče številke null. Ne izmišljaj podatkov. Cene so nabavne in niso predlog naših prodajnih cen.',{text});
-      if(!result.invoice||Array.isArray(result.invoice)||typeof result.invoice!=='object')throw new Error('AI ni vrnil podatkov računa.');
-      for(const key of ['supplier','vatId','no','date','dueDate','iban','reference','category','projectHint']){const value=result.invoice[key];if(value!=null&&typeof value!=='string')throw new Error('Neveljavno besedilo računa.');if(value?.trim())data[key]=value.trim().slice(0,1000);}
-      for(const key of ['amount','vatAmount','net']){const value=result.invoice[key];if(value!=null){if(typeof value!=='number'||!Number.isFinite(value)||value<0)throw new Error('Neveljaven znesek računa.');data[key]=value;}}
-      data.items=Array.isArray(result.items)?result.items.slice(0,1000):[];
-    }
     return {...data,status:'Za pregled'};
   },
   materials:()=>materials,

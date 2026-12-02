@@ -251,7 +251,50 @@ input[type="checkbox"]:checked::after{
 }
 .chip.active{ background:var(--primary); color:#fff; border-color:var(--primary); }
 
+.team-plan{display:grid;gap:1rem;margin-bottom:1rem}
+.team-plan-head h3{display:flex;align-items:center;gap:.5rem;margin:0;font-size:1.05rem;font-weight:700}
+.team-plan-head p,.team-plan-hint,.team-plan-summary,.team-plan-empty{margin:0;color:var(--muted);font-size:.85rem;line-height:1.5}
+.team-plan-range{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
+.team-plan-range label,.team-plan-note span,.project-schedule-fields label{display:block;margin:0 0 .35rem;font-size:.85rem;font-weight:600}
+.team-plan-keep{display:flex;align-items:center;gap:.6rem;font-size:.9rem;font-weight:600}
+.team-plan-projects-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.85rem;font-weight:650}
+.team-plan-project-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:.35rem;max-height:168px;overflow:auto;padding:.45rem;border:1px solid var(--border);border-radius:.75rem;background:var(--panel)}
+.team-plan-project-list label{display:flex;align-items:center;gap:.45rem;min-height:36px;min-width:0;font-size:.85rem;font-weight:500}
+.team-plan-project-list span,.team-plan-card h5,.team-plan-meta,.team-plan-reason,.team-plan-warning,.team-plan-gap{overflow-wrap:anywhere}
+.team-plan-actions,.team-plan-confirm,.team-plan-card-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5rem}
+.team-plan-status{min-height:1.25rem;margin:0;font-size:.85rem;line-height:1.45}
+.team-plan-status.is-error{color:#dc2626}
+.team-plan-status.is-ok{color:#15803d}
+.dark-mode .team-plan-status.is-error{color:#fca5a5}
+.dark-mode .team-plan-status.is-ok{color:#86efac}
+.team-plan-day{display:grid;gap:.45rem}
+.team-plan-day>h4{margin:.35rem 0 0;font-size:.95rem;font-weight:700;text-transform:capitalize}
+.team-plan-warning,.team-plan-gap,.team-plan-card{border:1px solid var(--border);border-radius:.75rem;padding:.65rem .75rem;background:var(--panel)}
+.team-plan-warning{border-color:#F59E0B;background:#FFFBEB;color:#713F12}
+.dark-mode .team-plan-warning{background:#3a2d00;border-color:#a16207;color:#fde68a}
+.team-plan-gap{border-color:#F87171;background:#FEF2F2;color:#7F1D1D}
+.dark-mode .team-plan-gap{background:#3f1d1d;border-color:#b91c1c;color:#fecaca}
+.team-plan-card h5{margin:0 0 .2rem;font-size:.95rem}
+.team-plan-meta{margin:.15rem 0;font-size:.8rem;line-height:1.45;color:var(--muted)}
+.team-plan-reason{display:inline-flex;width:fit-content;max-width:100%;margin:.35rem 0;padding:.15rem .55rem;border-radius:999px;background:rgba(37,99,235,.12);color:var(--primary);font-size:.75rem;font-weight:650}
+.team-plan-note{display:grid;gap:.25rem;margin-top:.45rem}
+.team-plan-note textarea{min-height:64px;padding-bottom:.7rem}
+.team-plan-note-count{justify-self:end;color:var(--muted);font-size:.75rem;font-weight:500}
+.project-schedule-fields{display:grid;gap:.55rem;margin:.75rem 0 1rem}
+.project-edit-fields select,.project-edit-fields input[type="date"],.project-edit-fields input[type="number"]{width:100%;min-width:0}
+
 /* ====== Tedenski pogled ====== */
+.week-toolbar{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; margin-bottom:.75rem; }
+.week-navigation{ display:flex; align-items:center; justify-content:center; gap:.35rem; min-width:0; flex:1 1 auto; }
+#weekLabel{ display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.45rem; }
+.week-badge{ display:inline-flex; align-items:center; padding:.12rem .55rem; border-radius:999px; background:#FEF3C7; color:#92400E; font-size:.75rem; font-weight:700; white-space:nowrap; }
+.week-badge:empty{ display:none; }
+.week-badge.is-current{ background:#DCFCE7; color:#166534; }
+.dark-mode .week-badge{ background:#3a2d00; color:#fde68a; }
+.dark-mode .week-badge.is-current{ background:#14532d; color:#bbf7d0; }
+.week-today:not(:disabled){ border-color:var(--primary); color:var(--primary); }
+.week-today:disabled,.week-today[disabled]{ cursor:default; opacity:1; border-color:#16a34a; color:#166534; background:#DCFCE7; }
+.dark-mode .week-today:disabled,.dark-mode .week-today[disabled]{ color:#bbf7d0; background:#14532d; border-color:#166534; }
 .week-grid{ display:grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap:.5rem; }
 
 /* ====== Media (slike/video) ====== */
@@ -259,6 +302,17 @@ input[type="checkbox"]:checked::after{
 .media-thumb img, .media-thumb video{
   width:100%; height:100px; object-fit:cover; border-radius:.5rem; border:1px solid var(--border);
 }
+.media-thumb button{display:block; width:100%; padding:0; border:0; background:transparent; cursor:pointer; text-align:left;}
+.media-fallback{
+  width:100%; height:100px; display:flex; align-items:center; justify-content:center;
+  border-radius:.5rem; border:1px solid var(--border); color:var(--muted); background:var(--panel); font-size:1.35rem;
+}
+.proj-preview-stage{display:flex; align-items:center; justify-content:center; min-height:160px;}
+.proj-preview-stage img,.proj-preview-stage video{max-width:100%; max-height:70vh; border-radius:.5rem;}
+.proj-preview-stage iframe{width:100%; height:70vh; border:0; border-radius:.5rem; background:#fff;}
+.proj-preview-file{display:flex; flex-direction:column; align-items:center; gap:.75rem; padding:1.5rem 1rem; text-align:center; color:var(--muted);}
+.proj-preview-file i{font-size:2.5rem; color:var(--primary);}
+.proj-preview-file strong{color:var(--text); word-break:break-word;}
 
 /* ====== Obvestilo o shranjevanju ====== */
 .save-notification{
@@ -389,6 +443,8 @@ input[type="checkbox"]:checked::after{
 
   .plan-header{ align-items:flex-start; }
   .plan-kpis{ width:100%; justify-content:flex-start; }
+  .team-plan-range{ grid-template-columns:1fr; }
+  .team-plan-confirm .btn,.team-plan-actions .btn{ flex:1 1 100%; }
 
   .save-notification{ bottom:80px; right:10px; left:10px; max-width:none; }
 }
@@ -412,7 +468,45 @@ body:not(.dark-mode){--bg:#fffdf9;--card:#fffefd;--panel:#f8f6f2;--text:#171512;
 body:not(.dark-mode) .project-card.project-selected{outline:2px solid #35302a;outline-offset:3px;background:#f7f4ef!important}
 body:not(.dark-mode) .project-card [class*="bg-gray-700"]{background:#e9e5de!important}
 body:not(.dark-mode) .card{border-color:#34312d}
-body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color:#171512}body:not(.dark-mode) .project-card [class*="text-blue"]{color:#1d4ed8}body:not(.dark-mode) .project-card [class*="text-green"]{color:#166534}</style>
+body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color:#171512}body:not(.dark-mode) .project-card [class*="text-blue"]{color:#1d4ed8}body:not(.dark-mode) .project-card [class*="text-green"]{color:#166534}
+#tab-projects.projects-create-hidden{width:100%;max-width:none;align-self:stretch}
+#tab-projects.projects-create-hidden .projects-columns{grid-template-columns:minmax(0, 1fr) !important;width:100%}
+#tab-projects.projects-create-hidden .projects-overview-panel,
+#tab-projects .projects-overview-panel.col-span-full,
+#tab-projects .projects-overview-panel.projects-overview-full{grid-column:1 / -1;width:100%;max-width:none;min-width:0}
+#tab-projects.projects-create-hidden #prSummaryGrid{width:100%}
+.project-team-section{grid-column:1 / -1;width:100%;min-width:0}
+.project-team-heading{margin:.35rem 0 .75rem;font-size:1.05rem;font-weight:750;color:var(--text)}
+.project-team-grid{display:grid;width:100%;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1rem}
+.project-team-badge{display:inline-flex;max-width:100%;margin-top:.4rem;padding:.12rem .55rem;border:1px solid var(--border);border-radius:999px;font-size:.75rem;font-weight:650;line-height:1.3;color:var(--muted);background:transparent}
+.project-other-team-banner{margin:0 0 .9rem;padding:.6rem .8rem;border:1px solid var(--border);border-radius:.75rem;background:var(--panel);color:var(--muted);font-size:.92rem}
+#pmProjectTodos{margin:0 0 1rem}
+#pmProjectTodoList{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:.45rem}
+#pmProjectTodoList label{display:flex;align-items:flex-start;gap:.6rem;color:var(--text)}
+.todo-other-team-note{list-style:none}
+.tv-kiosk{position:fixed;inset:0;z-index:260;display:flex;flex-direction:column;gap:1.25rem;overflow:auto;padding:1.25rem 1.5rem 2rem;background:var(--bg);color:var(--text)}
+.tv-kiosk.hidden{display:none}
+body.tv-kiosk-active{overflow:hidden}
+body.tv-kiosk-active #appRoot,body.tv-kiosk-active #tvOverlay{display:none !important}
+.tv-kiosk-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;border-bottom:2px solid var(--text);padding-bottom:.75rem}
+.tv-kiosk-title{margin:0;font-size:clamp(2rem,4.2vw,3.6rem);font-weight:850;letter-spacing:.04em;line-height:1;color:var(--text)}
+.tv-kiosk-meta{display:flex;flex-direction:column;gap:.15rem;margin-top:.35rem;font-size:clamp(1.05rem,2vw,1.55rem);font-weight:650}
+.tv-kiosk-clock{font-variant-numeric:tabular-nums}
+.tv-kiosk-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.tv-kiosk-actions .btn{min-height:44px}
+.tv-kiosk-logout{font-size:.85rem}
+.tv-kiosk-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem}
+.tv-kiosk-day{background:var(--card);color:var(--text);border:2px solid var(--text);border-radius:1rem;padding:1rem 1.1rem;min-width:0}
+.tv-kiosk-day header{display:flex;justify-content:space-between;gap:.75rem;align-items:baseline;margin-bottom:.75rem;border-bottom:1px solid var(--border);padding-bottom:.45rem}
+.tv-kiosk-day h2{margin:0;font-size:clamp(1.45rem,2.4vw,2.1rem);font-weight:800}
+.tv-kiosk-day header span{font-size:1.05rem;color:var(--muted)}
+.tv-kiosk-today{outline:3px solid var(--primary);outline-offset:2px}
+.tv-kiosk-item{border:1px solid var(--border);border-radius:.85rem;padding:.75rem .85rem;margin-top:.65rem;background:var(--panel);color:var(--text)}
+.tv-kiosk-project{margin:0;font-size:clamp(1.25rem,2.2vw,1.85rem);font-weight:800;line-height:1.2}
+.tv-kiosk-object,.tv-kiosk-team,.tv-kiosk-people,.tv-kiosk-time,.tv-kiosk-note,.tv-kiosk-status{margin:.28rem 0 0;font-size:clamp(1rem,1.6vw,1.25rem);line-height:1.35}
+.tv-kiosk-empty{margin:.4rem 0 0;color:var(--muted);font-size:1.15rem}
+body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
+</style>
 <link rel="stylesheet" href="./day-theme.css">
 <script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script><script src="./team-admin.js"></script><script src="./missing-journals.js"></script>
 </head>
@@ -622,7 +716,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 
 
 <!-- ===== Projekti ===== -->
-<section id="tab-projects" class="hidden section-center">
+<section id="tab-projects" class="hidden section-center projects-create-hidden">
   <div class="projects-mobile-switch" role="group" aria-label="Pregled projektov"><button type="button" id="projectsOverviewTab" class="btn btn-primary" onclick="projectShowPage('overview')" aria-pressed="true">Pregled projektov</button><button type="button" id="projectsManageTab" class="btn btn-outline" onclick="projectShowPage('manage')" aria-pressed="false">Upravljanje</button></div>
   <div class="projects-columns grid grid-cols-1 lg:grid-cols-3 gap-4">
     <!-- glavni mobile/desktop seznam -->
@@ -657,6 +751,24 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         <button id="admAddProject" class="btn btn-primary" aria-label="Dodaj projekt" title="Dodaj projekt">
           <i class="fas fa-plus"></i>
         </button>
+      </div>
+      <div id="projectScheduleCreate" class="project-schedule-fields hidden">
+        <div>
+          <label for="admProjectPriority">Prioriteta</label>
+          <select id="admProjectPriority" name="priority">
+            <option value="1">Nizka</option>
+            <option value="2" selected>Običajna</option>
+            <option value="3">Visoka</option>
+          </select>
+        </div>
+        <div>
+          <label for="admProjectDeadline">Rok</label>
+          <input id="admProjectDeadline" name="deadline" type="date" autocomplete="off">
+        </div>
+        <div>
+          <label for="admProjectRequiredCrew">Potrebno št. ljudi</label>
+          <input id="admProjectRequiredCrew" name="requiredCrew" type="number" min="0" max="50" step="1" inputmode="numeric" value="0">
+        </div>
       </div>
       <ul id="admProjectList" class="space-y-2 text-sm"></ul>
     </div>
@@ -709,13 +821,24 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
       <div class="project-edit-icon"><i class="fas fa-pen" aria-hidden="true"></i></div>
       <button type="button" class="project-edit-close" onclick="closeProjectEditor()" aria-label="Zapri urejanje">×</button>
       <h2 id="projectEditTitle">Uredi projekt</h2>
-      <p id="projectEditDescription">Posodobi naziv in lokacijo projekta.</p>
+      <p id="projectEditDescription">Posodobi naziv, lokacijo in razpored projekta.</p>
     </header>
     <div class="project-edit-fields">
       <label for="projectEditName">Naziv projekta <span aria-hidden="true">*</span></label>
       <input id="projectEditName" name="name" required placeholder="Npr. Naselje Pod hribom" autocomplete="off" />
       <label for="projectEditAddress">Naslov <span class="project-edit-optional">Neobvezno</span></label>
       <input id="projectEditAddress" name="address" placeholder="Ulica, hišna številka in kraj" autocomplete="off" />
+      <label for="projectEditPriority">Prioriteta</label>
+      <select id="projectEditPriority" name="priority">
+        <option value="1">Nizka</option>
+        <option value="2">Običajna</option>
+        <option value="3">Visoka</option>
+      </select>
+      <label for="projectEditDeadline">Rok <span class="project-edit-optional">Neobvezno</span></label>
+      <input id="projectEditDeadline" name="deadline" type="date" autocomplete="off" />
+      <label for="projectEditRequiredCrew">Potrebno št. ljudi</label>
+      <input id="projectEditRequiredCrew" name="requiredCrew" type="number" min="0" max="50" step="1" inputmode="numeric" value="0" />
+      <p class="team-plan-hint">Prioriteta, rok in število ljudi se uporabijo pri predlogu plana ekip.</p>
       <p id="projectEditError" class="project-edit-error" role="alert" hidden></p>
     </div>
     <footer class="project-edit-footer">
@@ -732,9 +855,14 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     <div class="w-full sm:max-w-4xl card relative rounded-t-2xl sm:rounded-2xl max-h-[90vh] overflow-y-auto">
       <button class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" onclick="closeProjectModal()"><i class="fas fa-times"></i></button>
       <h3 id="pmTitle" class="text-lg font-semibold mb-3"><i class="fas fa-folder-open mr-2 text-blue-500"></i></h3>
+      <p id="pmOtherTeamBanner" class="project-other-team-banner hidden" role="status"></p>
       <div class="flex items-center gap-2 mb-4">
         <span id="pmProjectStatus"></span>
         <button id="pmCompleteProject" type="button" class="btn btn-outline hidden"></button>
+      </div>
+      <div id="pmProjectTodos" class="hidden">
+        <h4 class="font-semibold mb-2"><i class="fas fa-list-check mr-2 text-blue-500" aria-hidden="true"></i>To-Do</h4>
+        <ul id="pmProjectTodoList"></ul>
       </div>
 
       <div id="projObjectsWrap" class="mb-4 hidden">
@@ -747,16 +875,41 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 
       <!-- Naloži (vidno managerjem) -->
       <div id="projUploadWrap" class="mb-3 hidden">
-        <input id="projUploadInput" type="file" multiple />
+        <label for="projUploadInput" id="projUploadHint" class="text-sm mb-2 block" style="color:var(--muted)">Fotografije, načrti DWG/DXF in dokumenti (PDF, Office).</label>
+        <input id="projUploadInput" type="file" multiple accept=".dwg,.dxf,.pdf,.jpg,.jpeg,.png,.webp,.heic,.xls,.xlsx,.csv,image/*,application/pdf" />
         <button id="projUploadBtn" class="btn btn-primary mt-2"><i class="fas fa-upload"></i> Naloži</button>
       </div>
 
-      <h4 class="font-semibold mb-2"><i class="fas fa-image mr-2 text-blue-500"></i>Slike/Video (iz dnevnikov)</h4>
+      <div id="projFolderTabs" class="plan-filters mb-3" role="tablist" aria-label="Mape projekta">
+        <button type="button" class="chip active" data-folder="Vse" role="tab" aria-selected="true">Vse <span data-count>0</span></button>
+        <button type="button" class="chip" data-folder="Fotografije" role="tab" aria-selected="false">Fotografije <span data-count>0</span></button>
+        <button type="button" class="chip" data-folder="Načrti" role="tab" aria-selected="false">Načrti <span data-count>0</span></button>
+        <button type="button" class="chip" data-folder="Dokumenti" role="tab" aria-selected="false">Dokumenti <span data-count>0</span></button>
+      </div>
+
+      <h4 id="projMediaHeading" class="font-semibold mb-2"><i class="fas fa-image mr-2 text-blue-500"></i>Slike/Video (iz dnevnikov)</h4>
       <div id="projMedia" class="media-grid mb-4"></div>
 
-      <h4 class="font-semibold mb-2"><i class="fas fa-file mr-2 text-blue-500"></i>Datoteke</h4>
+      <h4 id="projFilesHeading" class="font-semibold mb-2"><i class="fas fa-file mr-2 text-blue-500"></i>Datoteke</h4>
       <div id="projFiles" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"></div>
       <p id="projFilesEmpty" class="text-sm" style="color:var(--muted)"></p>
+    </div>
+  </div>
+</div>
+
+<div id="projPreview" class="fixed inset-0 z-[140] hidden" role="dialog" aria-modal="true" aria-labelledby="projPreviewTitle">
+  <button type="button" class="absolute inset-0 bg-black/70" onclick="closeProjectPreview()" aria-label="Zapri predogled"></button>
+  <div class="absolute inset-0 flex items-center justify-center p-4 pointer-events-none">
+    <div class="card relative w-full sm:max-w-4xl max-h-[90vh] overflow-y-auto p-4 pointer-events-auto">
+      <div class="flex items-start justify-between gap-3 mb-3">
+        <h3 id="projPreviewTitle" class="text-lg font-semibold">Predogled</h3>
+        <button type="button" class="btn btn-outline !py-1 !px-2" onclick="closeProjectPreview()" aria-label="Zapri predogled">Zapri</button>
+      </div>
+      <div id="projPreviewBody" class="proj-preview-stage"></div>
+      <div class="flex flex-wrap gap-2 mt-3">
+        <a id="projPreviewDownload" class="btn btn-outline hidden">Prenesi</a>
+        <button type="button" id="projPreviewOpen" class="btn btn-outline hidden">Odpri</button>
+      </div>
     </div>
   </div>
 </div>
@@ -764,6 +917,49 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 
   <!-- ===== PLAN DELA ===== -->
   <section id="tab-plan" class="hidden">
+    <div id="plan-team-wrap" class="card team-plan hidden" data-propose-url="/workplan/team-plan/propose" data-apply-url="/workplan/team-plan/apply">
+      <div class="team-plan-head">
+        <h3><i class="fas fa-people-group" aria-hidden="true"></i> Plan ekip</h3>
+        <p>Pripravi predlog razporeda ekip. V plan dela se zapiše šele, ko ga potrdiš.</p>
+      </div>
+      <div class="team-plan-range">
+        <div>
+          <label for="teamPlanFrom">Od</label>
+          <input id="teamPlanFrom" type="date" autocomplete="off">
+        </div>
+        <div>
+          <label for="teamPlanTo">Do</label>
+          <input id="teamPlanTo" type="date" autocomplete="off">
+        </div>
+        <div>
+          <label for="teamPlanMode">Način načrtovanja</label>
+          <select id="teamPlanMode">
+            <option value="merge">Dopolni obstoječi razpored</option>
+            <option value="replace-range">Ustvari nov razpored</option>
+          </select>
+        </div>
+      </div>
+      <p class="team-plan-hint" id="teamPlanModeHint">Ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.</p>
+      <p class="team-plan-hint">Obdobje je lahko dolgo največ 31 dni.</p>
+      <div>
+        <div class="team-plan-projects-head">
+          <span>Projekti</span>
+          <button type="button" id="teamPlanProjectsClear" class="btn btn-outline !py-1 !px-2 text-xs">Vsi odprti</button>
+        </div>
+        <p class="team-plan-hint">Če ni izbranega projekta, predlog zajame vse odprte odklenjene projekte.</p>
+        <div id="teamPlanProjects" class="team-plan-project-list"></div>
+      </div>
+      <div class="team-plan-actions">
+        <button type="button" id="teamPlanPropose" class="btn btn-primary"><i class="fas fa-clipboard-list" aria-hidden="true"></i> Pripravi predlog</button>
+      </div>
+      <p id="teamPlanStatus" class="team-plan-status" role="status"></p>
+      <div id="teamPlanDraft" class="team-plan-draft"></div>
+      <div class="team-plan-confirm">
+        <button type="button" id="teamPlanCancel" class="btn btn-outline" disabled><i class="fas fa-ban" aria-hidden="true"></i> Prekliči predlog</button>
+        <button type="button" id="teamPlanApply" class="btn btn-primary" disabled><i class="fas fa-check" aria-hidden="true"></i> Potrdi in shrani v Plan dela</button>
+      </div>
+    </div>
+
     <!-- Mesečni pogled za Owner/CEO/vodja -->
     <div id="plan-month-wrap" class="card hidden">
   <!-- NOV HEADER -->
@@ -808,11 +1004,11 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         <h3 class="text-lg font-semibold"><i class="fas fa-calendar-week mr-2 text-blue-500"></i>Tedenski plan</h3>
         <div class="week-navigation">
           <button id="weekPrev" aria-label="Prejšnji teden" class="btn btn-outline !py-1"><i class="fas fa-chevron-left"></i></button>
-          <div id="weekLabel" class="text-center font-medium" aria-live="polite"></div>
+          <div id="weekLabel" class="text-center font-medium" aria-live="polite"><span id="weekRange"></span><span id="weekRelative" class="week-badge"></span></div>
           <button id="weekNext" aria-label="Naslednji teden" class="btn btn-outline !py-1"><i class="fas fa-chevron-right"></i></button>
         </div>
       </div>
-      <button id="weekToday" class="btn btn-outline week-today">Ta teden</button>
+      <button id="weekToday" type="button" class="btn btn-outline week-today" disabled aria-disabled="true">Ta teden</button>
       <div class="week-grid" id="weekGrid"></div>
     </div>
   </section>
@@ -1053,7 +1249,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
           <select id="todoProject"></select>
           <label class="block text-sm mb-1 mt-2">Objekt</label><select id="todoObject"><option value="">Celoten projekt</option></select>
         </div>
-        <div class="md:col-span-3">
+        <div class="md:col-span-3" id="todoCreateText">
           <label class="block text-sm mb-1">Nova naloga</label>
           <input id="todoText" placeholder="Vpiši nalogo…" />
         </div>
@@ -1064,7 +1260,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         <option value="accountant">📒 Računovodja</option>
         </select>
         </div>
-        <div class="md:col-span-1">
+        <div class="md:col-span-1" id="todoCreatePriority">
           <label class="block text-sm mb-1">Prioriteta</label>
           <select id="todoPriority">
             <option value="Nizka">Nizka</option>
@@ -1074,11 +1270,12 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         </div>
       </div>
 
-      <div class="flex justify-end mb-3">
+      <div class="flex justify-end mb-3" id="todoCreateActions">
         <button id="todoAdd" class="btn btn-primary">
           <i class="fas fa-plus"></i> Dodaj
         </button>
       </div>
+      <p id="todoOtherTeamNote" class="project-other-team-banner hidden" role="status"></p>
     </div>
 
     <!-- 🔹 Seznam ToDojev -->
@@ -1522,6 +1719,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
             <label><input id="roleStudent" type="checkbox" class="mr-1">študent</label>
             <label><input id="roleContractor" type="checkbox" class="mr-1">s.p. / zunanji sodelavec</label>
             <label><input id="roleTV" type="checkbox" class="mr-1">TV</label>
+            <label><input id="roleTvZaslon" type="checkbox" class="mr-1">TV zaslon</label>
             <label><input id="roleAccountant" type="checkbox" class="mr-1">računovodja</label>
           </div>
           <button id="admAddUser" class="btn btn-primary"><i class="fas fa-user-plus"></i> Shrani</button>
@@ -1604,6 +1802,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
   </div>
 </div>
 <!-- ================= /TV SCREEN ================= -->
+<div id="tvKiosk" class="tv-kiosk hidden" hidden></div>
 
 <script>
 // Lock only explicit save/delete actions, including their complete async workflow.
@@ -1697,17 +1896,14 @@ async function handleGoogleCredentialResponse(response){
     localStorage.setItem("me", JSON.stringify(me));
 
     await loadBootstrapData();
-    applyRoleUI();
-    showAppAfterLogin();
-    loadTodayInfo(me.email);
-    refreshAuthKpis(); refreshLeavesBadge();
-    selectTab('time');
-    await afterLoginStartup();
-    setInterval(() => {
-  if (!me || !accessToken) return;
-  try { loadTodayInfo(me.email); } catch {}
-  try { loadTodos(); } catch {}
-}, 5 * 60 * 1000);   // na 5 minut
+    await startSignedInApp();
+    if(!isTvKioskUser(me)){
+      setInterval(() => {
+        if (!me || !accessToken || isTvKioskUser(me)) return;
+        try { loadTodayInfo(me.email); } catch {}
+        try { loadTodos(); } catch {}
+      }, 5 * 60 * 1000);
+    }
   }catch(e){
     alert("Prijava ni uspela: " + e.message);
   }
@@ -1878,6 +2074,7 @@ async function processNfcDeepLink(){
 }
 
 async function afterLoginStartup(){
+  if(isTvKioskUser(me)) return;
   await processNfcDeepLink();
   await processLocalPendingNfcScans();
   await showNfcPendingModalIfAny();
@@ -1985,6 +2182,35 @@ function escapeHtml(input) {
     return s.replace(/[&<>"'`]/g, ch => map[ch]);
   }
 
+function isStrictProjectMediaRoute(value){
+  return /^\/projects\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\/media\/[0-9a-f]{32}(?:\/thumb)?$/.test(String(value || ''));
+}
+function safeRelativeMediaUrl(url) {
+  const raw = String(url ?? '').trim();
+  const projectMedia = isStrictProjectMediaRoute(raw);
+  if ((!raw.startsWith('/uploads/') && !projectMedia) || raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001F\u007F\s"'<>`]/.test(raw)) return '';
+  if (raw.split('/').some(part => part === '.' || part === '..')) return '';
+  let base = 'https://housetech.invalid';
+  try {
+    if (typeof location !== 'undefined' && location && location.origin && location.origin !== 'null') base = location.origin;
+  } catch {}
+  let parsed;
+  try { parsed = new URL(raw, base + '/'); }
+  catch { return ''; }
+  if (parsed.origin !== base || parsed.username || parsed.password) return '';
+  if (parsed.search || parsed.hash) return '';
+  if (projectMedia) {
+    if (!isStrictProjectMediaRoute(parsed.pathname)) return '';
+  } else if (!parsed.pathname.startsWith('/uploads/')) return '';
+  let decoded;
+  try { decoded = decodeURIComponent(parsed.pathname); }
+  catch { return ''; }
+  if (/[\u0000-\u001F\u007F\s"'<>`\\]/.test(decoded)) return '';
+  if (decoded.split('/').some(part => part === '.' || part === '..')) return '';
+  if (projectMedia && !isStrictProjectMediaRoute(decoded)) return '';
+  return parsed.pathname;
+}
+
 
 function renderTodayMaterialList(items, email){
   const list = document.getElementById('todayMaterialList');
@@ -2026,7 +2252,7 @@ function initGoogle(){
   }catch(e){googleSignInError('Google prijave ni mogoče pripraviti: '+e.message);return false;}
 }
 window.addEventListener('load', async ()=>{
-  try{
+  if(!isTvKioskUser(me))try{
     const response=await fetch(apiUrl('/auth/config'),{cache:'no-store'});
     if(!response.ok){const failure=await response.json().catch(()=>({}));throw new Error(failure.error||'/auth/config: HTTP '+response.status);}
     const config=await response.json(),id=String(config.googleClientId||'').trim();
@@ -2035,15 +2261,7 @@ window.addEventListener('load', async ()=>{
     let tries=0;const t=setInterval(()=>{if(initGoogle())clearInterval(t);else if(++tries>40){clearInterval(t);googleSignInError('Googlova knjižnica za prijavo se ni naložila. Preverite povezavo ali blokiranje accounts.google.com.');}},100);
   }catch(e){googleSignInError('Google prijava ni na voljo: '+e.message);}
   if(accessToken && me){
-    loadBootstrapData().then(()=>{
-      applyRoleUI(); 
-      if (typeof renderProjects==="function") renderProjects();
-      showAppAfterLogin();
-      loadTodayInfo(me.email);
-      refreshAuthKpis(); refreshLeavesBadge();
-      selectTab('time');
-      afterLoginStartup();
-    }).catch(()=>showLoggedOut());
+    loadBootstrapData().then(()=>startSignedInApp()).catch(()=>showLoggedOut());
   } else {
     if (getNfcMaterialIdFromPath()) storeLocalPendingNfcMaterialId(getNfcMaterialIdFromPath());
     showLoggedOut();
@@ -2086,6 +2304,7 @@ function extractProjectIdFromPlanHTML(html, root) {
 }
 
 async function loadTodayInfo(email) {
+  if(isTvKioskUser(me)) return;
   try {
     const token = accessToken;
     if (!token || !email) {
@@ -2221,6 +2440,10 @@ async function loadTodayInfo(email) {
 
   
 function applyRoleUI(){
+  if(isTvKioskUser(me)){
+    document.getElementById('tabsNav')?.classList.add('hidden');
+    return;
+  }
   // varnostno: če me še ni, nič ne skrivamo/kažemo
   const roles = (me?.roles)||[];
 
@@ -2265,6 +2488,8 @@ function applyRoleUI(){
   const btnTodo = document.getElementById('tabBtnTodo');
   if (btnTodo) btnTodo.classList.remove('hidden');
   document.getElementById('prAddWrap')?.classList.toggle('hidden', !isMgr);
+  syncProjectsCreateLayout();
+  document.getElementById('projectScheduleCreate')?.classList.toggle('hidden', !(isOwner || isCEO));
   if(!isMgr)projectShowPage('overview');
   const todoControls = document.getElementById('todoManagerControls');
   if (todoControls) todoControls.classList.remove('hidden');
@@ -2275,7 +2500,7 @@ function applyRoleUI(){
   } 
   if (btnFinance){
     // Finance naj bo viden Owner/CEO + racunovodja
-    btnFinance.classList.toggle('hidden', !(isOwner || isCEO || roles.includes('Admin') || roles.includes('admin') || isAcc));
+    btnFinance.classList.toggle('hidden', !(isOwner || isCEO || isAcc));
   }
 
   // Material: vidno za vse prijavljene (ista baza za vse)
@@ -2317,6 +2542,7 @@ function applyRoleUI(){
   const weekWrap  = document.getElementById('plan-week-wrap');
   if (monthWrap) monthWrap.classList.toggle('hidden', !isMgr);
   if (weekWrap)  weekWrap.classList.toggle('hidden', !isEmp);
+  syncTeamPlanAccess();
 }
 
 /* ===================== TV SCREEN ===================== */
@@ -2651,6 +2877,7 @@ async function switchTestRole(select){
   }catch(e){select.value=me?.testRole||'';select.disabled=false;toast(e.message,true);}
 }
 function showAppAfterLogin(){
+  if(isTvKioskUser(me)) return;
   document.getElementById('journalAlertPreviewControls')?.classList.toggle('hidden',!me?.canPreviewJournalAlerts);
   document.getElementById('testRolePanel')?.classList.toggle('hidden',!me?.canTestRoles);
   document.getElementById('testRoleSelect').value=me?.testRole||'';
@@ -2694,6 +2921,10 @@ function showAppAfterLogin(){
 
 window.addEventListener('storage',e=>{if(e.key==='jwt'&&!e.newValue){accessToken=null;me=null;showLoggedOut();}});
 function showLoggedOut(){
+  if(typeof clearTvKioskTimers==='function') clearTvKioskTimers();
+  document.body?.classList.remove('tv-kiosk-active');
+  const kiosk=document.getElementById('tvKiosk');
+  if(kiosk){kiosk.classList.add('hidden');kiosk.hidden=true;}
   document.getElementById('missingJournalAlert')?.classList.add('hidden');
   document.getElementById('journalAlertPreviewControls')?.classList.add('hidden');
   document.getElementById('testRolePanel')?.classList.add('hidden');
@@ -2720,6 +2951,7 @@ function showLoggedOut(){
 
   // skrij vse panele/tab vsebine
   document.querySelectorAll('[id^="tab-"]').forEach(el=>el.classList.add('hidden'));
+  syncTeamPlanAccess();
 }
 
 document.getElementById('signOut')?.addEventListener('click', async ()=>{
@@ -2735,8 +2967,22 @@ document.getElementById('signOut')?.addEventListener('click', async ()=>{
 function mapMaterialsToCatalog(list){
   const out = {}; (list || []).forEach(m => { if (m?.name) out[m.name] = { id: m.id, uom: m.uom || "kos" }; }); return out;
 }
+function isTvKioskUser(user){
+  const person = user === undefined ? me : user;
+  if(person?.tvOnly === true) return true;
+  const roles = (person?.roles || []).filter(role => typeof role === 'string' && role.trim());
+  return roles.length === 1 && roles[0].trim().toLowerCase() === 'tv zaslon';
+}
 async function loadBootstrapData(){
   me=await fetchJSON('/auth/session');localStorage.setItem('me',JSON.stringify(me));
+  if(isTvKioskUser(me)){
+    usersDir = await fetchJSON('/users');
+    window.planningTeams = await fetchJSON('/teams');
+    projects = await fetchJSON('/projects');
+    window.usersDir = usersDir;
+    window.projects = projects;
+    return;
+  }
   usersDir = await fetchJSON("/users");
   window.planningTeams=await fetchJSON('/teams');
   projects = await fetchJSON("/projects");
@@ -2745,17 +2991,303 @@ async function loadBootstrapData(){
   window.usersDir = usersDir; window.projects = projects; window.materialsCatalog = materialsCatalog;
   await renderProjects(); refreshLogTodos();; renderUsersAdmin(); renderProjectsAdmin(); renderMaterialsCatalogDatalist(); renderEmployeesFilter(); renderJournalsFilters();
 }
+async function startSignedInApp(){
+  if(isTvKioskUser(me)){
+    await enterTvKiosk();
+    return;
+  }
+  applyRoleUI();
+  if(typeof renderProjects === 'function') renderProjects();
+  showAppAfterLogin();
+  loadTodayInfo(me.email);
+  refreshAuthKpis();
+  refreshLeavesBadge();
+  selectTab('time');
+  await afterLoginStartup();
+}
+let tvKioskTimer=null, tvKioskClock=null, tvKioskWeekShift=0, tvKioskRenderVersion=0;
+function clearTvKioskTimers(){
+  if(tvKioskTimer){ clearInterval(tvKioskTimer); tvKioskTimer=null; }
+  if(tvKioskClock){ clearInterval(tvKioskClock); tvKioskClock=null; }
+}
+function tvKioskWeekDays(shift){
+  const today=new Date();
+  today.setDate(today.getDate()+(Number(shift)||0)*7);
+  return weekRange(today);
+}
+function tvKioskDayKey(date){
+  const local=new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return new Date(local.getTime()-local.getTimezoneOffset()*60000).toISOString().slice(0,10);
+}
+function tvKioskPersonName(email){
+  const key=String(email||'').toLowerCase();
+  const row=usersDir && (usersDir[key] || usersDir[email]);
+  return row && row.name ? String(row.name) : (email ? String(email) : '—');
+}
+function tvKioskProjectName(id){
+  const project=(projects||[]).find(item=>item && item.id===id);
+  return project && project.name ? String(project.name) : (id ? String(id) : '—');
+}
+function tvKioskObjectName(projectId, objectId){
+  if(!objectId) return '';
+  const project=(projects||[]).find(item=>item && item.id===projectId);
+  const object=(project && project.objects || []).find(item=>item && item.id===objectId);
+  return object && object.name ? String(object.name) : '';
+}
+function tvKioskTeamName(teamId){
+  const teams=Array.isArray(window.planningTeams) ? window.planningTeams : [];
+  const team=teams.find(item=>item && item.id===teamId);
+  return team && team.name ? String(team.name) : '';
+}
+function ensureTvKioskShell(){
+  let root=document.getElementById('tvKiosk');
+  if(!root){
+    root=document.createElement('div');
+    root.id='tvKiosk';
+    document.body.appendChild(root);
+  }
+  if(root.getAttribute('data-ready')==='1') return root;
+  root.textContent='';
+  root.className='tv-kiosk';
+  root.hidden=false;
+  const bar=document.createElement('header');
+  bar.className='tv-kiosk-bar';
+  const brand=document.createElement('div');
+  const title=document.createElement('h1');
+  title.id='tvKioskTitle';
+  title.className='tv-kiosk-title';
+  title.textContent='HOUSETECH OPS';
+  const meta=document.createElement('div');
+  meta.className='tv-kiosk-meta';
+  const week=document.createElement('div');
+  week.id='tvKioskWeek';
+  week.textContent='Ta teden';
+  const range=document.createElement('div');
+  range.id='tvKioskRange';
+  const clock=document.createElement('div');
+  clock.id='tvKioskClock';
+  clock.className='tv-kiosk-clock';
+  const refreshed=document.createElement('div');
+  refreshed.id='tvKioskRefresh';
+  meta.appendChild(week);
+  meta.appendChild(range);
+  meta.appendChild(clock);
+  meta.appendChild(refreshed);
+  brand.appendChild(title);
+  brand.appendChild(meta);
+  const actions=document.createElement('div');
+  actions.className='tv-kiosk-actions';
+  const prev=document.createElement('button');
+  prev.id='tvKioskPrev';
+  prev.type='button';
+  prev.className='btn btn-outline';
+  prev.textContent='Prejšnji teden';
+  prev.addEventListener('click', ()=>{ tvKioskWeekShift-=1; renderTvKiosk(); });
+  const today=document.createElement('button');
+  today.id='tvKioskToday';
+  today.type='button';
+  today.className='btn btn-outline';
+  today.textContent='Ta teden';
+  today.addEventListener('click', ()=>{ tvKioskWeekShift=0; renderTvKiosk(); });
+  const next=document.createElement('button');
+  next.id='tvKioskNext';
+  next.type='button';
+  next.className='btn btn-outline';
+  next.textContent='Naslednji teden';
+  next.addEventListener('click', ()=>{ tvKioskWeekShift+=1; renderTvKiosk(); });
+  const logout=document.createElement('button');
+  logout.id='tvKioskLogout';
+  logout.type='button';
+  logout.className='btn btn-outline tv-kiosk-logout';
+  logout.textContent='Odjava';
+  logout.addEventListener('click', ()=>{ tvKioskLogout(); });
+  actions.appendChild(prev);
+  actions.appendChild(today);
+  actions.appendChild(next);
+  actions.appendChild(logout);
+  bar.appendChild(brand);
+  bar.appendChild(actions);
+  const board=document.createElement('div');
+  board.id='tvKioskBoard';
+  board.className='tv-kiosk-board';
+  root.appendChild(bar);
+  root.appendChild(board);
+  root.setAttribute('data-ready','1');
+  return root;
+}
+function tvKioskItem(item){
+  const card=document.createElement('article');
+  card.className='tv-kiosk-item';
+  const project=document.createElement('h3');
+  project.className='tv-kiosk-project';
+  project.textContent=tvKioskProjectName(item && item.projectId);
+  card.appendChild(project);
+  const objectName=tvKioskObjectName(item && item.projectId, item && item.objectId);
+  if(objectName){
+    const object=document.createElement('p');
+    object.className='tv-kiosk-object';
+    object.textContent=objectName;
+    card.appendChild(object);
+  }
+  const teamName=tvKioskTeamName(item && item.teamId);
+  if(teamName){
+    const team=document.createElement('p');
+    team.className='tv-kiosk-team';
+    team.textContent=teamName;
+    card.appendChild(team);
+  }
+  const people=document.createElement('p');
+  people.className='tv-kiosk-people';
+  const names=(item && Array.isArray(item.people) ? item.people : []).map(tvKioskPersonName);
+  people.textContent=names.length ? names.join(', ') : '—';
+  card.appendChild(people);
+  const timeText=item && (item.time || (item.timeFrom && item.timeTo ? item.timeFrom+'–'+item.timeTo : ''));
+  if(timeText){
+    const time=document.createElement('p');
+    time.className='tv-kiosk-time';
+    time.textContent=String(timeText);
+    card.appendChild(time);
+  }
+  if(item && item.note){
+    const note=document.createElement('p');
+    note.className='tv-kiosk-note';
+    note.textContent=String(item.note);
+    card.appendChild(note);
+  }
+  if(item && item.status){
+    const status=document.createElement('p');
+    status.className='tv-kiosk-status';
+    status.textContent=String(item.status);
+    card.appendChild(status);
+  }
+  return card;
+}
+function paintTvKioskBoard(days, daysMap){
+  const board=document.getElementById('tvKioskBoard');
+  if(!board) return;
+  board.textContent='';
+  const todayKey=tvKioskDayKey(new Date());
+  for(const day of days){
+    const key=tvKioskDayKey(day);
+    const section=document.createElement('section');
+    section.className='tv-kiosk-day'+(key===todayKey?' tv-kiosk-today':'');
+    const header=document.createElement('header');
+    const heading=document.createElement('h2');
+    heading.textContent=day.toLocaleDateString('sl-SI',{weekday:'long'});
+    const date=document.createElement('span');
+    date.textContent=day.toLocaleDateString('sl-SI',{day:'numeric', month:'numeric'})+(key===todayKey?' · Danes':'');
+    header.appendChild(heading);
+    header.appendChild(date);
+    section.appendChild(header);
+    const items=Array.isArray(daysMap && daysMap[key]) ? daysMap[key] : [];
+    if(!items.length){
+      const empty=document.createElement('p');
+      empty.className='tv-kiosk-empty';
+      empty.textContent='Ni načrtovanega dela.';
+      section.appendChild(empty);
+    }else{
+      for(const item of items) section.appendChild(tvKioskItem(item));
+    }
+    board.appendChild(section);
+  }
+}
+function tvKioskTick(){
+  const clock=document.getElementById('tvKioskClock');
+  if(!clock) return;
+  const now=new Date();
+  const date=now.toLocaleDateString('sl-SI',{weekday:'long', day:'numeric', month:'long'});
+  const time=now.toLocaleTimeString('sl-SI',{hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  clock.textContent=date+' · '+time;
+}
+async function renderTvKiosk(){
+  ensureTvKioskShell();
+  const version=++tvKioskRenderVersion;
+  const days=tvKioskWeekDays(tvKioskWeekShift);
+  const weekEl=document.getElementById('tvKioskWeek');
+  const rangeEl=document.getElementById('tvKioskRange');
+  if(weekEl) weekEl.textContent=tvKioskWeekShift===0 ? 'Ta teden' : 'Izbran teden';
+  if(rangeEl && days.length){
+    rangeEl.textContent=days[0].toLocaleDateString('sl-SI')+' – '+days[days.length-1].toLocaleDateString('sl-SI');
+  }
+  const board=document.getElementById('tvKioskBoard');
+  if(board){
+    board.textContent='';
+    const loading=document.createElement('p');
+    loading.className='tv-kiosk-empty';
+    loading.textContent='Nalagam plan dela …';
+    board.appendChild(loading);
+  }
+  let daysMap={};
+  try{
+    const months=[...new Set(days.map(day=>tvKioskDayKey(day).slice(0,7)))];
+    const rows=await Promise.all(months.map(month=>fetchJSON('/workplan/month?start='+month+'-01',{toastError:false})));
+    if(version!==tvKioskRenderVersion) return;
+    daysMap=Object.assign({}, ...rows.map(row=>row && row.days || {}));
+  }catch(e){
+    if(version!==tvKioskRenderVersion) return;
+    if(board){
+      board.textContent='';
+      const err=document.createElement('p');
+      err.className='tv-kiosk-empty';
+      err.textContent='Plana ni mogoče naložiti.';
+      board.appendChild(err);
+    }
+    return;
+  }
+  paintTvKioskBoard(days, daysMap);
+  const refreshed=document.getElementById('tvKioskRefresh');
+  if(refreshed) refreshed.textContent='Zadnja osvežitev: '+new Date().toLocaleTimeString('sl-SI',{hour:'2-digit', minute:'2-digit'});
+}
+async function refreshTvKiosk(){
+  if(!isTvKioskUser(me) || !accessToken) return;
+  try{
+    usersDir=await fetchJSON('/users',{toastError:false});
+    window.planningTeams=await fetchJSON('/teams',{toastError:false});
+    projects=await fetchJSON('/projects',{toastError:false});
+    window.usersDir=usersDir;
+    window.projects=projects;
+  }catch(e){}
+  await renderTvKiosk();
+}
+async function enterTvKiosk(){
+  document.body.classList.add('tv-kiosk-active');
+  const root=ensureTvKioskShell();
+  root.classList.remove('hidden');
+  root.hidden=false;
+  document.getElementById('tabsNav')?.classList.add('hidden');
+  document.getElementById('authCard')?.classList.add('hidden');
+  document.getElementById('appFooter')?.classList.add('hidden');
+  if(document.querySelector) document.querySelector('#appRoot > header')?.classList.add('hidden');
+  tvKioskTick();
+  clearTvKioskTimers();
+  tvKioskClock=setInterval(tvKioskTick, 1000);
+  tvKioskTimer=setInterval(()=>{ refreshTvKiosk(); }, 300000);
+  await refreshTvKiosk();
+}
+async function tvKioskLogout(){
+  clearTvKioskTimers();
+  const button=document.getElementById('tvKioskLogout');
+  if(button) button.disabled=true;
+  try{ await fetchJSON('/auth/logout',{method:'POST', toastError:false}); }catch(e){}
+  localStorage.removeItem('finance_token');
+  try{ window.google?.accounts?.id?.disableAutoSelect?.(); }catch(e){}
+  localStorage.removeItem('jwt');
+  localStorage.removeItem('me');
+  accessToken=null;
+  me=null;
+  showLoggedOut();
+}
 
 /* ===== Projekti (selecti) ===== */
 function renderProjects(){
   const cp=document.getElementById("currentProject"), lp=document.getElementById("logProject");
   const todoSelect=document.getElementById('todoProject'),previousTodo=todoSelect?.value;
-  for(const select of [cp,lp,todoSelect])if(select){const previous=select.value;select.innerHTML='<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');select.value=projects.some(p=>p.id===previous)?previous:'';}
+  for(const select of [cp,lp,todoSelect]) fillProjectChoices(select, 'Izberi projekt');
   fillTodoObjects();
   if(todoSelect&&previousTodo!==todoSelect.value&&todoInit)loadTodos();
-  const rp=document.getElementById('repProject'); if (rp){ rp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
-  const jp=document.getElementById('jnProject'); if (jp){ jp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
-  const mhp=document.getElementById('mhProject'); if (mhp){ mhp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join(''); }
+  const rp=document.getElementById('repProject'); if (rp){ rp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join(''); }
+  const jp=document.getElementById('jnProject'); if (jp){ jp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join(''); }
+  const mhp=document.getElementById('mhProject'); if (mhp){ mhp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join(''); }
 }
 function renderEmployeesFilter(){
   const re = document.getElementById('repEmployee'); if(re){
@@ -2763,7 +3295,7 @@ function renderEmployeesFilter(){
     re.innerHTML = '<option value="">Vsi</option>' + emails
       .map(e=>({email:e, name: usersDir[e]?.name || e}))
       .sort((a,b)=>a.name.localeCompare(b.name))
-      .map(u=>`<option value="${u.email}">${u.name}</option>`).join('');
+      .map(u=>`<option value="${escapeHtml(u.email)}">${escapeHtml(u.name)}</option>`).join('');
   }
 }
 function renderJournalsFilters(){
@@ -2772,15 +3304,48 @@ function renderJournalsFilters(){
   je.innerHTML = '<option value="">Vsi</option>' + emails
     .map(e=>({email:e, name: usersDir[e]?.name || e}))
     .sort((a,b)=>a.name.localeCompare(b.name))
-    .map(u=>`<option value="${u.email}">${u.name}</option>`).join('');
+    .map(u=>`<option value="${escapeHtml(u.email)}">${escapeHtml(u.name)}</option>`).join('');
 }
 
 function fillProjectsSelect(id){
-  const sel = document.getElementById(id);
-  if (!sel) return;
-  const previous=sel.value;
-  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
-  sel.value=projects.some(p=>p.id===previous)?previous:'';
+  fillProjectChoices(document.getElementById(id), 'Izberi projekt');
+}
+function projectIsMine(project){
+  return !project || project.myTeam !== false;
+}
+function fillProjectChoices(select, blankLabel){
+  if(!select) return;
+  const previous = select.value;
+  const list = Array.isArray(projects) ? projects : [];
+  select.textContent = '';
+  const blank = document.createElement('option');
+  blank.value = '';
+  blank.textContent = blankLabel || 'Izberi projekt';
+  select.appendChild(blank);
+  const addOption = (parent, project) => {
+    const option = document.createElement('option');
+    option.value = project.id == null ? '' : String(project.id);
+    option.textContent = project.name == null ? '' : String(project.name);
+    parent.appendChild(option);
+  };
+  const mine = list.filter(project => project && project.myTeam !== false);
+  const other = list.filter(project => project && project.myTeam === false);
+  if(mine.length && other.length){
+    const ownGroup = document.createElement('optgroup');
+    ownGroup.label = 'Moji projekti';
+    ownGroup.setAttribute('label', 'Moji projekti');
+    mine.forEach(project => addOption(ownGroup, project));
+    const otherGroup = document.createElement('optgroup');
+    otherGroup.label = 'Ostali projekti';
+    otherGroup.setAttribute('label', 'Ostali projekti');
+    other.forEach(project => addOption(otherGroup, project));
+    select.appendChild(ownGroup);
+    select.appendChild(otherGroup);
+  }else{
+    list.forEach(project => addOption(select, project));
+  }
+  const ids = list.map(project => project && project.id != null ? String(project.id) : '');
+  select.value = ids.includes(String(previous)) ? previous : '';
 }
 
 
@@ -2810,6 +3375,7 @@ function renderMyHoursInit(){
 }
 
 async function renderMyHours(){
+  if(isTvKioskUser(me)) return;
   const fromISO = document.getElementById('mhFrom').value;
   const toISO   = document.getElementById('mhTo').value;
   const pid     = document.getElementById('mhProject').value || '';
@@ -2840,7 +3406,7 @@ async function renderMyHours(){
     const pname = (projects.find(p => p.id === pid)?.name) || (pid || '—');
     const hrs = Math.round(agg[pid] * 100) / 100;
     total += hrs;
-    return `<tr><td>${pname}</td><td class="text-right">${hrs.toFixed(2)}</td></tr>`;
+    return `<tr><td>${escapeHtml(pname)}</td><td class="text-right">${hrs.toFixed(2)}</td></tr>`;
   }).join('');
 
   const totalHtml = `<tr>
@@ -2866,9 +3432,9 @@ function renderUsersAdmin(){
         <div class="text-xs" style="color:var(--muted)">Vloge: ${escapeHtml((u.roles||[]).join(', ')||'—')}</div>${u.disabled?'<span class="admin-user-disabled">Onemogočen račun</span>':''}
       </div>
       <div class="admin-user-actions flex gap-2">
-        <button class="btn btn-outline text-xs" onclick="admToggleTv('${email}')"><i class="fas fa-tv"></i> ${(u.roles||[]).includes('TV')?'Odvzemi TV':'Dodeli TV'}</button>
-        <button class="btn btn-outline text-xs" onclick="admEditUser('${email}')"><i class="fas fa-pen"></i> Uredi</button>
-        <button class="btn btn-outline text-xs" onclick="admReset2fa('${email}')"><i class="fas fa-key"></i> Ponastavi 2FA${u.finance2faResetRequestedAt?' · PROŠNJA':''}</button><button class="btn btn-danger text-xs" onclick="admDelUser('${email}')"><i class="fas fa-trash"></i> Izbriši</button>
+        <button class="btn btn-outline text-xs" onclick="admToggleTv(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-tv"></i> ${(u.roles||[]).includes('TV')?'Odvzemi TV':'Dodeli TV'}</button>
+        <button class="btn btn-outline text-xs" onclick="admEditUser(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-pen"></i> Uredi</button>
+        <button class="btn btn-outline text-xs" onclick="admReset2fa(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-key"></i> Ponastavi 2FA${u.finance2faResetRequestedAt?' · PROŠNJA':''}</button><button class="btn btn-danger text-xs" onclick="admDelUser(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-trash"></i> Izbriši</button>
       </div>
     </li>`).join('') || `<li class="text-center" style="color:var(--muted)">Ni uporabnikov.</li>`;
 }
@@ -2885,6 +3451,7 @@ async function admReset2fa(email){
 function admEditUser(email){
   const u=usersDir[email]||{};
   document.getElementById('roleTV').checked=(u.roles||[]).includes('TV');
+  document.getElementById('roleTvZaslon').checked=(u.roles||[]).some(role=>String(role).trim().toLowerCase()==='tv zaslon');
   document.getElementById('admUserEmail').value=email;
   document.getElementById('admUserName').value=u.name||'';
   document.getElementById('roleOwner').checked   =(u.roles||[]).includes('Owner');
@@ -2903,6 +3470,7 @@ document.getElementById('admAddUser')?.addEventListener('click', HTSaveGuard.wra
 
   const roles=[];
   if(document.getElementById('roleTV').checked)roles.push('TV');
+  if(document.getElementById('roleTvZaslon').checked)roles.push('TV zaslon');
   if(document.getElementById('roleOwner').checked) roles.push('Owner');
   if(document.getElementById('roleCEO').checked) roles.push('CEO');
   if(document.getElementById('roleManager').checked) roles.push('vodja');
@@ -2915,7 +3483,7 @@ document.getElementById('admAddUser')?.addEventListener('click', HTSaveGuard.wra
   await fetchJSON('/users/'+encodeURIComponent(email), { method:'PATCH', body:{ name, roles } });
   await adminReload();
   document.getElementById('admUserEmail').value=''; document.getElementById('admUserName').value='';
-  ['roleOwner','roleCEO','roleManager','roleEmployee','roleStudent','roleContractor','roleAccountant','roleTV'].forEach(id=>document.getElementById(id).checked=false);
+  ['roleOwner','roleCEO','roleManager','roleEmployee','roleStudent','roleContractor','roleAccountant','roleTV','roleTvZaslon'].forEach(id=>document.getElementById(id).checked=false);
 },'ops:add-user'));
 async function admDelUser(email){
   if(!isOwnerOrCeo()) return alert('Samo Owner/CEO');
@@ -2963,6 +3531,7 @@ function renderProjectsAdmin(){
             <span class="project-admin-status project-admin-status-${state}">${projectStatusLabel(state).text}</span>
             ${p.locked ? '<span class="project-admin-lock"><i class="fas fa-lock" aria-hidden="true"></i> Zaklenjen</span>' : ''}
             <span>${objectCount} ${objectLabel}</span>
+            <span>${escapeHtml(projectScheduleLabel(p))}</span>
           </div>
         </div>
 
@@ -3034,11 +3603,43 @@ async function admToggleComplete(id, done){
     toast(done ? 'Projekt je zaključen.' : 'Projekt je ponovno aktiven.');
   } catch(e) { toast('Sprememba statusa ni uspela: '+e.message, true); }
 }
+function projectScheduleLabel(project){
+  const priority = project?.priority === 1 ? 'Nizka' : project?.priority === 3 ? 'Visoka' : 'Običajna';
+  const bits = ['Prioriteta: ' + priority];
+  if (typeof project?.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(project.deadline)) bits.push('Rok: ' + project.deadline);
+  const crew = Number.isInteger(project?.requiredCrew) && project.requiredCrew >= 0 && project.requiredCrew <= 50 ? project.requiredCrew : 0;
+  bits.push('Ljudi: ' + crew);
+  return bits.join(' · ');
+}
+function readProjectSchedule(prefix){
+  const priority = Number(document.getElementById(prefix + 'Priority')?.value);
+  const deadline = String(document.getElementById(prefix + 'Deadline')?.value || '').trim();
+  const crewRaw = document.getElementById(prefix + 'RequiredCrew')?.value;
+  const crew = crewRaw === '' || crewRaw == null ? 0 : Number(crewRaw);
+  if (priority !== 1 && priority !== 2 && priority !== 3) return { error: 'Prioriteta mora biti nizka, običajna ali visoka.' };
+  if (!Number.isInteger(crew) || crew < 0 || crew > 50) return { error: 'Potrebno število ljudi mora biti celo število od 0 do 50.' };
+  if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return { error: 'Rok mora biti datum YYYY-MM-DD.' };
+  return { priority, deadline: deadline || null, requiredCrew: crew };
+}
+function fillProjectSchedule(prefix, project){
+  const priority = project?.priority === 1 || project?.priority === 3 ? String(project.priority) : '2';
+  const priorityEl = document.getElementById(prefix + 'Priority');
+  const deadlineEl = document.getElementById(prefix + 'Deadline');
+  const crewEl = document.getElementById(prefix + 'RequiredCrew');
+  if (priorityEl) priorityEl.value = priority;
+  if (deadlineEl) deadlineEl.value = typeof project?.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(project.deadline) ? project.deadline : '';
+  const crew = Number.isInteger(project?.requiredCrew) && project.requiredCrew >= 0 && project.requiredCrew <= 50 ? project.requiredCrew : 0;
+  if (crewEl) crewEl.value = String(crew);
+}
 document.getElementById('admAddProject')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
   if(!isOwnerOrCeo()) return alert('Samo Owner/CEO');
   const name=document.getElementById('admProjectName').value.trim(); if(!name) return;
-  await fetchJSON('/projects',{method:'POST',body:{name}});
-  document.getElementById('admProjectName').value=''; await adminReload();
+  const schedule=readProjectSchedule('admProject');
+  if(schedule.error) return alert(schedule.error);
+  await fetchJSON('/projects',{method:'POST',body:{name, priority:schedule.priority, deadline:schedule.deadline, requiredCrew:schedule.requiredCrew}});
+  document.getElementById('admProjectName').value='';
+  fillProjectSchedule('admProject', { priority:2, deadline:null, requiredCrew:0 });
+  await adminReload();
 },'ops:add-project',()=>[document.getElementById('admAddProject'),document.getElementById('prAddBtn')].filter(Boolean)));
 let projectEditId=null, projectEditSaving=false;
 function admEditProject(id){
@@ -3049,6 +3650,7 @@ function admEditProject(id){
   document.getElementById('projectEditName').value=project.name||'';
   document.getElementById('projectEditName').setCustomValidity('');
   document.getElementById('projectEditAddress').value=project.address||'';
+  fillProjectSchedule('projectEdit', project);
   document.getElementById('projectEditError').hidden=true;
   document.getElementById('projectEditDialog').showModal();
   document.getElementById('projectEditName').focus();
@@ -3072,8 +3674,10 @@ document.getElementById('projectEditForm').addEventListener('submit',async event
   const nameInput=document.getElementById('projectEditName');
   const name=nameInput.value.trim();
   if(!name){nameInput.setCustomValidity('Vnesi naziv projekta.');nameInput.reportValidity();return;}
-  const id=projectEditId,body={name,address:document.getElementById('projectEditAddress').value.trim()};
   const error=document.getElementById('projectEditError'),save=document.getElementById('projectEditSave');
+  const schedule=readProjectSchedule('projectEdit');
+  if(schedule.error){error.textContent=schedule.error;error.hidden=false;return;}
+  const id=projectEditId,body={name,address:document.getElementById('projectEditAddress').value.trim(),priority:schedule.priority,deadline:schedule.deadline,requiredCrew:schedule.requiredCrew};
   error.hidden=true;
   projectEditSaving=true;
   save.disabled=true;save.textContent='Shranjujem …';
@@ -3142,12 +3746,41 @@ function matPct(m){
   if(baseline<=0) return null;
   return Math.round((qty / baseline) * 1000) / 10;
 }
+function materialIsLowStock(m){
+  const pct=matPct(m);
+  return Number(m.qty||0)<=0||(pct!==null&&pct<20);
+}
+function materialUsageRecency(m){
+  const last=Number(m.usageLast);
+  if(Number.isFinite(last)&&last>0) return last;
+  const updated=Number(m.updatedAt);
+  return Number.isFinite(updated)?updated:0;
+}
+function compareMaterials(a,b){
+  const lowA=materialIsLowStock(a)?0:1,lowB=materialIsLowStock(b)?0:1;
+  if(lowA!==lowB) return lowA-lowB;
+  if(lowA===0){
+    const outA=Number(a.qty||0)<=0?0:1,outB=Number(b.qty||0)<=0?0:1;
+    if(outA!==outB) return outA-outB;
+    const pctA=matPct(a),pctB=matPct(b);
+    const urgA=pctA===null?0:pctA,urgB=pctB===null?0:pctB;
+    if(urgA!==urgB) return urgA-urgB;
+  }
+  const usage=(Number(b.usageCount)||0)-(Number(a.usageCount)||0);
+  if(usage) return usage;
+  const recent=materialUsageRecency(b)-materialUsageRecency(a);
+  if(recent) return recent;
+  return String(a.name||'').localeCompare(String(b.name||''),'sl');
+}
+function sortMaterials(list){
+  return (list||[]).slice().sort(compareMaterials);
+}
 
 function renderMatSelectOptions(){
   const opts = (matStock||[])
     .slice()
     .sort((a,b)=>(b.usageCount||0)-(a.usageCount||0))
-    .map(m=>`<option value="${m.id}">${escapeHtml(m.category||'Ostalo')} • ${escapeHtml(m.name)} (${Number(m.qty||0)} ${escapeHtml(m.uom||'kos')})</option>`)
+    .map(m=>`<option value="${escapeHtml(m.id)}">${escapeHtml(m.category||'Ostalo')} • ${escapeHtml(m.name)} (${Number(m.qty||0)} ${escapeHtml(m.uom||'kos')})</option>`)
     .join('');
 
   ['matOutId','matEditId','matTxId'].forEach(id=>{
@@ -3162,7 +3795,7 @@ function renderMaterialTable(){
   const tb = document.getElementById('matTbody');
   if(!tb) return;
   const total=window.htPageMeta?.stock?.total??matStock.length;
-  const results=document.getElementById('matResults');if(results)results.textContent=`Prikazanih ${matStock.length} od ${total} materialov · najpogosteje uporabljeni najprej`;
+  const results=document.getElementById('matResults');if(results)results.textContent=`Prikazanih ${matStock.length} od ${total} materialov · najprej nizka zaloga, nato najpogosteje uporabljeni`;
   const selected=matStock.find(m=>m.id===matSelectedId);
   if(!selected)matSelectedId=null;
   const hint=document.getElementById('matSelectionHint');if(hint)hint.textContent=selected?'Izbrano: '+selected.name:'Za hitra dejanja izberi material.';
@@ -3171,7 +3804,7 @@ function renderMaterialTable(){
     return;
   }
 
-  tb.innerHTML = matStock.map(m=>{
+  tb.innerHTML = sortMaterials(matStock).map(m=>{
     const pct = matPct(m);
     const qty=Number(m.qty||0),isLow=qty<=0||((pct!==null)&&pct<20),isSelected=matSelectedId===m.id;
     const quantity=value=>Number(value||0).toLocaleString('sl-SI',{maximumFractionDigits:2});
@@ -3455,7 +4088,7 @@ function fmtNum(v){
 function renderMaterialsCatalogDatalist(){
   const dl=document.getElementById('materialsCatalog'); if(!dl) return;
   const entries=Object.entries(materialsCatalog).sort((a,b)=>a[0].localeCompare(b[0]));
-  dl.innerHTML=entries.map(([name,info])=>`<option value="${name}" data-uom="${info.uom||'kos'}"></option>`).join('');
+  dl.innerHTML=entries.map(([name,info])=>`<option value="${escapeHtml(name)}" data-uom="${escapeHtml(info.uom||'kos')}"></option>`).join('');
 }
 function renderMaterials(){
   const wrap=document.getElementById('materialsList'); if(!wrap) return;
@@ -3463,9 +4096,9 @@ function renderMaterials(){
   wrap.innerHTML=materials.map((m,idx)=>`
     <div class="grid grid-cols-1 md:grid-cols-12 gap-2">
       <input list="materialsCatalog" class="md:col-span-6" placeholder="Material"
-             value="${m.name||''}" oninput="onMatNameInput(${idx}, this.value)"/>
+             value="${escapeHtml(m.name||'')}" oninput="onMatNameInput(${idx}, this.value)"/>
       <input type="number" step="0.01" class="md:col-span-3" placeholder="Količina"
-             value="${m.qty||''}" oninput="materials[${idx}].qty=this.value"/>
+             value="${escapeHtml(m.qty||'')}" oninput="materials[${idx}].qty=this.value"/>
       <select class="md:col-span-2" onchange="materials[${idx}].uom=this.value">
         <option value="kos" ${m.uom==='kos'?'selected':''}>kos</option>
         <option value="m"   ${m.uom==='m'?'selected':''}>m</option>
@@ -3593,11 +4226,12 @@ function objectName(projectId, objectId){ return projectObjects(projectId).find(
 function fillObjectSelect(selectId, projectId, selected=''){
   const el=document.getElementById(selectId); if(!el) return;
   const objs=projectObjects(projectId);
-  el.innerHTML='<option value="">— brez objekta —</option>'+objs.map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
+  el.innerHTML='<option value="">— brez objekta —</option>'+objs.map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join('');
   el.value = objs.some(o=>o.id===selected) ? selected : '';
 }
   
 async function renderTimeEntries(){
+  if(isTvKioskUser(me)) return;
   const ul=document.getElementById('todayEntries');
   const today=new Date(); const start=new Date(today.getFullYear(),today.getMonth(),today.getDate()).getTime(); const end=start+86400000;
   const q = new URLSearchParams({ from:start, to:end }).toString();
@@ -3617,8 +4251,8 @@ async function renderTimeEntries(){
     <li class="p-3 rounded-lg flex items-center justify-between" style="border:1px solid var(--border);">
       <div class="flex items-center"><i class="far fa-clock mr-2"></i>
         <div>
-          <div class="font-medium">${e.type} ob ${fmt(e.ts)}</div>
-          <div class="text-xs" style="color:var(--muted)">${e.employee}</div>
+          <div class="font-medium">${escapeHtml(e.type)} ob ${fmt(e.ts)}</div>
+          <div class="text-xs" style="color:var(--muted)">${escapeHtml(e.employee)}</div>
         </div>
       </div>
       ${e.email===me?.email ? `<button class="btn btn-outline !py-1 !px-2 text-xs" onclick="deletePresence('${e.id}')"><i class="fas fa-trash"></i></button>` : ``}
@@ -3679,8 +4313,25 @@ function projectShowPage(page){
   const manage=page==='manage'&&isOwnerCeoVodja();document.getElementById('tab-projects').classList.toggle('projects-show-manage',manage);
   for(const [id,active]of [['projectsOverviewTab',!manage],['projectsManageTab',manage]]){const button=document.getElementById(id);button.classList.toggle('btn-primary',active);button.classList.toggle('btn-outline',!active);button.setAttribute('aria-pressed',String(active));}
 }
+function syncProjectsCreateLayout(){
+  const tab=document.getElementById('tab-projects');
+  const add=document.getElementById('prAddWrap');
+  const overview=document.querySelector('#tab-projects .projects-overview-panel');
+  if(!tab||!overview) return false;
+  const createHidden=!add||add.classList.contains('hidden');
+  tab.classList.toggle('projects-create-hidden', createHidden);
+  overview.classList.toggle('col-span-full', createHidden);
+  overview.classList.toggle('projects-overview-full', createHidden);
+  overview.classList.toggle('lg:col-span-2', !createHidden);
+  return createHidden;
+}
 let prOpenId = null;         // trenutno odprt projekt v modalu
 let prFilter = "all";        // all | active | paused | done
+let projFolder = 'Vse';
+let projMediaObjectUrls = [];
+let projPreviewObjectUrl = '';
+let projMediaRenderVersion = 0;
+let projPreviewVersion = 0;
 
 function getProjectState(p){
   const s = (p.status || p.state || "").toLowerCase();
@@ -3692,6 +4343,103 @@ function projectStatusLabel(state){
   if (state === "paused")  return { text:"Pavziran",  cls:"badge badge-warning" };
   if (state === "done")    return { text:"Zaključen", cls:"badge badge-success" };
   return { text:"Aktiven", cls:"badge badge-primary" };
+}
+
+function projectTeamNames(project){
+  const teams = Array.isArray(window.planningTeams) ? window.planningTeams : [];
+  const ids = Array.isArray(project?.teamIds) ? project.teamIds : [];
+  const names = [];
+  for(const id of ids){
+    const team = teams.find(item => item && item.id === id);
+    if(team && team.name) names.push(String(team.name));
+  }
+  return names;
+}
+function buildProjectCard(project, stats){
+  const total = Number(stats?.total) || 0;
+  const done = Number(stats?.done) || 0;
+  const percent = total ? Math.round((done / total) * 100) : 0;
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.dataset.projectId = project.id == null ? '' : String(project.id);
+  card.className = 'border rounded-lg p-4 hover:shadow-md transition-shadow cursor-pointer project-card bg-slate-900/60 border-slate-700 text-left';
+  const top = document.createElement('div');
+  top.className = 'flex items-start justify-between mb-3 gap-2';
+  const info = document.createElement('div');
+  info.className = 'min-w-0';
+  const heading = document.createElement('h3');
+  heading.className = 'font-semibold truncate';
+  heading.textContent = project.name || '';
+  info.appendChild(heading);
+  if(project.address){
+    const address = document.createElement('p');
+    address.className = 'text-xs sm:text-sm opacity-70 truncate';
+    address.textContent = project.address;
+    info.appendChild(address);
+  }
+  if(project.myTeam === false){
+    const names = projectTeamNames(project);
+    if(names.length){
+      const teamBadge = document.createElement('span');
+      teamBadge.className = 'project-team-badge';
+      teamBadge.textContent = names.join(', ');
+      info.appendChild(teamBadge);
+    }
+  }
+  const status = projectStatusLabel(getProjectState(project));
+  const stateBadge = document.createElement('span');
+  stateBadge.className = status.cls;
+  stateBadge.textContent = status.text;
+  top.appendChild(info);
+  top.appendChild(stateBadge);
+  card.appendChild(top);
+  const meta = document.createElement('div');
+  meta.className = 'flex items-center justify-between text-xs sm:text-sm';
+  const count = document.createElement('span');
+  count.textContent = total ? (total + ' zadolžitev') : 'Ni zadolžitev';
+  const pct = document.createElement('span');
+  pct.textContent = percent + '%';
+  meta.appendChild(count);
+  meta.appendChild(pct);
+  card.appendChild(meta);
+  const track = document.createElement('div');
+  track.className = 'mt-2 h-2 bg-gray-700/60 rounded-full overflow-hidden';
+  const bar = document.createElement('div');
+  bar.className = 'h-full bg-green-500';
+  bar.style.width = percent + '%';
+  track.appendChild(bar);
+  card.appendChild(track);
+  card.addEventListener('click', () => openProjectModal(project.id, project.name));
+  return card;
+}
+function layoutProjectCards(summary, list, statsById){
+  if(!summary) return;
+  summary.textContent = '';
+  const rows = Array.isArray(list) ? list : [];
+  const mine = rows.filter(project => project && project.myTeam !== false);
+  const other = rows.filter(project => project && project.myTeam === false);
+  const addCards = (grid, items) => {
+    for(const project of items) grid.appendChild(buildProjectCard(project, statsById && statsById.get ? statsById.get(project.id) : null));
+  };
+  if(mine.length && other.length){
+    const addSection = (title, items) => {
+      const section = document.createElement('section');
+      section.className = 'project-team-section';
+      const heading = document.createElement('h3');
+      heading.className = 'project-team-heading';
+      heading.textContent = title;
+      const grid = document.createElement('div');
+      grid.className = 'project-team-grid';
+      section.appendChild(heading);
+      section.appendChild(grid);
+      addCards(grid, items);
+      summary.appendChild(section);
+    };
+    addSection('Moji projekti', mine);
+    addSection('Ostali projekti', other);
+    return;
+  }
+  addCards(summary, rows);
 }
 
 async function renderProjectsPanel(){
@@ -3722,54 +4470,21 @@ async function renderProjectsPanel(){
   }
   if (empty) empty.classList.add('hidden');
 
-  // KARTICE PROJEKTOV – ENOTEN SEZNAM (NEOMEJENO projektov)
+  const statsById = new Map();
   for (const p of filtered){
     let stats={total:0,done:0};
     try{
       const data = await fetchJSON(`/projects/${encodeURIComponent(p.id)}/todos`);
-      if (Array.isArray(data)) todos = data;
+      if (Array.isArray(data)){
+        todos = data;
+        stats={total:data.length,done:data.filter(item=>item&&item.done).length};
+      }
     }catch(e){
       stats={total:0,done:0};
     }
-
-    const total   = stats.total;
-    const done    = stats.done;
-    const percent = total ? Math.round((done / total) * 100) : 0;
-
-    const state  = getProjectState(p);
-    const status = projectStatusLabel(state);
-
-    const card = document.createElement('button');
-    card.type = "button";
-    card.dataset.projectId=p.id;
-    card.className =
-      "border rounded-lg p-4 hover:shadow-md transition-shadow cursor-pointer " +
-      "project-card bg-slate-900/60 border-slate-700 text-left";
-
-    card.innerHTML = `
-      <div class="flex items-start justify-between mb-3">
-        <div class="min-w-0">
-          <h3 class="font-semibold truncate">${escapeHtml(p.name)}</h3>
-          ${
-            p.address
-              ? `<p class="text-xs sm:text-sm opacity-70 truncate">${escapeHtml(p.address)}</p>`
-              : ""
-          }
-        </div>
-        <span class="${status.cls}">${status.text}</span>
-      </div>
-      <div class="flex items-center justify-between text-xs sm:text-sm">
-        <span>${total ? `${total} zadolžitev` : "Ni zadolžitev"}</span>
-        <span>${percent}%</span>
-      </div>
-      <div class="mt-2 h-2 bg-gray-700/60 rounded-full overflow-hidden">
-        <div class="h-full bg-green-500" style="width:${percent}%;"></div>
-      </div>
-    `;
-
-    card.onclick = ()=>openProjectModal(p.id, p.name);
-    summary.appendChild(card);
+    statsById.set(p.id, stats);
   }
+  layoutProjectCards(summary, filtered, statsById);
 }
 
 async function renderProjectSummaries(){
@@ -3835,16 +4550,85 @@ async function renderProjectSummaries(){
 }
   
 
+function syncProjectModalAccess(project){
+  const other = project?.myTeam === false;
+  const banner = document.getElementById('pmOtherTeamBanner');
+  if(banner){
+    banner.classList.toggle('hidden', !other);
+    banner.textContent = other ? 'Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo' : '';
+  }
+  document.getElementById('projUploadWrap')?.classList.toggle('hidden', other || !isOwnerCeoVodja());
+  document.getElementById('projObjectAddBtn')?.classList.toggle('hidden', other || !isOwnerOrCeo());
+  document.getElementById('projObjectsWrap')?.classList.toggle('hidden', other || !isOwnerOrCeo());
+  const uploadInput = document.getElementById('projUploadInput');
+  const uploadBtn = document.getElementById('projUploadBtn');
+  if(uploadInput) uploadInput.disabled = !!other;
+  if(uploadBtn) uploadBtn.disabled = !!other;
+  const complete = document.getElementById('pmCompleteProject');
+  if(complete) complete.classList.toggle('hidden', other || !isOwnerOrCeo());
+  const todos = document.getElementById('pmProjectTodos');
+  if(todos) todos.classList.toggle('hidden', !other);
+  const list = document.getElementById('pmProjectTodoList');
+  if(!other && list) list.textContent = '';
+  if(other && project?.id) renderProjectModalTodos(project.id);
+}
+async function renderProjectModalTodos(projectId){
+  const list = document.getElementById('pmProjectTodoList');
+  if(!list) return;
+  const version = (renderProjectModalTodos.version = (renderProjectModalTodos.version || 0) + 1);
+  list.textContent = '';
+  const loading = document.createElement('li');
+  loading.textContent = 'Nalagam naloge …';
+  list.appendChild(loading);
+  let rows = [];
+  try{
+    rows = await fetchJSON('/projects/' + encodeURIComponent(projectId) + '/todos', { toastError:false });
+  }catch(e){
+    if(version !== renderProjectModalTodos.version || prOpenId !== projectId) return;
+    list.textContent = '';
+    const err = document.createElement('li');
+    err.textContent = 'To-Do ni na voljo.';
+    list.appendChild(err);
+    return;
+  }
+  if(version !== renderProjectModalTodos.version || prOpenId !== projectId) return;
+  list.textContent = '';
+  if(!Array.isArray(rows) || !rows.length){
+    const empty = document.createElement('li');
+    empty.textContent = 'Ni nalog.';
+    list.appendChild(empty);
+    return;
+  }
+  for(const todo of rows){
+    const item = document.createElement('li');
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = !!todo.done;
+    const locked = !!(todo.done && window.HTTodoPolicy && !HTTodoPolicy.canReopen(todo, Date.now(), me));
+    box.disabled = locked;
+    box.addEventListener('change', () => {
+      toggleTodo(projectId, todo.id, box.checked).then(() => {
+        if(prOpenId === projectId) renderProjectModalTodos(projectId);
+      });
+    });
+    const text = document.createElement('span');
+    text.textContent = todo.text || '';
+    if(todo.done) text.className = 'todo-row-title-done';
+    label.appendChild(box);
+    label.appendChild(text);
+    item.appendChild(label);
+    list.appendChild(item);
+  }
+}
 async function openProjectModal(id, name){
   prOpenId = id;
+  projFolder = 'Vse';
   document.querySelectorAll(".project-card").forEach(c=>c.classList.toggle("project-selected",c.dataset.projectId===String(id)));
-  document.getElementById('pmTitle').innerText = name;
+  const title = document.getElementById('pmTitle');
+  if(title) title.textContent = name == null ? '' : String(name);
   document.getElementById('projectModal').classList.remove('hidden');
   renderProjectStatusControls();
-
-  // upload + objekti vidni samo managerjem
-  document.getElementById('projUploadWrap').classList.toggle('hidden', !isOwnerCeoVodja());
-  document.getElementById('projObjectsWrap')?.classList.toggle('hidden', !isOwnerOrCeo());
   renderProjectObjects();
 
   await refreshProjectMediaAndFiles();
@@ -3853,22 +4637,22 @@ async function openProjectModal(id, name){
 function renderProjectStatusControls(){
   const project = projects.find(p=>p.id===prOpenId) || prCache.find(p=>p.id===prOpenId);
   const button = document.getElementById('pmCompleteProject');
-  if (!project) { button.classList.add('hidden'); return; }
+  if (!project) { button.classList.add('hidden'); syncProjectModalAccess(null); return; }
   const done = getProjectState(project)==='done';
   const status = projectStatusLabel(getProjectState(project));
   const label = document.getElementById('pmProjectStatus');
   label.textContent = status.text;
   label.className = status.cls;
-  button.classList.toggle('hidden', !isOwnerOrCeo());
   button.textContent = done ? 'Ponovno odpri' : 'Zaključi projekt';
   button.onclick = ()=>admToggleComplete(project.id, !done);
+  syncProjectModalAccess(project);
 }
 
 function renderProjectObjects(){
   const wrap=document.getElementById('projObjectsList'); if(!wrap || !prOpenId) return;
   const p=prCache.find(x=>x.id===prOpenId) || projects.find(x=>x.id===prOpenId);
   const objs=Array.isArray(p?.objects)?p.objects:[];
-  wrap.innerHTML = objs.length ? objs.map(o=>`<div class="flex gap-2"><input value="${escapeHtml(o.name)}" onchange="renameProjectObject('${o.id}',this.value)"/><button class="btn btn-outline !py-1 !px-2" onclick="deleteProjectObject('${o.id}')"><i class="fas fa-trash"></i></button></div>`).join('') : '<div class="text-sm" style="color:var(--muted)">Ni dodanih objektov.</div>';
+  wrap.innerHTML = objs.length ? objs.map(o=>`<div class="flex gap-2"><input value="${escapeHtml(o.name)}" onchange="renameProjectObject(${escapeHtml(JSON.stringify(o.id))},this.value)"/><button class="btn btn-outline !py-1 !px-2" onclick="deleteProjectObject(${escapeHtml(JSON.stringify(o.id))})"><i class="fas fa-trash"></i></button></div>`).join('') : '<div class="text-sm" style="color:var(--muted)">Ni dodanih objektov.</div>';
 }
 async function saveProjectObjects(objects){
   await fetchJSON('/projects/'+encodeURIComponent(prOpenId), {method:'PATCH', body:{objects}});
@@ -3884,65 +4668,493 @@ async function deleteProjectObject(id){ if(!confirm('Izbrišem objekt? Obstoječ
 document.getElementById('projObjectAddBtn')?.addEventListener('click', addProjectObject);
 
 function closeProjectModal(){
+  projMediaRenderVersion++;
   prOpenId = null;
+  revokeProjectMediaObjectUrls();
+  closeProjectPreview();
   document.getElementById('projectModal').classList.add('hidden');
+}
+
+function projectItemExtension(item){
+  const type = String(item?.type || item?.mime || '').toLowerCase().split(';')[0].trim();
+  const name = String(item?.originalName || item?.filename || item?.name || item?.url || '');
+  const match = name.split('?')[0].split('#')[0].match(/\.([a-z0-9]+)$/i);
+  return { type, ext: match ? match[1].toLowerCase() : '' };
+}
+function projectItemFolder(item){
+  const folder = String(item?.folder || '');
+  if (folder === 'Fotografije' || folder === 'Načrti' || folder === 'Dokumenti') return folder;
+  const { type, ext } = projectItemExtension(item);
+  if (ext === 'dwg' || ext === 'dxf') return 'Načrti';
+  if (type.startsWith('image/') || type.startsWith('video/') || ['jpg','jpeg','png','webp','heic','gif','mp4','mov'].includes(ext)) return 'Fotografije';
+  return 'Dokumenti';
+}
+function projectMediaKind(item){
+  const { type, ext } = projectItemExtension(item);
+  if (ext === 'pdf' || type === 'application/pdf') return 'pdf';
+  if (['heic','heif','dwg','dxf','doc','docx','xls','xlsx','ppt','pptx','csv','zip'].includes(ext) || type === 'image/heic' || type === 'image/heif' || type === 'image/svg+xml') return 'file';
+  if (type.startsWith('video/') || ext === 'mp4' || ext === 'webm' || ext === 'mov') return 'video';
+  if ((type.startsWith('image/') && type !== 'image/svg+xml') || ['jpg','jpeg','png','gif','webp','bmp'].includes(ext)) return 'image';
+  return 'file';
+}
+function projectFileIcon(item){
+  const kind = projectMediaKind(item);
+  const { ext } = projectItemExtension(item);
+  if (kind === 'video') return 'fa-video';
+  if (kind === 'pdf') return 'fa-file-pdf';
+  if (ext === 'dwg' || ext === 'dxf' || projectItemFolder(item) === 'Načrti') return 'fa-drafting-compass';
+  if (kind === 'image' || projectItemFolder(item) === 'Fotografije') return 'fa-image';
+  return 'fa-file';
+}
+function projectFileLabel(item){
+  const raw = String(item?.name || item?.originalName || item?.filename || '').trim();
+  if (raw) return raw;
+  const kind = projectMediaKind(item);
+  if (kind === 'video') return 'Video';
+  if (kind === 'image') return 'Fotografija';
+  return 'Datoteka';
+}
+function sanitizeClientFilename(raw){
+  const base = String(raw || '').replace(/[\u0000-\u001f\u007f]/g, '').split(/[/\\]/).filter(Boolean).pop() || '';
+  return base.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 180);
+}
+function looksLikeStoredId(name){
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[A-Za-z0-9]+)?$/i.test(String(name || ''));
+}
+function projectDownloadName(item){
+  const preferred = sanitizeClientFilename(item?.originalName || item?.name || '');
+  if (preferred && !looksLikeStoredId(preferred)) return preferred;
+  const fromFile = sanitizeClientFilename(item?.filename || '');
+  if (fromFile && !looksLikeStoredId(fromFile)) return fromFile;
+  const ext = projectItemExtension(item).ext;
+  const kind = projectMediaKind(item);
+  const base = kind === 'video' ? 'Video' : kind === 'image' ? 'Fotografija' : 'Datoteka';
+  return ext ? base + '.' + ext : base;
+}
+function filenameFromDisposition(disposition, fallback){
+  const header = String(disposition || '').replace(/[\r\n]/g, '');
+  const star = /filename\*\s*=\s*([^;]+)/i.exec(header);
+  if (star) {
+    let value = star[1].trim();
+    value = value.replace(/^UTF-8''/i, '');
+    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+    try {
+      const name = sanitizeClientFilename(decodeURIComponent(value));
+      if (name) return name;
+    } catch {}
+  }
+  const plain = /filename\s*=\s*"([^"]*)"/i.exec(header) || /filename\s*=\s*([^;]+)/i.exec(header);
+  if (plain) {
+    const name = sanitizeClientFilename(plain[1]);
+    if (name) return name;
+  }
+  return sanitizeClientFilename(fallback) || 'datoteka';
+}
+function projectMediaFallback(iconClass, label){
+  const fallback = document.createElement('span');
+  fallback.className = 'media-fallback';
+  fallback.setAttribute('role', 'img');
+  fallback.setAttribute('aria-label', label || 'Sličica ni na voljo');
+  const icon = document.createElement('i');
+  icon.className = 'fas ' + (iconClass || 'fa-image');
+  icon.setAttribute('aria-hidden', 'true');
+  fallback.appendChild(icon);
+  return fallback;
+}
+function revokeProjectMediaObjectUrls(){
+  if (typeof projMediaObjectUrls === 'undefined' || !Array.isArray(projMediaObjectUrls)) {
+    projMediaObjectUrls = [];
+    return;
+  }
+  for (const url of projMediaObjectUrls) {
+    try { URL.revokeObjectURL(url); } catch {}
+  }
+  projMediaObjectUrls = [];
+}
+function rememberProjectMediaObjectUrl(objectUrl){
+  projMediaObjectUrls.push(objectUrl);
+  return objectUrl;
+}
+function updateProjectFolderTabs(media, files, activeFolder){
+  const counts = { Vse: 0, Fotografije: 0, 'Načrti': 0, Dokumenti: 0 };
+  for (const item of [...(media || []), ...(files || [])]) {
+    counts.Vse++;
+    const folder = projectItemFolder(item);
+    if (Object.prototype.hasOwnProperty.call(counts, folder)) counts[folder]++;
+  }
+  const wrap = document.getElementById('projFolderTabs');
+  if (wrap) {
+    for (const button of wrap.children) {
+      const name = button.getAttribute && button.getAttribute('data-folder');
+      if (!name || !Object.prototype.hasOwnProperty.call(counts, name)) continue;
+      const selected = name === activeFolder;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-selected', selected ? 'true' : 'false');
+      for (const child of button.children) {
+        if (child.getAttribute && child.getAttribute('data-count') !== null) child.textContent = String(counts[name]);
+      }
+    }
+  }
+  return counts;
+}
+function closeProjectPreview(){
+  projPreviewVersion++;
+  const modal = document.getElementById('projPreview');
+  if (modal) modal.classList.add('hidden');
+  const body = document.getElementById('projPreviewBody');
+  if (body) body.replaceChildren();
+  const download = document.getElementById('projPreviewDownload');
+  const openBtn = document.getElementById('projPreviewOpen');
+  if (download) {
+    download.classList.add('hidden');
+    download.removeAttribute('href');
+  }
+  if (openBtn) openBtn.classList.add('hidden');
+  if (projPreviewObjectUrl) {
+    try { URL.revokeObjectURL(projPreviewObjectUrl); } catch {}
+    projPreviewObjectUrl = '';
+  }
+}
+function projectPreviewUrl(item){
+  return safeRelativeMediaUrl(item?.fullUrl) || safeRelativeMediaUrl(item?.url) || '';
+}
+async function openProjectPreview(item){
+  const version = ++projPreviewVersion;
+  const kind = projectMediaKind(item);
+  const source = projectPreviewUrl(item);
+  const modal = document.getElementById('projPreview');
+  const body = document.getElementById('projPreviewBody');
+  const download = document.getElementById('projPreviewDownload');
+  const openBtn = document.getElementById('projPreviewOpen');
+  const title = document.getElementById('projPreviewTitle');
+  if (!modal || !body) return;
+  if (projPreviewObjectUrl) {
+    try { URL.revokeObjectURL(projPreviewObjectUrl); } catch {}
+    projPreviewObjectUrl = '';
+  }
+  body.replaceChildren();
+  if (download) download.classList.add('hidden');
+  if (openBtn) openBtn.classList.add('hidden');
+  if (title) title.textContent = 'Predogled';
+  modal.classList.remove('hidden');
+  const showFile = (message) => {
+    const box = document.createElement('div');
+    box.className = 'proj-preview-file';
+    const icon = document.createElement('i');
+    icon.className = 'fas ' + projectFileIcon(item);
+    icon.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('strong');
+    name.textContent = projectFileLabel(item);
+    const note = document.createElement('p');
+    note.textContent = message;
+    box.append(icon, name, note);
+    body.replaceChildren(box);
+  };
+  if (!source) {
+    showFile('Povezava do datoteke ni na voljo.');
+    return;
+  }
+  if (kind === 'file') showFile('Predogled v brskalniku ni na voljo. Datoteko lahko odprete ali prenesete.');
+  else {
+    const waiting = document.createElement('p');
+    waiting.className = 'text-sm';
+    waiting.style.color = 'var(--muted)';
+    waiting.textContent = 'Nalagam predogled …';
+    body.replaceChildren(waiting);
+  }
+  try {
+    const res = await fetchBlob(source, { toastError: false });
+    if (version !== projPreviewVersion) return;
+    const blob = await res.blob();
+    if (version !== projPreviewVersion) return;
+    const objectUrl = URL.createObjectURL(blob);
+    if (version !== projPreviewVersion) {
+      try { URL.revokeObjectURL(objectUrl); } catch {}
+      return;
+    }
+    projPreviewObjectUrl = objectUrl;
+    if (kind === 'image') {
+      const img = document.createElement('img');
+      img.setAttribute('alt', projectFileLabel(item));
+      img.setAttribute('src', objectUrl);
+      img.addEventListener('error', () => {
+        if (version === projPreviewVersion) showFile('Predogled v brskalniku ni na voljo. Datoteko lahko prenesete.');
+      });
+      body.replaceChildren(img);
+    } else if (kind === 'video') {
+      const video = document.createElement('video');
+      video.setAttribute('controls', '');
+      video.setAttribute('preload', 'metadata');
+      video.setAttribute('src', objectUrl);
+      video.addEventListener('error', () => {
+        if (version === projPreviewVersion) showFile('Videoposnetka ni mogoče predvajati v brskalniku. Datoteko lahko prenesete.');
+      });
+      body.replaceChildren(video);
+    } else if (kind === 'pdf') {
+      if (blob.type === 'application/pdf') {
+        const frame = document.createElement('iframe');
+        frame.setAttribute('title', 'Predogled dokumenta');
+        frame.setAttribute('src', objectUrl);
+        body.replaceChildren(frame);
+      } else {
+        showFile('Predogled v brskalniku ni na voljo. Datoteko lahko prenesete.');
+      }
+    }
+    const filename = filenameFromDisposition(res.headers.get('Content-Disposition'), projectDownloadName(item));
+    if (download) {
+      download.setAttribute('href', objectUrl);
+      download.setAttribute('download', filename);
+      download.classList.remove('hidden');
+    }
+    const type = String(blob.type || '').toLowerCase();
+    const canOpen = kind !== 'image' && type && !type.includes('svg') && !type.includes('html') && !type.includes('javascript');
+    if (openBtn && canOpen) {
+      openBtn.classList.remove('hidden');
+      openBtn.onclick = () => { window.open(objectUrl, '_blank', 'noopener,noreferrer'); };
+    }
+  } catch {
+    if (version === projPreviewVersion) showFile('Predogleda ni mogoče naložiti.');
+  }
 }
 
 async function refreshProjectMediaAndFiles(){
   if(!prOpenId) return;
+  if (typeof projMediaRenderVersion !== 'number') projMediaRenderVersion = 0;
+  const version = ++projMediaRenderVersion;
+  const activeFolder = (typeof projFolder === 'string' && ['Vse','Fotografije','Načrti','Dokumenti'].includes(projFolder)) ? projFolder : 'Vse';
+  revokeProjectMediaObjectUrls();
 
   // MEDIA iz dnevnikov
   const media = await htPageRows('media',`/projects/${encodeURIComponent(prOpenId)}/media`,'projMedia',refreshProjectMediaAndFiles);
+  if (version !== projMediaRenderVersion) return;
   const mg = document.getElementById('projMedia');
   mg.innerHTML = "";
+  let shownMedia = 0;
+  const showProjectThumb = (parent, iconClass) => {
+    const placeholder = projectMediaFallback(iconClass, 'Sličica ni na voljo');
+    parent.replaceChildren(placeholder);
+    return placeholder;
+  };
+  const loadProjectThumb = async (parent, thumbUrl, iconClass) => {
+    if (typeof fetchBlob !== 'function' || typeof URL.createObjectURL !== 'function') return;
+    try {
+      const res = await fetchBlob(thumbUrl, { toastError: false });
+      if (version !== projMediaRenderVersion || !prOpenId) return;
+      const type = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!type.startsWith('image/')) throw new Error('Ni sličice');
+      const blob = await res.blob();
+      if (version !== projMediaRenderVersion || !prOpenId) return;
+      const objectUrl = URL.createObjectURL(blob);
+      if (version !== projMediaRenderVersion || !prOpenId) {
+        try { URL.revokeObjectURL(objectUrl); } catch {}
+        return;
+      }
+      rememberProjectMediaObjectUrl(objectUrl);
+      if (version !== projMediaRenderVersion || !prOpenId) {
+        try { URL.revokeObjectURL(objectUrl); } catch {}
+        projMediaObjectUrls = projMediaObjectUrls.filter(url => url !== objectUrl);
+        return;
+      }
+      const img = document.createElement('img');
+      img.setAttribute('alt', '');
+      img.setAttribute('loading', 'lazy');
+      img.setAttribute('decoding', 'async');
+      img.setAttribute('src', objectUrl);
+      img.addEventListener('error', () => {
+        try { URL.revokeObjectURL(objectUrl); } catch {}
+        projMediaObjectUrls = projMediaObjectUrls.filter(url => url !== objectUrl);
+        if (version === projMediaRenderVersion) showProjectThumb(parent, iconClass);
+      });
+      parent.replaceChildren(img);
+    } catch {
+      if (version === projMediaRenderVersion) showProjectThumb(parent, iconClass);
+    }
+  };
   media.forEach(m=>{
+    if (projectItemFolder(m) !== activeFolder && activeFolder !== 'Vse') return;
+    const thumb = safeRelativeMediaUrl(m.thumbUrl);
+    const legacy = safeRelativeMediaUrl(m.url);
+    const iconClass = projectFileIcon(m);
+    if (thumb && typeof fetchBlob === 'function') {
+      const wrap = document.createElement('div');
+      wrap.className = 'media-thumb';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Odpri predogled');
+      showProjectThumb(button, iconClass);
+      button.addEventListener('click', () => openProjectPreview(m));
+      wrap.appendChild(button);
+      mg.appendChild(wrap);
+      shownMedia++;
+      loadProjectThumb(button, thumb, iconClass);
+      return;
+    }
+    if(!legacy) return;
     const wrap = document.createElement('div'); wrap.className="media-thumb";
-    if(m.type.startsWith('video')){
-      wrap.innerHTML = `<video src="${m.url}" preload="none" controls></video>`;
+    if(String(m.type||'').startsWith('video')){
+      const video = document.createElement('video');
+      video.setAttribute('src', legacy);
+      video.setAttribute('preload', 'none');
+      video.setAttribute('controls', '');
+      wrap.appendChild(video);
     }else{
-      wrap.innerHTML = `<a href="${m.url}" target="_blank"><img src="${m.url}" loading="lazy" decoding="async" alt=""></a>`;
+      const link = document.createElement('a');
+      link.setAttribute('href', legacy);
+      link.setAttribute('target', '_blank');
+      const img = document.createElement('img');
+      img.setAttribute('src', legacy);
+      img.setAttribute('loading', 'lazy');
+      img.setAttribute('decoding', 'async');
+      img.setAttribute('alt', '');
+      link.appendChild(img);
+      wrap.appendChild(link);
     }
     mg.appendChild(wrap);
+    shownMedia++;
   });
-  if(media.length===0) mg.innerHTML = `<div class="text-sm" style="color:var(--muted)">Ni slik/videa iz dnevnikov.</div>`;
+  const showMediaSection = activeFolder === 'Vse' || activeFolder === 'Fotografije' || shownMedia > 0;
+  document.getElementById('projMediaHeading')?.classList.toggle('hidden', !showMediaSection);
+  mg.classList.toggle('hidden', !showMediaSection);
+  if (!showMediaSection) document.getElementById('pager-media')?.classList.add('hidden');
+  if(shownMedia===0){
+    const emptyMedia = document.createElement('div');
+    emptyMedia.className = 'text-sm';
+    emptyMedia.style.color = 'var(--muted)';
+    emptyMedia.textContent = activeFolder === 'Vse' ? 'Ni slik/videa iz dnevnikov.' : 'Ni fotografij ali videov v tej mapi.';
+    mg.appendChild(emptyMedia);
+  }
+  updateProjectFolderTabs(media, [], activeFolder);
 
   // DATOTEKE
   const files = await htPageRows('project-files',`/projects/${encodeURIComponent(prOpenId)}/files`,'projFiles',refreshProjectMediaAndFiles);
+  if (version !== projMediaRenderVersion) return;
+  updateProjectFolderTabs(media, files, activeFolder);
   const fg = document.getElementById('projFiles');
   const empty = document.getElementById('projFilesEmpty');
   fg.innerHTML=""; empty.textContent="";
-  if(!files.length){ empty.textContent="Ni datotek."; return; }
+  const visibleFiles = files.filter(file => activeFolder === 'Vse' || projectItemFolder(file) === activeFolder);
+  if(!visibleFiles.length){
+    empty.textContent = files.length && activeFolder !== 'Vse' ? 'Ni datotek v tej mapi.' : 'Ni datotek.';
+    return;
+  }
 
-  files.forEach(f=>{
+  visibleFiles.forEach(f=>{
     const card = document.createElement('div');
     card.className = "card flex justify-between items-center";
-    card.innerHTML = `
-      <div class="flex items-center gap-3">
-        <i class="fas fa-file text-lg"></i>
-        <div>
-          <a class="font-medium underline" href="${f.url}" target="_blank">${escapeHtml(f.name || f.originalName || f.filename)}</a>
-          <div class="text-xs" style="color:var(--muted)">${(f.type||"").split('/')[1]||'datoteka'} • ${(Math.round((f.size||0)/1024))} KB</div>
-        </div>
-      </div>
-      ${isOwnerCeoVodja()?`<button class="btn btn-outline !py-1" onclick="deleteProjectFile('${f.id}')"><i class="fas fa-trash"></i></button>`:""}
-    `;
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-3';
+    const icon = document.createElement('i');
+    icon.className = 'fas ' + projectFileIcon(f) + ' text-lg';
+    const meta = document.createElement('div');
+    const link = document.createElement('a');
+    link.className = 'font-medium underline';
+    const url = safeRelativeMediaUrl(f.url);
+    if(url){
+      link.setAttribute('href', url);
+      link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener noreferrer');
+    }
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      const ext = projectItemExtension(f).ext;
+      if (ext === 'dwg' || ext === 'dxf') {
+        downloadProjectFile(f);
+        return;
+      }
+      if (url) openProjectPreview(f);
+    });
+    link.textContent = f.name || f.originalName || f.filename || '';
+    const sub = document.createElement('div');
+    sub.className = 'text-xs';
+    sub.style.color = 'var(--muted)';
+    const kind = String(f.type||'').split('/')[1] || 'datoteka';
+    sub.textContent = kind + ' • ' + Math.round((f.size||0)/1024) + ' KB';
+    meta.appendChild(link);
+    meta.appendChild(sub);
+    row.appendChild(icon);
+    row.appendChild(meta);
+    card.appendChild(row);
+    const managedProject = (Array.isArray(projects) ? projects : []).find(p=>p.id===prOpenId) || (Array.isArray(prCache) ? prCache : []).find(p=>p.id===prOpenId);
+    if(isOwnerCeoVodja() && managedProject?.myTeam !== false){
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-outline !py-1';
+      button.addEventListener('click', ()=>deleteProjectFile(f.id));
+      const trash = document.createElement('i');
+      trash.className = 'fas fa-trash';
+      button.appendChild(trash);
+      card.appendChild(button);
+    }
     fg.appendChild(card);
   });
 }
 
 // upload
+document.getElementById('projFolderTabs')?.addEventListener('click', event => {
+  const button = event.target.closest('button[data-folder]');
+  if (!button || !prOpenId) return;
+  const folder = button.getAttribute('data-folder');
+  if (!['Vse','Fotografije','Načrti','Dokumenti'].includes(folder) || folder === projFolder) return;
+  projFolder = folder;
+  refreshProjectMediaAndFiles();
+});
+
+function projectFileErrorMessage(err){
+  const code = String(err?.data?.code || '');
+  const raw = String(err?.data?.error || err?.message || '');
+  if (code === 'UPLOAD_TYPE_DENIED' || raw === 'UPLOAD_TYPE_DENIED') return 'Ta vrsta datoteke ni dovoljena. Dovoljene so fotografije, načrti DWG/DXF, PDF in Office dokumenti.';
+  if (code === 'UPLOAD_TOO_LARGE' || raw === 'UPLOAD_TOO_LARGE') return 'Datoteka je prevelika. Največja dovoljena velikost je 50 MB.';
+  if (code === 'PROJECT_LOCKED' || raw === 'PROJECT_LOCKED') return 'Projekt je zaklenjen.';
+  if (raw && !/^[A-Z0-9_]+$/.test(raw)) return raw;
+  return 'Datoteke ni bilo mogoče naložiti.';
+}
+async function downloadProjectFile(item){
+  if (!prOpenId || item?.id == null || String(item.id) === '') {
+    toast('Povezava do datoteke ni na voljo.', true);
+    return;
+  }
+  try {
+    const res = await fetchBlob('/projects/' + encodeURIComponent(prOpenId) + '/files/' + encodeURIComponent(item.id), { toastError: false });
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filenameFromDisposition(res.headers.get('Content-Disposition'), projectDownloadName(item));
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  } catch (err) {
+    toast(projectFileErrorMessage(err), true);
+  }
+}
 document.getElementById('projUploadBtn')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
   const inp = document.getElementById('projUploadInput');
-  if(!prOpenId || !inp.files?.length) return;
+  const managedProject = (Array.isArray(projects) ? projects : []).find(p=>p.id===prOpenId) || (Array.isArray(prCache) ? prCache : []).find(p=>p.id===prOpenId);
+  if(!prOpenId || managedProject?.myTeam===false || !inp.files?.length) return;
   const fd = new FormData();
   await appendOptimizedFiles(fd, 'file', inp.files);
-  await fetchJSON(`/projects/${encodeURIComponent(prOpenId)}/files`, { method:'POST', body:fd });
+  try {
+    await fetchJSON(`/projects/${encodeURIComponent(prOpenId)}/files`, { method:'POST', body:fd, toastError:false });
+  } catch (err) {
+    toast(projectFileErrorMessage(err), true);
+    return;
+  }
   inp.value="";
   toast("Naloženo.");
   await refreshProjectMediaAndFiles();
 },'ops:project-upload'));
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const preview = document.getElementById('projPreview');
+  if (!preview || preview.classList.contains('hidden')) return;
+  event.preventDefault();
+  closeProjectPreview();
+});
 
 async function deleteProjectFile(fid){
+  const managedProject = (Array.isArray(projects) ? projects : []).find(p=>p.id===prOpenId) || (Array.isArray(prCache) ? prCache : []).find(p=>p.id===prOpenId);
+  if(managedProject?.myTeam===false) return;
   if(!confirm("Izbrišem datoteko?")) return;
   await fetchJSON(`/projects/${encodeURIComponent(prOpenId)}/files/${encodeURIComponent(fid)}`, { method:'DELETE' });
   toast("Izbrisano.");
@@ -4002,14 +5214,19 @@ async function renderJobLogs(){
     <div class="p-3 rounded-lg" style="border:1px solid var(--border);">
       <div class="flex items-start justify-between">
         <div class="flex-1">
-          <div class="font-medium flex items-center"><i class="fas fa-folder text-yellow-500 mr-2"></i>${projectName(j.projectId)}${tools}</div>
+          <div class="font-medium flex items-center"><i class="fas fa-folder text-yellow-500 mr-2"></i>${escapeHtml(projectName(j.projectId))}${tools}</div>
           ${journalWorkDetails(j)}
           <div class="mt-2 text-sm">${escapeHtml(j.employee)} • <strong>${j.hours||0} h skupaj</strong></div>
           ${journalTimeRange(j)}
           ${Array.isArray(j.photos)&&j.photos.length ? `<div class="media-grid mt-2">
-            ${j.photos.map(p=> p.mime?.startsWith('video') ? `
-              <div class="media-thumb"><video src="${p.url}" preload="none" controls></video></div>` : `
-              <div class="media-thumb"><a href="${p.url}" target="_blank"><img src="${p.url}" loading="lazy" decoding="async" alt="${p.name}"></a></div>`).join('')}
+            ${j.photos.map(p=>{
+              const url = escapeHtml(safeRelativeMediaUrl(p.url));
+              if(!url) return '';
+              const label = escapeHtml(p.name||'');
+              return (p.mime||p.type||'').startsWith('video') ? `
+              <div class="media-thumb"><video src="${url}" preload="none" controls></video></div>` : `
+              <div class="media-thumb"><a href="${url}" target="_blank"><img src="${url}" loading="lazy" decoding="async" alt="${label}"></a></div>`;
+            }).join('')}
           </div>`:''}
         </div>
         <div class="text-xs" style="color:var(--muted)">${dmy(j.ts)}</div>
@@ -4116,6 +5333,7 @@ if (wrap) wrap.style.display = isOwnerOrCeo() ? 'block' : 'none';
     const txt  = document.getElementById('todoText').value.trim();
     const prio = document.getElementById('todoPriority').value || 'Srednja';
     if(!pid || !txt) return;
+    if((projects||[]).find(p=>p.id===pid)?.myTeam===false) return;
 
     const body = {
   text: txt,
@@ -4139,13 +5357,15 @@ const r = await fetchJSON(`/projects/${encodeURIComponent(pid)}/todos`, {
     try { await loadTodayInfo(me.email); } catch {}
   },'ops:add-todo'));
 
-  document.getElementById('todoProject').addEventListener('change',()=>{fillTodoObjects(false);loadTodos();});
+  document.getElementById('todoProject').addEventListener('change',()=>{fillTodoObjects(false);syncOtherTeamTodoControls();loadTodos();});
+  syncOtherTeamTodoControls();
   document.getElementById('todoObject').addEventListener('change',loadTodos);
   loadTodos();
 }
 
 let todoEditRows=[],todoEditTask=null,todoEditSaving=false;
 function editTodo(projectId,tid){
+  if((projects||[]).find(p=>p.id===projectId)?.myTeam===false)return;
   if(!HTTodoPolicy.canEdit(me))return;
   if(todoEditSaving)return;
   const task=todoEditRows.find(t=>t.id===tid&&t.projectId===projectId);
@@ -4187,11 +5407,32 @@ document.getElementById('todoEditForm').addEventListener('submit',async event=>{
   if(saved){closeTodoEditor();await loadTodos();try{await loadTodayInfo(me.email);}catch{}toast('Naloga je posodobljena.');}
 });
 
+function syncOtherTeamTodoControls(){
+  const project = (projects||[]).find(p => p.id === document.getElementById('todoProject')?.value);
+  const other = project?.myTeam === false;
+  document.getElementById('todoCreateText')?.classList.toggle('hidden', !!other);
+  document.getElementById('todoCreatePriority')?.classList.toggle('hidden', !!other);
+  document.getElementById('todoCreateActions')?.classList.toggle('hidden', !!other);
+  const text = document.getElementById('todoText');
+  const add = document.getElementById('todoAdd');
+  const priority = document.getElementById('todoPriority');
+  if(text) text.disabled = !!other;
+  if(add) add.disabled = !!other;
+  if(priority) priority.disabled = !!other;
+  const audience = document.getElementById('todoAudienceWrap');
+  if(audience) audience.style.display = other ? 'none' : (isOwnerOrCeo() ? 'block' : 'none');
+  const note = document.getElementById('todoOtherTeamNote');
+  if(note){
+    note.classList.toggle('hidden', !other);
+    note.textContent = other ? 'Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo' : '';
+  }
+}
 async function loadTodos(){
   const version=loadTodos.version=(loadTodos.version||0)+1;
   const listEl = document.getElementById("todoList");
   const sel    = document.getElementById("todoProject");
   if (!listEl || !sel) return;
+  syncOtherTeamTodoControls();
 
   const pid = sel.value;
   const selectedObject=document.getElementById('todoObject').value;
@@ -4216,7 +5457,9 @@ async function loadTodos(){
     return;
   }
   if(!isCurrent())return;
-  const canDelete = isOwnerCeoVodja();   // samo Owner/CEO/vodja brišejo
+  const selectedProject = (projects||[]).find(p=>p.id===pid);
+  const otherTeam = selectedProject?.myTeam === false;
+  const canDelete = isOwnerCeoVodja() && !otherTeam;
   todoEditRows=Array.isArray(data)?data:[];
 
   if (!Array.isArray(data) || !data.length){
@@ -4251,7 +5494,7 @@ async function loadTodos(){
           </span>
         </label>
         <div class="todo-row-actions">
-          ${HTTodoPolicy.canEdit(me)?`<button type="button" class="todo-row-edit" title="Uredi nalogo" onclick="editTodo('${pid}','${t.id}')"><i class="fas fa-pen" aria-hidden="true"></i><span>Uredi</span></button>`:``}
+          ${!otherTeam && HTTodoPolicy.canEdit(me)?`<button type="button" class="todo-row-edit" title="Uredi nalogo" onclick="editTodo('${pid}','${t.id}')"><i class="fas fa-pen" aria-hidden="true"></i><span>Uredi</span></button>`:``}
           ${canDelete ? `<select aria-label="Objekt naloge" class="todo-object-select" onchange="setTodoObject('${pid}','${t.id}',this.value)"><option value="">Celoten projekt</option>${(projects.find(p=>p.id===pid)?.objects||[]).map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===t.objectId?'selected':''}>${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="todo-row-delete" title="Izbriši nalogo" aria-label="Izbriši nalogo" onclick="deleteTodo('${pid}','${t.id}')"><i class="fas fa-trash" aria-hidden="true"></i></button>` : ""}
         </div>
       </li>`;
@@ -4269,9 +5512,10 @@ async function toggleTodo(projectId, tid, done){
   } catch(e) { toast(e.message,true); }
   await loadTodos();
 }
-async function setTodoObject(projectId,tid,objectId){try{await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(tid)}`,{method:'PATCH',body:{objectId}});await loadTodos();}catch(e){toast(e.message,true);}}
+async function setTodoObject(projectId,tid,objectId){if((projects||[]).find(p=>p.id===projectId)?.myTeam===false)return;try{await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(tid)}`,{method:'PATCH',body:{objectId}});await loadTodos();}catch(e){toast(e.message,true);}}
 
 async function deleteTodo(projectId, tid){
+  if((projects||[]).find(p=>p.id===projectId)?.myTeam===false)return;
   if(!confirm('Izbris To-Do naloge?')) return;
   await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(tid)}`, {
     method:'DELETE'
@@ -4288,7 +5532,7 @@ let qjPrefill = { projectId: null, activity: '' };
 function qjOpen(projectId, activity){
   // napolni projekte kot na glavni formi
   const sel = document.getElementById('qjProject');
-  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
+  fillProjectChoices(sel, 'Izberi projekt');
   sel.value = projectId || '';
   qjObjectData={}; renderObjectPicker('qj', sel.value);
 
@@ -4340,9 +5584,9 @@ function qjRenderMaterials(){
   wrap.innerHTML=qjMaterials.map((m,idx)=>`
     <div class="grid grid-cols-1 md:grid-cols-12 gap-2">
       <input list="materialsCatalog" class="md:col-span-6" placeholder="Material"
-             value="${m.name||''}" oninput="qjOnMatNameInput(${idx}, this.value)"/>
+             value="${escapeHtml(m.name||'')}" oninput="qjOnMatNameInput(${idx}, this.value)"/>
       <input type="number" step="0.01" class="md:col-span-3" placeholder="Količina"
-             value="${m.qty||''}" oninput="qjMaterials[${idx}].qty=this.value"/>
+             value="${escapeHtml(m.qty||'')}" oninput="qjMaterials[${idx}].qty=this.value"/>
       <select class="md:col-span-2" onchange="qjMaterials[${idx}].uom=this.value">
         <option value="kos" ${m.uom==='kos'?'selected':''}>kos</option>
         <option value="m"   ${m.uom==='m'?'selected':''}>m</option>
@@ -4922,6 +6166,7 @@ function monthLabel(){ return calMonth.toLocaleDateString('sl-SI',{month:'long',
 async function renderPlan(){
   document.getElementById('plan-month-wrap').classList.toggle('hidden', !isOwnerCeoVodja());
   document.getElementById('plan-week-wrap').classList.toggle('hidden', !isEmployeeOrStudent());
+  syncTeamPlanAccess();
   if(isOwnerCeoVodja()){ await renderCalendar(); }
   if(isEmployeeOrStudent()){ await renderWeek(); }
 }
@@ -4992,16 +6237,16 @@ function drawCalendar(){
         if ((done.length + pending.length) > 0) {
           statusLine = `
             <div class="mt-1 text-[11px] flex flex-col gap-1">
-              ${done.map(nm => `<span class="px-2 py-[2px] rounded-full bg-green-100 text-green-800 dark:text-green-200 dark:bg-green-900/40 w-fit"><i class="fas fa-check mr-1"></i>${nm}</span>`).join('')}
-              ${pending.map(nm => `<span class="px-2 py-[2px] rounded-full bg-yellow-100 text-yellow-800 dark:text-yellow-200 dark:bg-yellow-900/40 w-fit"><i class="far fa-circle mr-1"></i>${nm}</span>`).join('')}
+              ${done.map(nm => `<span class="px-2 py-[2px] rounded-full bg-green-100 text-green-800 dark:text-green-200 dark:bg-green-900/40 w-fit"><i class="fas fa-check mr-1"></i>${escapeHtml(nm)}</span>`).join('')}
+              ${pending.map(nm => `<span class="px-2 py-[2px] rounded-full bg-yellow-100 text-yellow-800 dark:text-yellow-200 dark:bg-yellow-900/40 w-fit"><i class="far fa-circle mr-1"></i>${escapeHtml(nm)}</span>`).join('')}
             </div>`;
         }
 
         return `
         <div class="cal-item ${colorCls}" onclick="openPlanDetails('${key}', ${idx})">
-          <div class="font-semibold truncate">${projName}</div>
-          <div class="text-[11px]" style="color:var(--muted)">${it.time ? it.time + ' • ' : ''}${peopleNames.join(', ') || '—'}</div>
-          ${it.note ? `<div class="text-[11px] italic mt-0.5 truncate">${it.note}</div>` : ''}
+          <div class="font-semibold truncate">${escapeHtml(projName)}</div>
+          <div class="text-[11px]" style="color:var(--muted)">${it.time ? escapeHtml(it.time) + ' • ' : ''}${escapeHtml(peopleNames.join(', ') || '—')}</div>
+          ${it.note ? `<div class="text-[11px] italic mt-0.5 truncate">${escapeHtml(it.note)}</div>` : ''}
           ${planMaterialsSummary(it)}
           ${statusLine}
           ${isOwnerCeoVodja()&&!it.teamShared ? `
@@ -5040,20 +6285,20 @@ function openPlanDetails(dayKey, idx){
 
   const body = document.getElementById('planDetailsBody');
   body.innerHTML = `
-    <div><b>Datum:</b> ${dayKey}</div>
-    <div><b>Projekt:</b> ${proj}</div>
-    ${it.time ? `<div><b>Čas:</b> ${it.time}</div>` : ``}
-    <div><b>Kategorija:</b> ${it.category || '—'}</div>
-    <div><b>Status (skupno):</b> ${it.status || 'V teku'}</div>
-    <div><b>Ekipa:</b> ${ppl.join(', ') || '—'}</div>
-    ${it.note ? `<div class="whitespace-pre-line"><b>Opombe:</b> ${it.note}</div>` : ``}
+    <div><b>Datum:</b> ${escapeHtml(dayKey)}</div>
+    <div><b>Projekt:</b> ${escapeHtml(proj)}</div>
+    ${it.time ? `<div><b>Čas:</b> ${escapeHtml(it.time)}</div>` : ``}
+    <div><b>Kategorija:</b> ${escapeHtml(it.category || '—')}</div>
+    <div><b>Status (skupno):</b> ${escapeHtml(it.status || 'V teku')}</div>
+    <div><b>Ekipa:</b> ${escapeHtml(ppl.join(', ') || '—')}</div>
+    ${it.note ? `<div class="whitespace-pre-line"><b>Opombe:</b> ${escapeHtml(it.note)}</div>` : ``}
     ${planMaterialsSummary(it)}
     ${(done.length + pending.length) ? `
       <div class="mt-2">
         <div class="text-xs" style="color:var(--muted)">Opravili:</div>
-        <div>${done.join(', ') || '—'}</div>
+        <div>${escapeHtml(done.join(', ') || '—')}</div>
         <div class="text-xs mt-1" style="color:var(--muted)">V teku:</div>
-        <div>${pending.join(', ') || '—'}</div>
+        <div>${escapeHtml(pending.join(', ') || '—')}</div>
       </div>` : ``}
   `;
 
@@ -5136,7 +6381,7 @@ function newPlanItemId(){ return (crypto?.randomUUID ? crypto.randomUUID() : ('p
 
 function pm_fillProjects(){
   const sel = document.getElementById('pmProject');
-  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
+  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
 }
 function pm_fillObjects(selected=''){
  const objects=projects.find(p=>p.id===document.getElementById('pmProject').value)?.objects||[];
@@ -5154,7 +6399,7 @@ function pm_fillPeople(selectedEmails=[]){
     .sort((a,b)=>a.name.localeCompare(b.name));
   box.innerHTML = arr.map(u=>`
     <label class="flex items-center gap-2 border rounded-lg px-2 py-1 cursor-pointer" style="min-height:38px;">
-      <input type="checkbox" value="${u.email}" ${selectedEmails.includes(u.email)?'checked':''} style="flex-shrink:0;">
+      <input type="checkbox" value="${escapeHtml(u.email)}" ${selectedEmails.includes(u.email)?'checked':''} style="flex-shrink:0;">
       <span class="truncate">${escapeHtml(u.name)} <span class="text-xs" style="color:var(--muted)">• ${escapeHtml(u.email)}${isOwnerOrCeo()?` · ${escapeHtml(u.team)}`:``}</span></span>
     </label>`).join('')||'<p class="pm-people-hint">Ni aktivnih sodelavcev z delovno vlogo.</p>';
   let hint=document.getElementById('pmPeopleHint');if(!hint){hint=document.createElement('p');hint.id='pmPeopleHint';hint.className='pm-people-hint';box.after(hint);}
@@ -5299,9 +6544,9 @@ function pmRenderMaterials(){
   wrap.innerHTML = pmMaterials.map((m,idx)=>`
     <div class="grid grid-cols-1 md:grid-cols-12 gap-2">
       <input list="materialsCatalog" class="md:col-span-6" placeholder="Material"
-             value="${m.name||''}" oninput="pmOnMatNameInput(${idx}, this.value)"/>
+             value="${escapeHtml(m.name||'')}" oninput="pmOnMatNameInput(${idx}, this.value)"/>
       <input type="number" step="0.01" class="md:col-span-3" placeholder="Količina"
-             value="${m.qty||''}" oninput="pmMaterials[${idx}].qty=this.value"/>
+             value="${escapeHtml(m.qty||'')}" oninput="pmMaterials[${idx}].qty=this.value"/>
       <select class="md:col-span-2" onchange="pmMaterials[${idx}].uom=this.value">
         <option value="kos" ${m.uom==='kos'?'selected':''}>kos</option>
         <option value="m"   ${m.uom==='m'?'selected':''}>m</option>
@@ -5418,11 +6663,63 @@ function weekRange(d){ // vrne pon..sob
   const days=[]; for(let i=0;i<6;i++){ const dd=new Date(mon); dd.setDate(mon.getDate()+i); days.push(dd); }
   return days;
 }
+function weekMonday(d){
+  const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());
+  x.setDate(x.getDate()-((x.getDay()+6)%7));
+  return x;
+}
+function weekPlanOffset(viewDate, today){
+  const start=weekMonday(viewDate).getTime();
+  const current=weekMonday(today||new Date()).getTime();
+  return Math.round((start-current)/604800000);
+}
+function weekPlanRelativeLabel(offset){
+  const n=Number(offset)||0;
+  if(n===0) return 'Ta teden';
+  if(n===1) return 'Naslednji teden';
+  if(n===-1) return 'Prejšnji teden';
+  if(n>1){
+    const mod=n%100;
+    const unit=mod===2?'tedna':(mod===3||mod===4)?'tedne':'tednov';
+    return 'Čez '+n+' '+unit;
+  }
+  const back=-n;
+  const mod=back%100;
+  const unit=mod===2?'tednoma':'tedni';
+  return 'Pred '+back+' '+unit;
+}
+function weekPlanJumpLabel(offset){
+  return Number(offset)===0?'Ta teden':'Nazaj na ta teden';
+}
+function applyWeekPlanHeading(viewDate, today, days){
+  const offset=weekPlanOffset(viewDate, today);
+  const from=days[0].toLocaleDateString('sl-SI');
+  const to=days[days.length-1].toLocaleDateString('sl-SI');
+  const relative=weekPlanRelativeLabel(offset);
+  const rangeEl=document.getElementById('weekRange');
+  const relEl=document.getElementById('weekRelative');
+  if(rangeEl&&relEl){
+    rangeEl.textContent=from+' – '+to;
+    relEl.textContent=relative;
+    if(relEl.classList&&typeof relEl.classList.toggle==='function') relEl.classList.toggle('is-current', offset===0);
+  }else{
+    const label=document.getElementById('weekLabel');
+    if(label) label.textContent=from+' – '+to+' · '+relative;
+  }
+  const jump=document.getElementById('weekToday');
+  if(jump){
+    jump.textContent=weekPlanJumpLabel(offset);
+    jump.disabled=offset===0;
+    if(typeof jump.setAttribute==='function') jump.setAttribute('aria-disabled', offset===0?'true':'false');
+    if(jump.classList&&typeof jump.classList.toggle==='function') jump.classList.toggle('is-current', offset===0);
+  }
+  return offset;
+}
 let weekRenderVersion=0;
 async function renderWeek(){
   const version=++weekRenderVersion,days=weekRange(weekRef);
   const wg=document.getElementById('weekGrid');
-  document.getElementById('weekLabel').textContent=`${days[0].toLocaleDateString('sl-SI')} – ${days[5].toLocaleDateString('sl-SI')}`;
+  applyWeekPlanHeading(weekRef, new Date(), days);
   wg.setAttribute('aria-busy','true');
   wg.innerHTML='<p class="week-empty">Nalagam tedenski plan …</p>';
   document.getElementById('weekPrev').onclick=()=>{weekRef.setDate(weekRef.getDate()-7);renderWeek();};
@@ -5478,6 +6775,468 @@ function todayYMD(){
   return z.toISOString().slice(0,10);
 }
 function isPastDayKey(key){ return key < todayYMD(); }
+
+/* PLAN-2 */
+var teamPlanDraft = null;
+var teamPlanBusy = false;
+function teamPlanNode(tag, className, text){
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (arguments.length > 2 && text != null) node.textContent = String(text);
+  return node;
+}
+function teamPlanIsoParts(value){
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const y = Number(value.slice(0, 4));
+  const m = Number(value.slice(5, 7));
+  const d = Number(value.slice(8, 10));
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+  return { y, m, d };
+}
+function teamPlanDayCount(from, to){
+  const a = teamPlanIsoParts(from);
+  const b = teamPlanIsoParts(to);
+  if (!a || !b) return null;
+  return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86400000) + 1;
+}
+function teamPlanRangeError(from, to){
+  if (!teamPlanIsoParts(from) || !teamPlanIsoParts(to)) return 'Izberi veljavna datuma Od in Do.';
+  if (from > to) return 'Datum Od ne sme biti za datum Do.';
+  const count = teamPlanDayCount(from, to);
+  if (count == null || count < 1) return 'Izberi veljavna datuma Od in Do.';
+  if (count > 31) return 'Obdobje je lahko največ 31 dni.';
+  return '';
+}
+function teamPlanWorkWeek(now){
+  const date = new Date(now && typeof now.getTime === 'function' ? now.getTime() : Date.now());
+  date.setHours(12, 0, 0, 0);
+  const day = date.getDay();
+  const monday = new Date(date);
+  if (day === 0) monday.setDate(date.getDate() + 1);
+  else if (day === 6) monday.setDate(date.getDate() + 2);
+  else monday.setDate(date.getDate() - (day - 1));
+  const friday = new Date(monday);
+  friday.setDate(monday.getDate() + 4);
+  const local = value => value.getFullYear() + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
+  return { from: local(monday), to: local(friday) };
+}
+function teamPlanDateLabel(iso){
+  const parts = teamPlanIsoParts(iso);
+  if (!parts) return String(iso || '');
+  return new Date(parts.y, parts.m - 1, parts.d).toLocaleDateString('sl-SI', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+}
+function teamPlanClosed(project){
+  const status = String(project?.status || project?.state || '').toLowerCase();
+  return !!(project?.completed || project?.done || status === 'done' || status === 'completed' || status === 'zaključen');
+}
+function teamPlanOpenProjects(){
+  return (Array.isArray(projects) ? projects : []).filter(project => project && project.id != null && project.locked !== true && !teamPlanClosed(project));
+}
+function teamPlanPersonName(email){
+  const raw = email == null ? '' : String(email);
+  const key = raw.trim().toLowerCase();
+  const user = (usersDir && (usersDir[key] || usersDir[raw])) || null;
+  const name = user && typeof user.name === 'string' ? user.name.trim() : '';
+  return name || key || '—';
+}
+function teamPlanProjectName(id){
+  const project = (Array.isArray(projects) ? projects : []).find(item => item && String(item.id) === String(id));
+  return project && project.name ? String(project.name) : 'Neznan projekt';
+}
+function teamPlanTeamName(teamId){
+  if (!teamId) return '';
+  const teams = typeof window !== 'undefined' && Array.isArray(window.planningTeams) ? window.planningTeams : [];
+  const team = teams.find(item => item && String(item.id) === String(teamId));
+  return team && team.name ? String(team.name) : '';
+}
+function teamPlanObjectLabel(projectId, objectId){
+  if (!objectId) return '';
+  const project = (Array.isArray(projects) ? projects : []).find(item => item && String(item.id) === String(projectId));
+  const object = (project && Array.isArray(project.objects) ? project.objects : []).find(item => item && String(item.id) === String(objectId));
+  return object && object.name ? String(object.name) : '';
+}
+function teamPlanSetStatus(message, isError){
+  const status = document.getElementById('teamPlanStatus');
+  if (!status) return;
+  status.textContent = message || '';
+  status.classList.toggle('is-error', !!isError);
+  status.classList.toggle('is-ok', !isError && !!message);
+}
+function teamPlanErrorText(error){
+  const code = error && error.data && (error.data.code || error.data.error) || (error && error.message) || '';
+  const map = {
+    INVALID_RANGE: 'Obdobje ni veljavno. Od mora biti pred ali enak Do, največ 31 dni.',
+    INVALID_PLAN: 'Ohrani obstoječi razpored mora biti vključeno ali izključeno.',
+    INVALID_PROJECT_IDS: 'Izbira projektov ni veljavna.',
+    PROJECT_NOT_FOUND: 'Projekt ne obstaja.',
+    PROJECT_LOCKED: 'Projekt je zaklenjen.',
+    INVALID_MODE: 'Način shranjevanja mora biti združi ali nadomesti.',
+    INVALID_NOTE: 'Opomba je lahko dolga največ 500 znakov.',
+    INVALID_DAYS: 'Predlog ni veljaven.',
+    INVALID_DATE: 'Datum je neveljaven ali zunaj obdobja.',
+    INVALID_ITEM: 'Postavka predloga ni veljavna.',
+    INVALID_PEOPLE: 'Seznam ljudi ni veljaven.',
+    UNKNOWN_USER: 'Neznan uporabnik v predlogu.',
+    USER_DISABLED: 'Uporabnik je onemogočen.',
+    DUPLICATE_PERSON: 'Oseba je na isti dan dodeljena dvakrat.',
+    OBJECT_NOT_IN_PROJECT: 'Objekt ne pripada projektu.',
+    INVALID_OBJECT: 'Objekt ni veljaven.',
+    TOO_MANY_ITEMS: 'Predlog ima preveč postavk.',
+    'Ni dovoljenja': 'Plan ekip lahko pripravi samo Owner ali CEO.',
+    PLAN_FAILED: 'Shranjevanje plana ni uspelo.'
+  };
+  return map[code] || 'Plan ekip ni uspel. Poskusi znova.';
+}
+function syncTeamPlanActions(){
+  const allowed = isOwnerOrCeo() && !teamPlanBusy;
+  const hasDraft = !!(teamPlanDraft && allowed);
+  const propose = document.getElementById('teamPlanPropose');
+  const apply = document.getElementById('teamPlanApply');
+  const cancel = document.getElementById('teamPlanCancel');
+  const clear = document.getElementById('teamPlanProjectsClear');
+  if (propose) propose.disabled = !allowed;
+  if (apply) apply.disabled = !allowed || !hasDraft;
+  if (cancel) cancel.disabled = !allowed || !hasDraft;
+  if (clear) clear.disabled = !allowed;
+  for (const id of ['teamPlanFrom', 'teamPlanTo', 'teamPlanMode']) {
+    const field = document.getElementById(id);
+    if (field) field.disabled = !allowed;
+  }
+  const projectsBox = document.getElementById('teamPlanProjects');
+  if (projectsBox && projectsBox.querySelectorAll) {
+    for (const field of projectsBox.querySelectorAll('input')) field.disabled = !allowed;
+  }
+  const draft = document.getElementById('teamPlanDraft');
+  if (draft && draft.querySelectorAll) {
+    for (const field of draft.querySelectorAll('input, textarea, button')) field.disabled = !allowed;
+  }
+}
+function ensureTeamPlanDates(){
+  const from = document.getElementById('teamPlanFrom');
+  const to = document.getElementById('teamPlanTo');
+  if (!from || !to || from.value || to.value) return;
+  const range = teamPlanWorkWeek(new Date());
+  from.value = range.from;
+  to.value = range.to;
+}
+function fillTeamPlanProjects(){
+  const box = document.getElementById('teamPlanProjects');
+  if (!box) return;
+  const selected = new Set();
+  if (box.querySelectorAll) {
+    for (const input of box.querySelectorAll('input[type="checkbox"]:checked')) selected.add(input.value);
+  }
+  box.textContent = '';
+  if (!isOwnerOrCeo()) return;
+  const open = teamPlanOpenProjects();
+  if (!open.length) {
+    box.appendChild(teamPlanNode('p', 'team-plan-hint', 'Ni odprtih odklenjenih projektov.'));
+    return;
+  }
+  for (const project of open) {
+    const label = teamPlanNode('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = String(project.id);
+    input.checked = selected.has(input.value);
+    label.appendChild(input);
+    label.appendChild(teamPlanNode('span', '', project.name ? String(project.name) : 'Projekt'));
+    box.appendChild(label);
+  }
+}
+function selectedTeamPlanProjects(){
+  const box = document.getElementById('teamPlanProjects');
+  if (!box || !box.querySelectorAll) return [];
+  return [...box.querySelectorAll('input[type="checkbox"]:checked')].map(input => input.value).filter(Boolean).slice(0, 100);
+}
+function syncTeamPlanAccess(){
+  const wrap = document.getElementById('plan-team-wrap');
+  if (!wrap) return;
+  const allowed = isOwnerOrCeo();
+  wrap.classList.toggle('hidden', !allowed);
+  wrap.setAttribute('aria-hidden', allowed ? 'false' : 'true');
+  if (!allowed) {
+    teamPlanDraft = null;
+    teamPlanBusy = false;
+    const draft = document.getElementById('teamPlanDraft');
+    if (draft) draft.textContent = '';
+    const status = document.getElementById('teamPlanStatus');
+    if (status) {
+      status.textContent = '';
+      status.classList.remove('is-error', 'is-ok');
+    }
+    const box = document.getElementById('teamPlanProjects');
+    if (box) box.textContent = '';
+  } else {
+    ensureTeamPlanDates();
+    fillTeamPlanProjects();
+  }
+  syncTeamPlanActions();
+}
+function teamPlanNormalizeDraft(data){
+  const source = data && typeof data === 'object' ? data : {};
+  const days = {};
+  const rawDays = source.days && typeof source.days === 'object' && !Array.isArray(source.days) ? source.days : {};
+  for (const date of Object.keys(rawDays).sort()) {
+    if (!teamPlanIsoParts(date) || !Array.isArray(rawDays[date])) continue;
+    const clean = [];
+    for (const item of rawDays[date]) {
+      if (!item || typeof item !== 'object') continue;
+      clean.push({
+        teamId: typeof item.teamId === 'string' && item.teamId ? item.teamId : null,
+        projectId: item.projectId == null ? '' : String(item.projectId),
+        objectId: typeof item.objectId === 'string' && item.objectId ? item.objectId : null,
+        people: Array.isArray(item.people) ? item.people.map(value => String(value)) : [],
+        note: typeof item.note === 'string' ? item.note.slice(0, 500) : '',
+        reason: typeof item.reason === 'string' ? item.reason.slice(0, 500) : ''
+      });
+    }
+    if (clean.length) days[date] = clean;
+  }
+  const rows = value => Array.isArray(value) ? value.filter(row => row && typeof row === 'object') : [];
+  return {
+    from: typeof source.from === 'string' ? source.from : '',
+    to: typeof source.to === 'string' ? source.to : '',
+    days,
+    unassigned: rows(source.unassigned),
+    warnings: rows(source.warnings)
+  };
+}
+function teamPlanDraftDates(draft){
+  const dates = new Set();
+  if (draft.days && typeof draft.days === 'object') {
+    for (const date of Object.keys(draft.days)) if (teamPlanIsoParts(date)) dates.add(date);
+  }
+  for (const row of [...(draft.warnings || []), ...(draft.unassigned || [])]) {
+    if (row && teamPlanIsoParts(row.date)) dates.add(row.date);
+  }
+  return [...dates].sort();
+}
+function teamPlanWarning(warning){
+  const box = teamPlanNode('p', 'team-plan-warning');
+  const message = warning && warning.message != null ? String(warning.message) : '';
+  box.textContent = 'Opozorilo: ' + teamPlanPersonName(warning && warning.email) + (message ? ' — ' + message : '');
+  return box;
+}
+function teamPlanGap(gap){
+  const box = teamPlanNode('p', 'team-plan-gap');
+  const missing = Number.isFinite(Number(gap && gap.missing)) ? String(Math.max(0, Math.trunc(Number(gap.missing)))) : '0';
+  const reason = gap && gap.reason != null ? String(gap.reason) : '';
+  box.textContent = 'Brez razporeda: ' + teamPlanProjectName(gap && gap.projectId) + ' · Manjka: ' + missing + (reason ? ' · ' + reason : '');
+  return box;
+}
+function teamPlanCard(date, item){
+  const card = teamPlanNode('article', 'team-plan-card');
+  card.appendChild(teamPlanNode('h5', '', teamPlanProjectName(item.projectId)));
+  const objectLabel = teamPlanObjectLabel(item.projectId, item.objectId);
+  if (objectLabel) card.appendChild(teamPlanNode('p', 'team-plan-meta', 'Objekt: ' + objectLabel));
+  card.appendChild(teamPlanNode('p', 'team-plan-meta', 'Ekipa: ' + (teamPlanTeamName(item.teamId) || 'ni določena')));
+  const names = (Array.isArray(item.people) ? item.people : []).map(teamPlanPersonName);
+  card.appendChild(teamPlanNode('p', 'team-plan-meta', 'Ljudje: ' + (names.join(', ') || '—')));
+  if (item.reason) card.appendChild(teamPlanNode('p', 'team-plan-reason', String(item.reason)));
+  const label = teamPlanNode('label', 'team-plan-note');
+  label.appendChild(teamPlanNode('span', '', 'Opomba'));
+  const input = document.createElement('textarea');
+  input.rows = 2;
+  input.maxLength = 500;
+  input.textContent = typeof item.note === 'string' ? item.note : '';
+  input.setAttribute('aria-label', 'Opomba');
+  const count = teamPlanNode('span', 'team-plan-note-count', String(input.value || input.textContent || '').length + '/500');
+  input.addEventListener('input', () => {
+    if (!isOwnerOrCeo()) return;
+    item.note = String(input.value || '').slice(0, 500);
+    count.textContent = item.note.length + '/500';
+  });
+  label.appendChild(input);
+  label.appendChild(count);
+  card.appendChild(label);
+  const foot = teamPlanNode('div', 'team-plan-card-foot');
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'btn btn-outline team-plan-remove';
+  remove.textContent = 'Odstrani';
+  remove.setAttribute('aria-label', 'Odstrani ' + teamPlanProjectName(item.projectId));
+  remove.addEventListener('click', () => {
+    if (!isOwnerOrCeo() || !teamPlanDraft || !teamPlanDraft.days) return;
+    const list = Array.isArray(teamPlanDraft.days[date]) ? teamPlanDraft.days[date] : [];
+    teamPlanDraft.days[date] = list.filter(entry => entry !== item);
+    if (!teamPlanDraft.days[date].length) delete teamPlanDraft.days[date];
+    renderTeamPlanDraft();
+  });
+  foot.appendChild(remove);
+  card.appendChild(foot);
+  return card;
+}
+function renderTeamPlanDraft(){
+  const root = document.getElementById('teamPlanDraft');
+  if (!root) return;
+  root.textContent = '';
+  if (!isOwnerOrCeo()) { syncTeamPlanActions(); return; }
+  const draft = teamPlanDraft;
+  if (!draft) {
+    root.appendChild(teamPlanNode('p', 'team-plan-empty', 'Ni odprtega predloga. Izberi obdobje in pritisni Pripravi predlog.'));
+    syncTeamPlanActions();
+    return;
+  }
+  const warnings = Array.isArray(draft.warnings) ? draft.warnings : [];
+  const unassigned = Array.isArray(draft.unassigned) ? draft.unassigned : [];
+  const dayMap = draft.days && typeof draft.days === 'object' ? draft.days : {};
+  let entries = 0;
+  for (const items of Object.values(dayMap)) if (Array.isArray(items)) entries += items.length;
+  root.appendChild(teamPlanNode('p', 'team-plan-summary', 'Vnosi: ' + entries + ' · Opozorila: ' + warnings.length + ' · Brez razporeda: ' + unassigned.length));
+  const dates = teamPlanDraftDates(draft);
+  if (!dates.length) root.appendChild(teamPlanNode('p', 'team-plan-empty', 'V izbranem obdobju ni razporeda.'));
+  for (const date of dates) {
+    const day = teamPlanNode('section', 'team-plan-day');
+    day.appendChild(teamPlanNode('h4', '', teamPlanDateLabel(date)));
+    for (const warning of warnings) if (warning && warning.date === date) day.appendChild(teamPlanWarning(warning));
+    for (const gap of unassigned) if (gap && gap.date === date) day.appendChild(teamPlanGap(gap));
+    const items = Array.isArray(dayMap[date]) ? dayMap[date] : [];
+    for (const item of items) day.appendChild(teamPlanCard(date, item));
+    root.appendChild(day);
+  }
+  for (const warning of warnings) if (warning && !teamPlanIsoParts(warning.date)) root.appendChild(teamPlanWarning(warning));
+  for (const gap of unassigned) if (gap && !teamPlanIsoParts(gap.date)) root.appendChild(teamPlanGap(gap));
+  syncTeamPlanActions();
+}
+function teamPlanReadRange(){
+  const from = document.getElementById('teamPlanFrom')?.value || '';
+  const to = document.getElementById('teamPlanTo')?.value || '';
+  const error = teamPlanRangeError(from, to);
+  if (error) return { ok:false, error };
+  return { ok:true, from, to };
+}
+function teamPlanProposeBody(range, mode, projectIds){
+  const body = { from: range.from, to: range.to, mode };
+  if (Array.isArray(projectIds) && projectIds.length) body.projectIds = projectIds.slice(0, 100);
+  return body;
+}
+function teamPlanApplyBody(draft, mode){
+  const days = {};
+  const source = draft && draft.days && typeof draft.days === 'object' ? draft.days : {};
+  for (const date of Object.keys(source)) {
+    if (!Array.isArray(source[date])) continue;
+    const items = [];
+    for (const item of source[date]) {
+      const people = (Array.isArray(item.people) ? item.people : []).map(email => String(email || '').trim().toLowerCase()).filter(Boolean);
+      if (!people.length || !item || !item.projectId) continue;
+      const stored = {
+        projectId: String(item.projectId),
+        people,
+        note: typeof item.note === 'string' ? item.note.trim().slice(0, 500) : ''
+      };
+      const teamId = typeof item.teamId === 'string' ? item.teamId.trim().slice(0, 100) : '';
+      const objectId = typeof item.objectId === 'string' ? item.objectId.trim() : '';
+      const reason = typeof item.reason === 'string' ? item.reason.trim().slice(0, 500) : '';
+      if (teamId) stored.teamId = teamId;
+      if (objectId) stored.objectId = objectId;
+      if (reason) stored.reason = reason;
+      items.push(stored);
+    }
+    if (items.length) days[date] = items;
+  }
+  return { from: draft.from, to: draft.to, mode, days };
+}
+async function refreshTeamPlanSources(){
+  const [nextUsers, nextTeams, nextProjects] = await Promise.all([
+    fetchJSON('/users', { toastError:false }),
+    fetchJSON('/teams', { toastError:false }),
+    fetchJSON('/projects', { toastError:false })
+  ]);
+  if (nextUsers && typeof nextUsers === 'object' && !Array.isArray(nextUsers)) {
+    usersDir = nextUsers;
+    if (typeof window !== 'undefined') window.usersDir = usersDir;
+  }
+  if (Array.isArray(nextTeams) && typeof window !== 'undefined') window.planningTeams = nextTeams;
+  if (Array.isArray(nextProjects)) {
+    projects = nextProjects;
+    if (typeof window !== 'undefined') window.projects = projects;
+  }
+}
+async function prepareTeamPlan(){
+  if (!isOwnerOrCeo() || teamPlanBusy) return;
+  const range = teamPlanReadRange();
+  if (!range.ok) { teamPlanSetStatus(range.error, true); return; }
+  const mode = document.getElementById('teamPlanMode')?.value || 'merge';
+  if (mode !== 'merge' && mode !== 'replace-range') return;
+  teamPlanDraft = null;
+  teamPlanBusy = true;
+  renderTeamPlanDraft();
+  syncTeamPlanActions();
+  teamPlanSetStatus('Pripravljam predlog …', false);
+  try {
+    try { await refreshTeamPlanSources(); } catch (e) {}
+    fillTeamPlanProjects();
+    const body = teamPlanProposeBody(range, mode, selectedTeamPlanProjects());
+    const data = await fetchJSON('/workplan/team-plan/propose', { method:'POST', body, toastError:false });
+    teamPlanDraft = { ...teamPlanNormalizeDraft(data), mode };
+    renderTeamPlanDraft();
+    const count = Object.values(teamPlanDraft.days).reduce((sum, items) => sum + items.length, 0);
+    teamPlanSetStatus('Predlog je pripravljen (' + count + '). Preveri opombe in potrdi shranjevanje.', false);
+  } catch (e) {
+    teamPlanSetStatus(teamPlanErrorText(e), true);
+  } finally {
+    teamPlanBusy = false;
+    syncTeamPlanActions();
+  }
+}
+async function applyTeamPlan(){
+  if (!isOwnerOrCeo() || teamPlanBusy || !teamPlanDraft) return;
+  const mode = teamPlanDraft.mode;
+  if (mode !== document.getElementById('teamPlanMode')?.value || (mode !== 'merge' && mode !== 'replace-range')) { teamPlanSetStatus('Pripravi nov predlog za izbrani način načrtovanja.', true); return; }
+  const body = teamPlanApplyBody(teamPlanDraft, mode);
+  const count = Object.values(body.days).reduce((sum, items) => sum + items.length, 0);
+  if (!count && mode === 'merge') { teamPlanSetStatus('Predlog nima vnosov za združevanje.', true); return; }
+  if (mode === 'replace-range') {
+    const question = count
+      ? 'Nadomestim obstoječi plan od ' + body.from + ' do ' + body.to + ' s tem predlogom?'
+      : 'Predlog nima dodeljenih ekip. Počistim plan od ' + body.from + ' do ' + body.to + '?';
+    if (!window.confirm(question)) return;
+  }
+  const from = teamPlanDraft.from;
+  teamPlanBusy = true;
+  syncTeamPlanActions();
+  try {
+    const result = await fetchJSON('/workplan/team-plan/apply', { method:'POST', body, toastError:false });
+    if (!result || result.ok !== true) throw new Error('PLAN_FAILED');
+    teamPlanDraft = null;
+    renderTeamPlanDraft();
+    if (teamPlanIsoParts(from)) calMonth = new Date(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1, 1);
+    try { await renderCalendar(); } catch (e) {}
+    toast('Plan ekip shranjen');
+    teamPlanSetStatus('Plan ekip shranjen.', false);
+  } catch (e) {
+    teamPlanSetStatus(teamPlanErrorText(e), true);
+  } finally {
+    teamPlanBusy = false;
+    syncTeamPlanActions();
+  }
+}
+function cancelTeamPlan(){
+  if (!isOwnerOrCeo() || teamPlanBusy) return;
+  teamPlanDraft = null;
+  renderTeamPlanDraft();
+  teamPlanSetStatus('Predlog je preklican. Plan dela ni spremenjen.', false);
+}
+document.getElementById('teamPlanMode')?.addEventListener('change', () => {
+  const mode = document.getElementById('teamPlanMode')?.value;
+  const hint = document.getElementById('teamPlanModeHint');
+  if (hint) hint.textContent = mode === 'replace-range'
+    ? 'Pripravi nov razpored za celotno izbrano obdobje. Ob potrditvi se obstoječi razpored nadomesti.'
+    : 'Ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.';
+  if (teamPlanDraft) cancelTeamPlan();
+});
+document.getElementById('teamPlanPropose')?.addEventListener('click', () => { prepareTeamPlan(); });
+document.getElementById('teamPlanApply')?.addEventListener('click', () => { applyTeamPlan(); });
+document.getElementById('teamPlanCancel')?.addEventListener('click', () => { cancelTeamPlan(); });
+document.getElementById('teamPlanProjectsClear')?.addEventListener('click', () => {
+  if (!isOwnerOrCeo()) return;
+  const box = document.getElementById('teamPlanProjects');
+  if (!box || !box.querySelectorAll) return;
+  for (const input of box.querySelectorAll('input[type="checkbox"]')) input.checked = false;
+});
+/* /PLAN-2 */
 
 // Seznam imen po statusu iz plan postavke
 function splitPeopleByStatus(it){
@@ -5572,7 +7331,8 @@ async function renderJournals(){
       <div class="journals-log-meta"><span><i class="fas fa-user" aria-hidden="true"></i> ${escapeHtml(j.employee||usersDir[j.email]?.name||j.email||'')}</span><strong>${format(j.hours)} h skupaj</strong></div>
       ${journalTimeRange(j)}${journalWorkDetails(j)}
       ${Array.isArray(j.photos)&&j.photos.length?`<details class="journals-attachments"><summary>Fotografije in videi (${j.photos.length})</summary><div class="media-grid">${j.photos.map(p=>{
-        let url;try{const parsed=new URL(p.url,location.href);if(!['http:','https:'].includes(parsed.protocol))return '';url=escapeHtml(parsed.href);}catch{return '';}
+        const url=escapeHtml(safeRelativeMediaUrl(p.url));
+        if(!url)return '';
         return (p.mime||p.type||'').startsWith('video')?`<div class="media-thumb"><video src="${url}" preload="none" controls aria-label="${escapeHtml(p.name||'Video dnevnika')}"></video></div>`:`<div class="media-thumb"><a href="${url}" target="_blank" rel="noopener noreferrer"><img src="${url}" loading="lazy" decoding="async" alt="${escapeHtml(p.name||'Fotografija dnevnika')}"></a></div>`;
       }).join('')}</div></details>`:''}
     </article>`).join('')||'<p class="journals-empty">Za izbrane filtre ni dnevnikov.</p>';
@@ -5597,7 +7357,7 @@ function openMaterialFromAlert(){
 }
 
 async function refreshAuthKpis(){
-  if(!accessToken) return;
+  if(!accessToken || isTvKioskUser(me)) return;
   refreshMissingJournalAlert();
 
   // uporabi filter 'Moje ure' (če obstaja); drugače 5->5
@@ -5727,6 +7487,7 @@ async function setLeaveStatus(id,status){
 
 /* ===== Leaves badge (pending) ===== */
 async function refreshLeavesBadge(){
+  if(isTvKioskUser(me)) return;
   const btn = document.getElementById('tabBtnLeaves');
   const badge = document.getElementById('leavesTabBadge');
   if(!btn || !badge || !accessToken) return;
@@ -5834,12 +7595,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const params = buildJournalsParams();
         if (!params) return;
 
-        const res = await fetchBlob("/journals/export?" + params.toString());
-        const blob = await res.blob();
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = "dnevniki.xlsx";
-        link.click();
+        await downloadWithAuth("/journals/export?" + params.toString(), "Dnevniki.xlsx");
       } catch (e) {
         console.error("Excel export error:", e);
         alert("Napaka pri izvozu v Excel.");
@@ -5855,19 +7611,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const params = buildJournalsParams();
         if (!params) return;
 
-        const res = await fetchBlob("/journals/export-word?" + params.toString());
-        const blob = await res.blob();
-
-        // preberi ime datoteke iz Content-Disposition
-        const disposition = res.headers.get("Content-Disposition") || "";
-        let filename = "dnevniki.doc";
-        const m = disposition.match(/filename="?([^"]+)"?/i);
-        if (m && m[1]) filename = m[1];
-
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = filename;
-        link.click();
+        await downloadWithAuth("/journals/export-word?" + params.toString(), "Dnevniki.doc");
       } catch (e) {
         console.error("Word export error:", e);
         alert("Napaka pri izvozu v Word.");
@@ -5909,13 +7653,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const res = await fetchBlob(url);
     const blob = await res.blob();
 
-    // preberi ime datoteke iz Content-Disposition (če obstaja)
     const disposition = res.headers.get("Content-Disposition") || "";
-    let filename = fallbackName || "download";
-    const m = disposition.match(/filename\*?=(?:UTF-8''|\")?([^";]+)/i) || disposition.match(/filename="?([^";]+)"?/i);
-    if (m && m[1]) {
-      filename = decodeURIComponent(m[1].trim().replace(/^"|"$/g, ""));
-    }
+    const filename = filenameFromDisposition(disposition, fallbackName || "download");
 
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
@@ -5933,7 +7672,7 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const params = buildReportsParams();
         if (!params) return;
-        await downloadWithAuth("/reports/export-excel?" + params.toString(), "porocila.xlsx");
+        await downloadWithAuth("/reports/export-excel?" + params.toString(), "Poročila.xlsx");
       } catch (e) {
         console.error("Reports Excel export error:", e);
         alert("Napaka pri izvozu poročil (Excel): " + (e.message || e));
@@ -5948,7 +7687,7 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const params = buildReportsParams();
         if (!params) return;
-        await downloadWithAuth("/reports/export-word?" + params.toString(), "porocila.doc");
+        await downloadWithAuth("/reports/export-word?" + params.toString(), "Poročila.doc");
       } catch (e) {
         console.error("Reports Word export error:", e);
         alert("Napaka pri izvozu poročil (Word): " + (e.message || e));

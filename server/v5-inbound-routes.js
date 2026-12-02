@@ -1,5 +1,5 @@
 const fs=require('fs'),path=require('path'),os=require('os'),crypto=require('crypto'),express=require('express');
-const documents=require('./v5-documents'),customers=require('./customer-import'),ai=require('./v5-ai'),{validDate}=require('./journal-date');
+const documents=require('./v5-documents'),customers=require('./customer-import'),{validDate}=require('./journal-date');
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const invoiceKey=row=>[row.vatId?String(row.vatId).replace(/\s/g,'').replace(/^si/i,'').toLowerCase():String(row.supplier||'').replace(/[^a-z0-9čšž]/gi,'').toLowerCase(),String(row.no||'').replace(/\s/g,'').toLowerCase(),row.date].join('|');
 const folderPurpose=require('./folder-purpose');
@@ -27,7 +27,7 @@ module.exports=function(app,c){
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
   const purpose=String(req.body.purpose||'auto');if(purpose!=='auto'&&!folderPurpose.purposes.includes(purpose))throw new Error('Izberi namen mape.');
   const link=String(req.body.link||'').trim(),listing=await c.drive.listSharedFolder(link),old=space.folders.find(f=>f.link===link),name=String(req.body.name||listing.name).slice(0,200);
-  const decision=purpose!=='auto'?{purpose,source:'user',question:''}:old&&(!old.purposeSource||old.purposeSource==='user')&&folderPurpose.purposes.includes(old.purpose)?{purpose:old.purpose,source:'user',question:''}:await folderPurpose.classify({name,files:listing.files},ai);
+  const decision=purpose!=='auto'?{purpose,source:'user',question:''}:old&&(!old.purposeSource||old.purposeSource==='user')&&folderPurpose.purposes.includes(old.purpose)?{purpose:old.purpose,source:'user',question:''}:folderPurpose.classify();
   const row={id:old?.id||crypto.randomUUID(),name,link,purpose:decision.purpose,purposeSource:decision.source,question:decision.question,outputTypes:old?.outputTypes,remote:listing.remote,files:listing.files,truncated:listing.truncated,lastScan:Date.now()};
   await c.storage.exclusive(()=>{const index=space.folders.findIndex(f=>f.link===link);if(index>=0)space.folders[index]=row;else space.folders.push(row);save();});res.json(row);
  }));
@@ -53,20 +53,19 @@ module.exports=function(app,c){
    if(f.load)await f.load();
    const digest=hash(fs.readFileSync(f.path));
    if(purpose==='customers'){
-    const extracted=await customers.extract(f,{useAI,ai});errors.push(...extracted.errors.map(error=>({file:f.originalname,error})));
+    const extracted=await customers.extract(f);errors.push(...extracted.errors.map(error=>({file:f.originalname,error})));
     rows.push(...customers.preview(extracted.rows,c.customers()).map(r=>({...r,sourceFile:f.originalname})));
    }else if(purpose==='received'){
-    const {items:parsedItems,...data}=await c.analyzeIncoming(f,useAI),duplicate=c.received().some(r=>r.importHash===digest||(data.no&&data.date&&invoiceKey(r)===invoiceKey(data)));
+    const {items:parsedItems,...data}=await c.analyzeIncoming(f),duplicate=c.received().some(r=>r.importHash===digest||(data.no&&data.date&&invoiceKey(r)===invoiceKey(data)));
     let lines=Array.isArray(parsedItems)?parsedItems:[];if(!lines.length)try{lines=await documents.extract(f);}catch{}
     purchaseLines.push(...lines.filter(r=>String(r.name||'').trim()).map(r=>({...r,sourceFile:f.originalname,referenceCatalog:false})));
     rows.push({...data,id:crypto.randomUUID(),sourceFile:f.originalname,importHash:digest,remote:f.remote||null,duplicate,selected:false,status:'Za pregled',note:duplicate?'Račun že obstaja.':'Preveri dobavitelja, številko, datum in skupni znesek.'});
    }else{
-    let lines=await documents.extract(f);
-    if(!lines.length&&useAI){const text=await require('./import-core').documentText(f);if(!text.trim())throw new Error('Skeniran dokument potrebuje OCR.');const result=await ai.json('Iz dokumenta preberi dejanske postavke. Vrni {items:[{name,description,qty,uom,price,kind:"MATERIAL"|"STORITVE"}]}. price je enotna cena pred popustom. Manjkajoče cene vrni null. Ne izmišljaj postavk.',{text:text.slice(0,100000)});if(!Array.isArray(result.items))throw new Error('Ni veljavnih postavk.');lines=result.items.map(r=>({...r,sourceFile:f.originalname,referenceCatalog:false}));}
+    const lines=await documents.extract(f);
     if(!lines.length)throw new Error('Ni razpoznavnega popisa.');
     rows.push(...documents.catalogProposal(lines,c.catalog().items).map(r=>({...r,sourceFile:f.originalname,selected:false})));
    }
-  }catch(e){errors.push({file:f.originalname,error:e.message});if(/omejitev AI/.test(e.message)){errors.push({file:'Preostale datoteke',error:'Dosežena omejitev AI. Preostale datoteke preglej po obnovitvi kvote.'});break;}}finally{if(f.remote)try{fs.unlinkSync(f.path);}catch{}}}
+  }catch(e){errors.push({file:f.originalname,error:e.message});}finally{if(f.remote)try{fs.unlinkSync(f.path);}catch{}}}
   if(rows.length>5000||purchaseLines.length>5000)throw new Error('Razdeli uvoz na manj kot 5.000 postavk.');
   const batch={id:crypto.randomUUID(),purpose,rows,errors,createdAt:Date.now(),by:email};
   const related=purchaseLines.length?{id:crypto.randomUUID(),purpose:'catalog',rows:documents.catalogProposal(purchaseLines,c.catalog().items).map(r=>({...r,sourcePrice:r.proposedPrice,proposedPrice:null,selected:false,sourceType:'purchase-cost',note:'Nabavna cena '+(r.price??'ni znana')+' EUR. Pred objavo vnesi svojo prodajno ceno.'})),errors:[],createdAt:Date.now(),by:email}:null;

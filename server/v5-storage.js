@@ -51,8 +51,9 @@ let chain=Promise.resolve();
 function middleware(req,res,next){
  if(!active())return next();if(failed)return res.status(503).json({error:'Podatkovna baza ni pripravljena. Potrebna je ponovna povezava strežnika.'});
  if(req.method==='POST'&&/^\/finance\/v5\/imports\/folders(?:\/[^/]+\/scan)?$/.test(req.path)){req.v5Detached=true;return next();}
- if(['/finance/v5/locations/search','/finance/v5/customers/lookup','/finance/v5/interpret','/finance/v5/journal-analysis','/finance/v5/documents/import','/finance/v5/meeting','/finance/v5/materials/review','/finance/v5/plan','/finance/v5/imports/analyze','/finance/v5/imports/customers'].includes(req.path)){req.v5Detached=true;return next();}
- if(['GET','HEAD'].includes(req.method)&&(req.path==='/'||/^\/(?:vendor|img|docflow)\//.test(req.path)||/^\/[^/]+\.(?:js|css|html|svg|ico)$/.test(req.path)))return next();
+ if(['/finance/v5/locations/search','/finance/v5/customers/lookup','/finance/v5/interpret','/finance/v5/journal-analysis','/finance/v5/documents/import','/finance/v5/meeting','/finance/v5/materials/review','/finance/v5/plan','/finance/v5/imports/analyze','/finance/v5/imports/customers','/upload'].includes(req.path)){req.v5Detached=true;return next();}
+ if(req.method==='POST'&&/^\/projects\/[^/]+\/files\/?$/.test(req.path)){req.v5Detached=true;return next();}
+ if(['GET','HEAD'].includes(req.method)&&(req.path==='/'||/^\/(?:vendor|img|docflow|uploads)\//.test(req.path)||/^\/[^/]+\.(?:js|css|html|svg|ico)$/.test(req.path)))return next();
  // Serialize reads too: no request may observe a not-yet-committed in-memory mutation.
  const prior=chain;let release;chain=new Promise(resolve=>release=resolve);
  prior.then(()=>{

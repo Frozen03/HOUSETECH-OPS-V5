@@ -1,12 +1,10 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os');
 const {classify}=require('../server/folder-purpose');
-test('folder AI accepts confident known purposes and asks on ambiguity, unavailable AI or failure',async()=>{
- const folder={name:'Finance',files:[{path:'2026/racun.pdf'}]};
- const ai=result=>({status:()=>({configured:true}),json:async()=>result});
- assert.equal((await classify(folder,ai({purpose:'issued',confidence:0.96}))).purpose,'issued');
- for(const result of [{purpose:'received',confidence:0.6},{purpose:'invalid',confidence:1},{purpose:'unknown',question:'Prejeti ali izdani?'}])assert.equal((await classify(folder,ai(result))).purpose,'unknown');
- assert.equal((await classify(folder,{status:()=>({configured:false})})).source,'question');
- assert.equal((await classify(folder,{status:()=>({configured:true}),json:async()=>{throw Error('offline');}})).purpose,'unknown');
+test('folder purpose asks the user and does not classify through an external service',()=>{
+ const result=classify();
+ assert.equal(result.purpose,'unknown');
+ assert.equal(result.source,'question');
+ assert.match(result.question,/Izberi namen/);
 });
 test('OneDrive paths encode segments, index every file type and do not download content',async t=>{
  const original=global.fetch;t.after(()=>global.fetch=original);const calls=[];

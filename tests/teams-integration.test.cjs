@@ -26,8 +26,14 @@ test('team administration, leader scope, mixed plans and personal absences are e
  assert.equal((await request('owner','/teams','POST',teamBody)).status,400);
  for(const role of ['worker','student','ordinary'])assert.deepEqual((await request(role,'/teams')).data,[]);
  assert.equal((await request('lead','/teams')).data.length,1);assert.equal((await request('lead','/auth/session')).data.canLeadTeam,true);
- assert.deepEqual((await request('lead','/projects')).data.map(p=>p.id).sort(),['p','shared']);
- assert.equal((await request('lead','/projects/q/files')).status,403);
+ const leadProjects=(await request('lead','/projects')).data;
+ assert.deepEqual(leadProjects.map(p=>p.id).sort(),['p','q','shared']);
+ assert.equal(leadProjects.find(p=>p.id==='p').myTeam,true);
+ assert.equal(leadProjects.find(p=>p.id==='q').myTeam,false);
+ assert.deepEqual(leadProjects.find(p=>p.id==='p').teamIds,[a.data.id]);
+ assert.deepEqual(leadProjects.find(p=>p.id==='q').teamIds,[b.data.id]);
+ assert.deepEqual(leadProjects.find(p=>p.id==='shared').teamIds,[a.data.id,b.data.id]);
+ assert.equal((await request('lead','/projects/q/files')).status,200);
  assert.deepEqual(Object.keys((await request('lead','/users')).data).sort(),['lead','student','worker'].map(email).sort());
  for(const role of ['lead','worker','student','ordinary','accountant']){const alert=await request(role,'/journal-alerts');assert.equal(alert.status,200);assert.equal(alert.data.scope,'personal');assert.ok(alert.data.alerts.every(a=>a.email===email(role)));}
  for(const role of ['owner','ceo']){const alert=await request(role,'/journal-alerts');assert.equal(alert.status,200);assert.equal(alert.data.scope,'organization');}

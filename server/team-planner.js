@@ -3,7 +3,8 @@ const priority=require('../web/task-priority');
 const minute=v=>{const m=String(v||'').match(/^(\d{1,2}):(\d{2})$/);return m&&Number(m[1])<24&&Number(m[2])<60?Number(m[1])*60+Number(m[2]):null;};
 const clock=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 const student=w=>(w.roles||[]).some(r=>['student','študent'].includes(r));
-function eligible(w){return !w.disabled&&(w.roles||[]).some(r=>['CEO','vodja','zaposlen','zaposleni','student','študent','sp','s.p.'].includes(r));}
+function isTvScreen(w){const roles=Array.isArray(w?.roles)?w.roles.filter(r=>typeof r==='string'&&r.trim()):[];return roles.length===1&&roles[0].trim().toLowerCase()==='tv zaslon';}
+function eligible(w){return !w.disabled&&!isTvScreen(w)&&(w.roles||[]).some(r=>['CEO','vodja','zaposlen','zaposleni','student','študent','sp','s.p.'].includes(r));}
 function kind(t){return ['work','meeting','survey'].includes(t.kind)?t.kind:/sestanek/i.test(t.text)?'meeting':/ogled/i.test(t.text)?'survey':'work';}
 function roleRank(w,task){const roles=w.roles||[];if(kind(task)!=='work')return roles.includes('CEO')?0:roles.includes('vodja')?1:student(w)?99:2;return roles.includes('CEO')?3:roles.includes('vodja')?2:student(w)?1:0;}
 function interval(item){const range=String(item.time||'').match(/(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/),start=minute(item.timeFrom||range?.[1]),end=minute(item.timeTo||range?.[2]);return start!=null&&end!=null&&end>start?{start,end}:{start:0,end:1440,unknownTime:true};}
