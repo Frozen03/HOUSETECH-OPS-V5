@@ -157,6 +157,12 @@ test('postgres request lock skips /upload and /uploads downloads without detachi
   assert.equal(uploadReq.v5Detached,true);
   assert.equal(exclusiveDone,false);
 
+  const projectFileReq={method:'POST',path:'/projects/p1/files'};
+  let projectFileStarted=false;
+  storage.middleware(projectFileReq,new Response(),()=>{projectFileStarted=true;});
+  assert.equal(projectFileStarted,true);
+  assert.equal(projectFileReq.v5Detached,true);
+
   for(const method of ['GET','HEAD']){
     const req={method,path:'/uploads/photos/a.jpg'};
     let started=false;

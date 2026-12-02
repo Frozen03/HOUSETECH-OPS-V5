@@ -993,29 +993,51 @@ app.get("/projects/:id/files/:fid", authRequired, (req, res) => {
 });
 
 // UPLOAD (managerji in računovodstvo). S1 checkUpload runs inside projUpload.
+// Detached from the Postgres request lock (same as /upload): busboy and sharp drop
+// AsyncLocalStorage, and Express 4 does not catch the rejection from saveProjects().
 app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja","racunovodja","računovodja"]), ensureProjectUploadTarget, projectUploadMessages, projUpload.array("file", 20), async (req, res) => {
-  const id = safeProjectSegment(req.params.id);
-  const p = id && getProjectById(id);
-  if(!p) return res.status(404).json({ error: "Ni projekta" });
-  ensureProjFilesArray(p);
+  try {
+    const id = safeProjectSegment(req.params.id);
+    const p = id && getProjectById(id);
+    if(!p) return res.status(404).json({ error: "Ni projekta" });
 
-  const items = [];
-  for (const f of req.files || []) {
-    const stored = safeStoredFilename(f.filename);
-    const filePath = resolveProjectStoredFile(id, stored);
-    if(!stored || !regularFile(filePath)) continue;
-    const url = `/uploads/projects/${id}/${stored}`;
-    const meta = { id: crypto.randomUUID(), filename: stored, originalName: projectDisplayName(f.originalname), type: f.mimetype, size: f.size, url, by: req.user.email, ts: Date.now() };
-    try {
-      const generated = await thumbnails.createThumbnail(f.path, DATA_DIR);
-      if (generated?.thumb) meta.thumb = generated.thumb;
-    } catch {}
-    p.files.push(meta);
-    items.push({ ...meta, folder: virtualFolder(meta) });
+    const prepared = [];
+    for (const f of req.files || []) {
+      const stored = safeStoredFilename(f.filename);
+      const filePath = resolveProjectStoredFile(id, stored);
+      if(!stored || !regularFile(filePath)) continue;
+      const url = `/uploads/projects/${id}/${stored}`;
+      const meta = { id: crypto.randomUUID(), filename: stored, originalName: projectDisplayName(f.originalname), type: f.mimetype, size: f.size, url, by: req.user.email, ts: Date.now() };
+      try {
+        const generated = await thumbnails.createThumbnail(f.path, DATA_DIR);
+        if (generated?.thumb) meta.thumb = generated.thumb;
+      } catch {}
+      prepared.push(meta);
+    }
+    if(!prepared.length) return res.status(400).json({ error: "Izberite datoteko za nalaganje." });
+    const items = await durable.mutate(() => {
+      const project = getProjectById(id);
+      if(!project) {
+        const missing = new Error("Ni projekta");
+        missing.statusCode = 404;
+        throw missing;
+      }
+      ensureProjFilesArray(project);
+      const saved = [];
+      for (const meta of prepared) {
+        project.files.push(meta);
+        saved.push({ ...meta, folder: virtualFolder(meta) });
+      }
+      saveProjects();
+      return saved;
+    });
+    res.status(201).json(items);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (Number(err && err.statusCode) === 404) return res.status(404).json({ error: "Ni projekta" });
+    console.error("POST /projects/:id/files error:", err);
+    res.status(500).json({ error: "Nalaganje ni uspelo." });
   }
-  if(!items.length) return res.status(400).json({ error: "Izberite datoteko za nalaganje." });
-  saveProjects();
-  res.status(201).json(items);
 });
 
 // DELETE file (managerji)
