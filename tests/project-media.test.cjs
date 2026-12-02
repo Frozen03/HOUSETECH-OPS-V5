@@ -1008,8 +1008,9 @@ test('EVI-E4 puts low stock first and labels the viewed week instead of always s
 test('EVI-E4 gives Projekti the full row when the create panel is hidden', ()=>{
   const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
   assert.match(html, /id="tab-projects"[^>]*projects-create-hidden/);
-  assert.match(html, /#tab-projects\.projects-create-hidden \.projects-columns\{grid-template-columns:minmax\(0,1fr\)\}/);
-  assert.match(html, /#tab-projects\.projects-create-hidden \.projects-overview-panel,[\s\S]*?grid-column:1 \/ -1/);
+  assert.match(html, /#tab-projects\.projects-create-hidden\{width:100%;max-width:none;align-self:stretch\}/);
+  assert.match(html, /#tab-projects\.projects-create-hidden \.projects-columns\{grid-template-columns:minmax\(0, 1fr\) !important;width:100%\}/);
+  assert.match(html, /#tab-projects\.projects-create-hidden \.projects-overview-panel,[\s\S]*?grid-column:1 \/ -1;width:100%;max-width:none/);
   assert.match(html, /#tab-projects\.projects-create-hidden #prSummaryGrid\{width:100%\}/);
   const roleStart=html.indexOf('function applyRoleUI(){');
   const syncCall=html.indexOf('syncProjectsCreateLayout();', roleStart);
@@ -1054,6 +1055,17 @@ test('EVI-E4 gives Projekti the full row when the create panel is hidden', ()=>{
   assert.equal(overview.classList.contains('lg:col-span-2'), true);
 });
 
+test('EVI-P2b keeps Projekti full width when the create panel is hidden', ()=>{
+  const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
+  const style=html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+  assert.match(style, /#tab-projects\.projects-create-hidden\{width:100%;max-width:none;align-self:stretch\}/);
+  assert.match(style, /#tab-projects\.projects-create-hidden \.projects-columns\{grid-template-columns:minmax\(0, 1fr\) !important;width:100%\}/);
+  assert.match(style, /#tab-projects\.projects-create-hidden \.projects-overview-panel,[\s\S]*?\{grid-column:1 \/ -1;width:100%;max-width:none;min-width:0\}/);
+  assert.match(style, /\.project-team-grid\{display:grid;width:100%;grid-template-columns:repeat\(auto-fill,minmax\(260px,1fr\)\);gap:1rem\}/);
+  assert.match(html, /id="tab-projects"[^>]*class="[^"]*projects-create-hidden/);
+  assert.doesNotMatch(style, /#tab-projects\.projects-create-hidden \.projects-columns\{[^}]*lg:grid-cols/);
+});
+
 test('EVI-P2 splits own and other-team projects and keeps other-team writes off', async ()=>{
   const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
   function slice(source, start, end){
@@ -1067,9 +1079,9 @@ test('EVI-P2 splits own and other-team projects and keeps other-team writes off'
   const layout=slice(html, 'function layoutProjectCards', 'async function renderProjectsPanel');
   const modal=slice(html, 'function syncProjectModalAccess', 'async function renderProjectModalTodos');
   const modalTodos=slice(html, 'async function renderProjectModalTodos', 'async function openProjectModal');
-  const controls=slice(html, 'function syncOtherTeamTodoControls', 'function markOtherTeamTodoList');
-  const badges=slice(html, 'function markOtherTeamTodoList', 'async function loadTodos');
-  for(const block of [choices, cards, layout, modal, modalTodos, controls, badges]){
+  const controls=slice(html, 'function syncOtherTeamTodoControls', 'async function loadTodos');
+  const todoSource=slice(html, 'async function loadTodos', 'async function toggleTodo');
+  for(const block of [choices, cards, layout, modal, modalTodos, controls]){
     assert.doesNotMatch(block, /innerHTML|insertAdjacentHTML/);
     assert.match(block, /textContent/);
   }
@@ -1079,6 +1091,10 @@ test('EVI-P2 splits own and other-team projects and keeps other-team writes off'
   assert.match(html, /fillProjectChoices\(sel, 'Izberi projekt'\)/);
   assert.match(html, /fillProjectChoices\(select, 'Izberi projekt'\)/);
   assert.match(modal, /Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo/);
+  assert.match(controls, /Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo/);
+  assert.doesNotMatch(html, /Druga ekipa/);
+  assert.doesNotMatch(todoSource, /project-team-badge|markOtherTeamTodoList/);
+  assert.doesNotMatch(controls, /project-team-badge/);
   assert.match(controls, /todoAdd/);
   assert.match(controls, /disabled/);
   assert.match(html, /!otherTeam && HTTodoPolicy\.canEdit\(me\)/);
@@ -1202,7 +1218,9 @@ test('EVI-P2 splits own and other-team projects and keeps other-team writes off'
   assert.equal(otherInfo.children[2].textContent, 'Ekipa '+payload);
   assert.doesNotMatch(otherCard.innerHTML, /<img src=x onerror=alert\(1\)>/);
   const plainCard=summary.children[1].children[1].children[1];
-  assert.equal(plainCard.children[0].children[0].children[1].textContent, 'Druga ekipa');
+  assert.equal(plainCard.children[0].children[0].children.length, 1);
+  assert.equal(plainCard.children[0].children[0].children[0].textContent, 'Brez ekipe');
+  assert.doesNotMatch(plainCard.innerHTML, /Druga ekipa|project-team-badge/);
   sandbox.layoutProjectCards(summary, sandbox.projects.filter(project=>project.myTeam!==false), new Map());
   assert.equal(summary.children.some(child=>child.textContent==='Ostali projekti'||child.children.some?.(node=>node.textContent==='Ostali projekti')), false);
 
@@ -1219,10 +1237,8 @@ test('EVI-P2 splits own and other-team projects and keeps other-team writes off'
   assert.equal(note.classList.contains('hidden'), true);
   assert.equal(note.textContent, '');
 
-  tabList.children=[{tag:'li', className:'todo-row', children:[], _text:'', appendChild(child){this.children.push(child); return child;}}];
-  sandbox.markOtherTeamTodoList(tabList, sandbox.projects[1]);
-  assert.equal(tabList.children[0].children[0].textContent, 'Ekipa '+payload);
-  assert.equal(tabList.children[1].children[0].textContent, 'Ekipa '+payload);
+  assert.equal(tabList.children.length, 0);
+  assert.doesNotMatch(todoSource, /Druga ekipa/);
 
   sandbox.syncProjectModalAccess(sandbox.projects[1]);
   await new Promise(resolve=>setImmediate(resolve));

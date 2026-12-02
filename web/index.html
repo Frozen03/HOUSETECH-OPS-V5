@@ -469,14 +469,15 @@ body:not(.dark-mode) .project-card.project-selected{outline:2px solid #35302a;ou
 body:not(.dark-mode) .project-card [class*="bg-gray-700"]{background:#e9e5de!important}
 body:not(.dark-mode) .card{border-color:#34312d}
 body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color:#171512}body:not(.dark-mode) .project-card [class*="text-blue"]{color:#1d4ed8}body:not(.dark-mode) .project-card [class*="text-green"]{color:#166534}
-#tab-projects.projects-create-hidden .projects-columns{grid-template-columns:minmax(0,1fr)}
+#tab-projects.projects-create-hidden{width:100%;max-width:none;align-self:stretch}
+#tab-projects.projects-create-hidden .projects-columns{grid-template-columns:minmax(0, 1fr) !important;width:100%}
 #tab-projects.projects-create-hidden .projects-overview-panel,
 #tab-projects .projects-overview-panel.col-span-full,
 #tab-projects .projects-overview-panel.projects-overview-full{grid-column:1 / -1;width:100%;max-width:none;min-width:0}
 #tab-projects.projects-create-hidden #prSummaryGrid{width:100%}
-.project-team-section{grid-column:1 / -1;min-width:0}
+.project-team-section{grid-column:1 / -1;width:100%;min-width:0}
 .project-team-heading{margin:.35rem 0 .75rem;font-size:1.05rem;font-weight:750;color:var(--text)}
-.project-team-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1rem}
+.project-team-grid{display:grid;width:100%;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1rem}
 .project-team-badge{display:inline-flex;max-width:100%;margin-top:.4rem;padding:.12rem .55rem;border:1px solid var(--border);border-radius:999px;font-size:.75rem;font-weight:650;line-height:1.3;color:var(--muted);background:transparent}
 .project-other-team-banner{margin:0 0 .9rem;padding:.6rem .8rem;border:1px solid var(--border);border-radius:.75rem;background:var(--panel);color:var(--muted);font-size:.92rem}
 #pmProjectTodos{margin:0 0 1rem}
@@ -4380,11 +4381,13 @@ function buildProjectCard(project, stats){
     info.appendChild(address);
   }
   if(project.myTeam === false){
-    const teamBadge = document.createElement('span');
-    teamBadge.className = 'project-team-badge';
     const names = projectTeamNames(project);
-    teamBadge.textContent = names.length ? names.join(', ') : 'Druga ekipa';
-    info.appendChild(teamBadge);
+    if(names.length){
+      const teamBadge = document.createElement('span');
+      teamBadge.className = 'project-team-badge';
+      teamBadge.textContent = names.join(', ');
+      info.appendChild(teamBadge);
+    }
   }
   const status = projectStatusLabel(getProjectState(project));
   const stateBadge = document.createElement('span');
@@ -5427,26 +5430,6 @@ function syncOtherTeamTodoControls(){
     note.textContent = other ? 'Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo' : '';
   }
 }
-function markOtherTeamTodoList(listEl, project){
-  if(!listEl || !project || project.myTeam !== false) return;
-  const names = typeof projectTeamNames === 'function' ? projectTeamNames(project) : [];
-  const label = names.length ? names.join(', ') : 'Druga ekipa';
-  const note = document.createElement('li');
-  note.className = 'todo-other-team-note';
-  const badge = document.createElement('span');
-  badge.className = 'project-team-badge';
-  badge.textContent = label;
-  note.appendChild(badge);
-  if(listEl.firstChild) listEl.insertBefore(note, listEl.firstChild);
-  else listEl.appendChild(note);
-  const rows = typeof listEl.querySelectorAll === 'function' ? listEl.querySelectorAll('.todo-row') : [];
-  for(const row of rows){
-    const flag = document.createElement('span');
-    flag.className = 'project-team-badge';
-    flag.textContent = label;
-    row.appendChild(flag);
-  }
-}
 async function loadTodos(){
   const version=loadTodos.version=(loadTodos.version||0)+1;
   const listEl = document.getElementById("todoList");
@@ -5484,7 +5467,6 @@ async function loadTodos(){
 
   if (!Array.isArray(data) || !data.length){
     listEl.innerHTML = `<li class="text-muted">Ni nalog.</li>`;
-    markOtherTeamTodoList(listEl, selectedProject);
     return;
   }
 
@@ -5522,7 +5504,6 @@ async function loadTodos(){
   };
 
   listEl.innerHTML = [...open, ...done].map(renderItem).join("");
-  markOtherTeamTodoList(listEl, selectedProject);
 }
 
 async function toggleTodo(projectId, tid, done){
