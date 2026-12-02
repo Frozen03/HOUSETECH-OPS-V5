@@ -758,7 +758,8 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 
       <!-- Naloži (vidno managerjem) -->
       <div id="projUploadWrap" class="mb-3 hidden">
-        <input id="projUploadInput" type="file" multiple />
+        <label for="projUploadInput" id="projUploadHint" class="text-sm mb-2 block" style="color:var(--muted)">Fotografije, načrti DWG/DXF in dokumenti (PDF, Office).</label>
+        <input id="projUploadInput" type="file" multiple accept=".dwg,.dxf,.pdf,.jpg,.jpeg,.png,.webp,.heic,.xls,.xlsx,.csv,image/*,application/pdf" />
         <button id="projUploadBtn" class="btn btn-primary mt-2"><i class="fas fa-upload"></i> Naloži</button>
       </div>
 
@@ -3971,8 +3972,8 @@ function projectItemFolder(item){
   const folder = String(item?.folder || '');
   if (folder === 'Fotografije' || folder === 'Načrti' || folder === 'Dokumenti') return folder;
   const { type, ext } = projectItemExtension(item);
-  if (type.startsWith('image/') || type.startsWith('video/') || ['jpg','jpeg','png','webp','heic','gif','mp4','mov'].includes(ext)) return 'Fotografije';
   if (ext === 'dwg' || ext === 'dxf') return 'Načrti';
+  if (type.startsWith('image/') || type.startsWith('video/') || ['jpg','jpeg','png','webp','heic','gif','mp4','mov'].includes(ext)) return 'Fotografije';
   return 'Dokumenti';
 }
 function projectMediaKind(item){
@@ -4146,10 +4147,14 @@ async function openProjectPreview(item){
       });
       body.replaceChildren(video);
     } else if (kind === 'pdf') {
-      const frame = document.createElement('iframe');
-      frame.setAttribute('title', 'Predogled dokumenta');
-      frame.setAttribute('src', objectUrl);
-      body.replaceChildren(frame);
+      if (blob.type === 'application/pdf') {
+        const frame = document.createElement('iframe');
+        frame.setAttribute('title', 'Predogled dokumenta');
+        frame.setAttribute('src', objectUrl);
+        body.replaceChildren(frame);
+      } else {
+        showFile('Predogled v brskalniku ni na voljo. Datoteko lahko prenesete.');
+      }
     }
     const filename = projectDownloadName(item);
     if (download) {
@@ -4161,7 +4166,7 @@ async function openProjectPreview(item){
     const canOpen = kind !== 'image' && type && !type.includes('svg') && !type.includes('html') && !type.includes('javascript');
     if (openBtn && canOpen) {
       openBtn.classList.remove('hidden');
-      openBtn.onclick = () => { window.open(objectUrl, '_blank'); };
+      openBtn.onclick = () => { window.open(objectUrl, '_blank', 'noopener,noreferrer'); };
     }
   } catch {
     if (version === projPreviewVersion) showFile('Predogleda ni mogoče naložiti.');
@@ -4304,11 +4309,16 @@ async function refreshProjectMediaAndFiles(){
       link.setAttribute('href', url);
       link.setAttribute('target', '_blank');
       link.setAttribute('rel', 'noopener noreferrer');
-      link.addEventListener('click', event => {
-        event.preventDefault();
-        openProjectPreview(f);
-      });
     }
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      const ext = projectItemExtension(f).ext;
+      if (ext === 'dwg' || ext === 'dxf') {
+        downloadProjectFile(f);
+        return;
+      }
+      if (url) openProjectPreview(f);
+    });
     link.textContent = f.name || f.originalName || f.filename || '';
     const sub = document.createElement('div');
     sub.className = 'text-xs';
@@ -4344,12 +4354,46 @@ document.getElementById('projFolderTabs')?.addEventListener('click', event => {
   refreshProjectMediaAndFiles();
 });
 
+function projectFileErrorMessage(err){
+  const code = String(err?.data?.code || '');
+  const raw = String(err?.data?.error || err?.message || '');
+  if (code === 'UPLOAD_TYPE_DENIED' || raw === 'UPLOAD_TYPE_DENIED') return 'Ta vrsta datoteke ni dovoljena. Dovoljene so fotografije, načrti DWG/DXF, PDF in Office dokumenti.';
+  if (code === 'UPLOAD_TOO_LARGE' || raw === 'UPLOAD_TOO_LARGE') return 'Datoteka je prevelika. Največja dovoljena velikost je 50 MB.';
+  if (code === 'PROJECT_LOCKED' || raw === 'PROJECT_LOCKED') return 'Projekt je zaklenjen.';
+  if (raw && !/^[A-Z0-9_]+$/.test(raw)) return raw;
+  return 'Datoteke ni bilo mogoče naložiti.';
+}
+async function downloadProjectFile(item){
+  if (!prOpenId || item?.id == null || String(item.id) === '') {
+    toast('Povezava do datoteke ni na voljo.', true);
+    return;
+  }
+  try {
+    const res = await fetchBlob('/projects/' + encodeURIComponent(prOpenId) + '/files/' + encodeURIComponent(item.id), { toastError: false });
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = projectDownloadName(item);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  } catch (err) {
+    toast(projectFileErrorMessage(err), true);
+  }
+}
 document.getElementById('projUploadBtn')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
   const inp = document.getElementById('projUploadInput');
   if(!prOpenId || !inp.files?.length) return;
   const fd = new FormData();
   await appendOptimizedFiles(fd, 'file', inp.files);
-  await fetchJSON(`/projects/${encodeURIComponent(prOpenId)}/files`, { method:'POST', body:fd });
+  try {
+    await fetchJSON(`/projects/${encodeURIComponent(prOpenId)}/files`, { method:'POST', body:fd, toastError:false });
+  } catch (err) {
+    toast(projectFileErrorMessage(err), true);
+    return;
+  }
   inp.value="";
   toast("Naloženo.");
   await refreshProjectMediaAndFiles();

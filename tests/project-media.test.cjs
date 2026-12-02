@@ -27,6 +27,8 @@ function pdf(marker){return Buffer.from('%PDF-1.4\n1 0 obj\n<< /Marker ('+marker
 function jpeg(){return Buffer.from([0xFF,0xD8,0xFF,0xE0,0x00,0x10,0x4A,0x46,0x49,0x46,0x00,0x01]);}
 function heic(){const buf=Buffer.alloc(12);buf.writeUInt32BE(12,0);buf.write('ftyp',4);buf.write('heic',8);return buf;}
 function dxf(){return Buffer.from('0\nSECTION\n2\nHEADER\n');}
+function dwg(marker=''){return Buffer.concat([Buffer.from('AC1027\n'),Buffer.from(String(marker))]);}
+function xls(){return Buffer.from([0xD0,0xCF,0x11,0xE0,0xA1,0xB1,0x1A,0xE1]);}
 
 let data,port,child,owner,lead,filesSnapshot;
 function tokenFor(email){return jwt.sign({sub:email,scope:'access',ver:0},'synthetic-project-media-secret-123456789',{expiresIn:'5m',algorithm:'HS256'});}
@@ -333,4 +335,210 @@ test('EVI-E1b folder tabs and gallery urls stay on uploads or strict project med
     'uploads/ok.jpg'
   ];
   for(const url of bad) assert.equal(sandbox.safeRelativeMediaUrl(url),'',url);
+});
+
+test('EVI-E2 project modal accepts DWG and DXF and keeps PDF preview from embedding other types',()=>{
+  const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
+  const uploadStart=html.indexOf('id="projUploadWrap"');
+  const uploadEnd=html.indexOf('id="projFolderTabs"',uploadStart);
+  assert.ok(uploadStart>=0&&uploadEnd>uploadStart);
+  const upload=html.slice(uploadStart,uploadEnd);
+  assert.match(upload,/accept="[^"]*\.dwg/);
+  assert.match(upload,/accept="[^"]*\.dxf/);
+  assert.match(upload,/Fotografije/);
+  assert.match(upload,/načrti DWG\/DXF/);
+  assert.match(upload,/dokumenti/i);
+  assert.match(html,/ext === 'dwg' \|\| ext === 'dxf'/);
+  assert.match(html,/function downloadProjectFile\(item\)/);
+  assert.match(html,/fetchBlob\('\/projects\/' \+ encodeURIComponent\(prOpenId\) \+ '\/files\/' \+ encodeURIComponent\(item\.id\)/);
+  assert.match(html,/link\.download = projectDownloadName\(item\)/);
+  assert.match(html,/\/projects\/\$\{encodeURIComponent\(prOpenId\)\}\/files/);
+  assert.match(html,/toast\(projectFileErrorMessage\(err\), true\)/);
+  assert.match(html,/Ta vrsta datoteke ni dovoljena\. Dovoljene so fotografije, načrti DWG\/DXF/);
+  assert.match(html,/Datoteka je prevelika/);
+  assert.match(html,/Projekt je zaklenjen\./);
+  assert.match(html,/refreshProjectMediaAndFiles\(\)/);
+  assert.match(html,/blob\.type === 'application\/pdf'/);
+  assert.match(html,/window\.open\(objectUrl, '_blank', 'noopener,noreferrer'\)/);
+  assert.match(html,/Predogled v brskalniku ni na voljo\. Datoteko lahko prenesete\./);
+});
+
+test('EVI-E2 stores DWG and DXF on the owning project and rejects locked or disallowed uploads',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ht-evi-e2-'));
+  const e2port=await freePort();
+  const secretMarker='PROJECT-A-DWG-MARKER';
+  const otherMarker='PROJECT-B-DWG-MARKER';
+  const lockedMarker='LOCKED-DWG-MARKER';
+  const crossSecret='CROSS-PROJECT-SECRET-MARKER';
+  const dwgBytes=dwg(secretMarker);
+  const otherBytes=dwg(otherMarker);
+  const uploads=path.join(root,'uploads');
+  fs.mkdirSync(path.join(uploads,'projects','proj-b'),{recursive:true});
+  fs.writeFileSync(path.join(uploads,'projects','proj-b','secret.dwg'),Buffer.from(crossSecret));
+  fs.writeFileSync(path.join(root,'escape.dwg'),Buffer.from('ESCAPE-DWG-MARKER'));
+  fs.writeFileSync(path.join(root,'users.json'),JSON.stringify({
+    'owner@example.invalid':{name:'Owner',roles:['Owner']},
+    'manager@example.invalid':{name:'Manager',roles:['vodja']},
+    'accountant@example.invalid':{name:'Accountant',roles:['racunovodja']},
+    'fitter@example.invalid':{name:'Fitter',roles:['zaposlen']}
+  }));
+  fs.writeFileSync(path.join(root,'teams.json'),JSON.stringify([{id:'team-a',name:'A',leaderEmail:'manager@example.invalid',members:['manager@example.invalid','fitter@example.invalid'],projectIds:['proj-a','proj-b','proj-locked']}]));
+  fs.writeFileSync(path.join(root,'projects.json'),JSON.stringify([
+    {id:'proj-a',name:'A',locked:false,files:[{id:'traveler',filename:'../proj-b/secret.dwg',originalName:'secret.dwg',type:'application/acad',url:'/uploads/projects/proj-a/../proj-b/secret.dwg'}]},
+    {id:'proj-b',name:'B',locked:false,files:[]},
+    {id:'proj-locked',name:'Zaklenjen',locked:true,files:[]}
+  ]));
+  fs.writeFileSync(path.join(root,'jobs.json'),'[]');
+  const childE2=spawn(process.execPath,['server/start.cjs'],{cwd:repo,env:{...process.env,PORT:String(e2port),DATA_DIR:root,DATA_BACKEND:'local-json',NODE_ENV:'test',JWT_SECRET:'synthetic-project-media-secret-123456789',FINANCE_REQUIRE_2FA:'false',HT_SANDBOX:'',ONEDRIVE_CLIENT_ID:'',ONEDRIVE_CLIENT_SECRET:'',ONEDRIVE_DRIVE_ID:'',ONEDRIVE_REFRESH_TOKEN:'',DATABASE_URL:''},stdio:['ignore','pipe','pipe']});
+  let errors='';
+  childE2.stderr.on('data',chunk=>{errors+=chunk;});
+  t.after(async()=>{
+    childE2.kill();
+    await new Promise(resolve=>childE2.exitCode!==null?resolve():childE2.once('exit',resolve));
+    fs.rmSync(root,{recursive:true,force:true});
+  });
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('Startup timeout: '+errors)),20000);
+    childE2.stdout.on('data',chunk=>{if(String(chunk).includes('Server running')){clearTimeout(timer);resolve();}});
+    childE2.once('exit',code=>{clearTimeout(timer);reject(Error('Server exited '+code+' '+errors));});
+  });
+  async function request(email,urlPath,options={}){
+    const res=await fetch('http://127.0.0.1:'+e2port+urlPath,{...options,headers:{Authorization:'Bearer '+tokenFor(email),...(options.headers||{})}});
+    const body=Buffer.from(await res.arrayBuffer());
+    let json=null;
+    if(body.length){try{json=JSON.parse(body.toString('utf8'));}catch{json=null;}}
+    return {status:res.status,headers:res.headers,body,text:body.toString('utf8'),json};
+  }
+  function upload(email,projectId,files){
+    const form=new FormData();
+    for(const file of files)form.append('file',new File([file.bytes],file.name,{type:file.type||'application/octet-stream'}));
+    return request(email,'/projects/'+encodeURIComponent(projectId)+'/files',{method:'POST',body:form});
+  }
+  const saved=await upload('owner@example.invalid','proj-a',[
+    {name:'../../Tajni načrt.dwg',bytes:dwgBytes},
+    {name:'nacrt.dxf',bytes:dxf()},
+    {name:'foto.jpg',bytes:jpeg()},
+    {name:'doc.pdf',bytes:pdf('INLINE-PROJECT-PDF')},
+    {name:'tabela.xls',bytes:xls()}
+  ]);
+  assert.equal(saved.status,201,saved.text.slice(0,300));
+  assert.equal(Array.isArray(saved.json),true);
+  const posted=Object.fromEntries(saved.json.map(file=>[file.originalName,file]));
+  assert.equal(posted['Tajni načrt.dwg'].folder,'Načrti');
+  assert.equal(posted['nacrt.dxf'].folder,'Načrti');
+  assert.equal(posted['foto.jpg'].folder,'Fotografije');
+  assert.equal(posted['doc.pdf'].folder,'Dokumenti');
+  assert.equal(posted['tabela.xls'].folder,'Dokumenti');
+  const storedName=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(dwg|dxf|jpg|pdf|xls)$/i;
+  for(const file of saved.json){
+    assert.match(file.filename,storedName,file.originalName);
+    assert.equal(file.url,'/uploads/projects/proj-a/'+file.filename);
+    assert.equal(file.filename.includes('..'),false);
+    const full=path.join(root,'uploads','projects','proj-a',file.filename);
+    assert.equal(path.resolve(full).startsWith(path.resolve(root,'uploads','projects','proj-a')+path.sep),true);
+    assert.equal(fs.existsSync(full),true,file.originalName);
+    assert.equal(fs.existsSync(path.join(root,'uploads','projects','proj-b',file.filename)),false);
+  }
+  assert.equal(fs.readFileSync(path.join(root,'uploads','projects','proj-a',posted['Tajni načrt.dwg'].filename)).equals(dwgBytes),true);
+  assert.equal(fs.existsSync(path.join(root,'uploads','projects','proj-b','Tajni načrt.dwg')),false);
+  const listed=await request('owner@example.invalid','/projects/proj-a/files');
+  assert.equal(listed.status,200);
+  for(const file of saved.json){
+    const row=listed.json.find(item=>item.id===file.id);
+    assert.equal(row.folder,file.folder,file.originalName);
+    assert.equal(row.originalName,file.originalName);
+  }
+  const diskFiles=JSON.parse(fs.readFileSync(path.join(root,'projects.json'),'utf8')).find(project=>project.id==='proj-a').files;
+  assert.equal(diskFiles.some(file=>Object.prototype.hasOwnProperty.call(file,'folder')),false);
+  assert.equal(diskFiles.some(file=>file.id===posted['Tajni načrt.dwg'].id),true);
+
+  async function expectDownload(id,bytes,{attachment}){
+    const result=await request('owner@example.invalid','/projects/proj-a/files/'+encodeURIComponent(id));
+    assert.equal(result.status,200,result.text.slice(0,180));
+    assert.equal(result.headers.get('x-content-type-options'),'nosniff');
+    assert.equal(result.headers.get('content-disposition'),attachment?'attachment':null);
+    if(bytes)assert.equal(result.body.equals(bytes),true);
+    return result;
+  }
+  await expectDownload(posted['Tajni načrt.dwg'].id,dwgBytes,{attachment:true});
+  await expectDownload(posted['nacrt.dxf'].id,dxf(),{attachment:true});
+  await expectDownload(posted['tabela.xls'].id,xls(),{attachment:true});
+  const pdfDown=await expectDownload(posted['doc.pdf'].id,null,{attachment:false});
+  assert.equal(pdfDown.body.subarray(0,5).toString(),'%PDF-');
+  const jpgDown=await expectDownload(posted['foto.jpg'].id,jpeg(),{attachment:false});
+  assert.equal(jpgDown.headers.get('content-disposition'),null);
+
+  const crossGet=await request('owner@example.invalid','/projects/proj-b/files/'+encodeURIComponent(posted['Tajni načrt.dwg'].id));
+  assert.equal(crossGet.status,404,crossGet.text.slice(0,180));
+  assert.equal(crossGet.text.includes(secretMarker),false);
+  assert.equal(crossGet.text.includes(crossSecret),false);
+  const crossDel=await request('owner@example.invalid','/projects/proj-b/files/'+encodeURIComponent(posted['nacrt.dxf'].id),{method:'DELETE'});
+  assert.equal(crossDel.status,404,crossDel.text.slice(0,180));
+  assert.equal(fs.existsSync(path.join(root,'uploads','projects','proj-a',posted['nacrt.dxf'].filename)),true);
+  const traveled=await request('owner@example.invalid','/projects/proj-a/files/traveler');
+  assert.equal(traveled.status,404,traveled.text.slice(0,180));
+  assert.equal(traveled.text.includes(crossSecret),false);
+  assert.equal(fs.readFileSync(path.join(uploads,'projects','proj-b','secret.dwg')).toString(),crossSecret);
+
+  const other=await upload('owner@example.invalid','proj-b',[{name:'Tajni načrt.dwg',bytes:otherBytes}]);
+  assert.equal(other.status,201,other.text.slice(0,300));
+  assert.equal(other.json[0].folder,'Načrti');
+  assert.notEqual(other.json[0].filename,posted['Tajni načrt.dwg'].filename);
+  const otherDown=await request('owner@example.invalid','/projects/proj-b/files/'+encodeURIComponent(other.json[0].id));
+  assert.equal(otherDown.status,200,otherDown.text.slice(0,180));
+  assert.equal(otherDown.headers.get('content-disposition'),'attachment');
+  assert.equal(otherDown.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(otherDown.body.equals(otherBytes),true);
+  assert.equal(otherDown.text.includes(secretMarker),false);
+  const stillA=await request('owner@example.invalid','/projects/proj-a/files/'+encodeURIComponent(posted['Tajni načrt.dwg'].id));
+  assert.equal(stillA.body.equals(dwgBytes),true);
+
+  const fitterUpload=await upload('fitter@example.invalid','proj-locked',[{name:'zaklep.dwg',bytes:dwg(lockedMarker)}]);
+  assert.equal(fitterUpload.status,403,fitterUpload.text.slice(0,180));
+  assert.deepEqual(fitterUpload.json,{error:'PROJECT_LOCKED'});
+  assert.equal(fitterUpload.text.includes(lockedMarker),false);
+  const managerUpload=await upload('manager@example.invalid','proj-locked',[{name:'zaklep.dwg',bytes:dwg(lockedMarker)}]);
+  assert.equal(managerUpload.status,201,managerUpload.text.slice(0,300));
+  assert.equal(managerUpload.json[0].folder,'Načrti');
+  assert.equal(managerUpload.json[0].originalName,'zaklep.dwg');
+  const fitterDownload=await request('fitter@example.invalid','/projects/proj-locked/files/'+encodeURIComponent(managerUpload.json[0].id));
+  assert.equal(fitterDownload.status,403,fitterDownload.text.slice(0,180));
+  assert.deepEqual(fitterDownload.json,{error:'PROJECT_LOCKED'});
+  assert.equal(fitterDownload.text.includes(lockedMarker),false);
+  const accountantDownload=await request('accountant@example.invalid','/projects/proj-locked/files/'+encodeURIComponent(managerUpload.json[0].id));
+  assert.equal(accountantDownload.status,200,accountantDownload.text.slice(0,180));
+  assert.equal(accountantDownload.headers.get('content-disposition'),'attachment');
+  assert.equal(accountantDownload.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(accountantDownload.body.equals(dwg(lockedMarker)),true);
+  const accountantUpload=await upload('accountant@example.invalid','proj-locked',[{name:'racun.dxf',bytes:dxf()}]);
+  assert.equal(accountantUpload.status,201,accountantUpload.text.slice(0,300));
+  assert.equal(accountantUpload.json[0].folder,'Načrti');
+  const managerDownload=await request('manager@example.invalid','/projects/proj-locked/files/'+encodeURIComponent(accountantUpload.json[0].id));
+  assert.equal(managerDownload.status,200,managerDownload.text.slice(0,180));
+  assert.equal(managerDownload.headers.get('content-disposition'),'attachment');
+  assert.equal(managerDownload.headers.get('x-content-type-options'),'nosniff');
+
+  const beforeDenied=fs.readdirSync(path.join(root,'uploads','projects','proj-a')).sort();
+  for(const file of [
+    {name:'app.exe',bytes:Buffer.from('MZ')},
+    {name:'page.html',bytes:Buffer.from('<html></html>')},
+    {name:'nacrt.dwg',bytes:Buffer.from('<html>spoof</html>')},
+    {name:'photo.png',bytes:jpeg()}
+  ]){
+    const denied=await upload('owner@example.invalid','proj-a',[file]);
+    assert.equal(denied.status,415,file.name+' '+denied.text.slice(0,180));
+    assert.equal(denied.json.code,'UPLOAD_TYPE_DENIED');
+    assert.match(denied.json.error,/ni dovoljena/);
+  }
+  assert.deepEqual(fs.readdirSync(path.join(root,'uploads','projects','proj-a')).sort(),beforeDenied);
+  const policy=require('../server/upload-policy.cjs');
+  const oversized=await upload('owner@example.invalid','proj-a',[{name:'big.pdf',bytes:Buffer.concat([Buffer.from('%PDF-1.4\n'),Buffer.alloc(policy.MAX_FILE_BYTES)])}]);
+  assert.equal(oversized.status,413,oversized.text.slice(0,180));
+  assert.equal(oversized.json.code,'UPLOAD_TOO_LARGE');
+  assert.match(oversized.json.error,/prevelika/);
+  assert.deepEqual(fs.readdirSync(path.join(root,'uploads','projects','proj-a')).sort(),beforeDenied);
+  const missing=await upload('owner@example.invalid','missing-project',[{name:'a.dwg',bytes:dwg('NOPE')}]);
+  assert.equal(missing.status,404,missing.text.slice(0,180));
+  assert.deepEqual(missing.json,{error:'Ni projekta'});
+  assert.equal(fs.existsSync(path.join(root,'uploads','projects','missing-project')),false);
 });

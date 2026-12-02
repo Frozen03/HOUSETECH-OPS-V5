@@ -402,8 +402,14 @@ app.use("/uploads",authRequired,(req,res,next)=>{
 }, driveArchive.serve, express.static(path.join(DATA_DIR, "uploads"),{dotfiles:'deny',index:false}));
 
 const projUpload = uploadPolicy.createUploader((req, file, cb) => {
-  const dir = path.join(P.projUploads, req.params.id);
-  fs.mkdirSync(dir, { recursive: true });
+  const dir = projectUploadDir(req.params.id);
+  if (!dir) {
+    const err = new Error('Ni projekta');
+    err.code = 'PROJECT_NOT_FOUND';
+    return cb(err);
+  }
+  try { fs.mkdirSync(dir, { recursive: true }); }
+  catch (err) { return cb(err); }
   cb(null, dir);
 });
 
@@ -744,11 +750,70 @@ function itemExtension(item){
   return '';
 }
 function virtualFolder(item){
-  const type=String(item?.type||item?.mime||'').toLowerCase().split(';')[0].trim();
   const ext=itemExtension(item);
-  if(type.startsWith('image/')||type.startsWith('video/')||PHOTO_FOLDER_EXT.has(ext))return 'Fotografije';
   if(PLAN_FOLDER_EXT.has(ext))return 'Načrti';
+  const type=String(item?.type||item?.mime||'').toLowerCase().split(';')[0].trim();
+  if(type.startsWith('image/')||type.startsWith('video/')||PHOTO_FOLDER_EXT.has(ext))return 'Fotografije';
   return 'Dokumenti';
+}
+function safeProjectSegment(value){
+  const id=String(value||'');
+  if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id))return '';
+  return id;
+}
+function safeStoredFilename(value){
+  const name=String(value||'');
+  if(!name||name!==path.basename(name)||name.includes('..')||name.startsWith('.'))return '';
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/.test(name))return '';
+  return name;
+}
+function projectDisplayName(raw){
+  const source=String(raw||'');
+  const decoded=[...source].some(ch=>ch.charCodeAt(0)>255)?source:Buffer.from(source,'latin1').toString('utf8');
+  const named=decoded.includes('\uFFFD')?source:decoded;
+  const flat=named.replace(/\\/g,'/').replace(/[\u0000-\u001f\u007f]/g,'');
+  let base=path.posix.basename(flat).replace(/^\.+/,'').trim();
+  if(!base||base==='.'||base==='..'||base.includes('/')||base.includes('\\'))return 'datoteka';
+  if(base.length>180){
+    const ext=path.posix.extname(base).slice(0,16);
+    base=(base.slice(0,Math.max(1,180-ext.length))+ext).slice(0,180);
+  }
+  return base||'datoteka';
+}
+function resolveProjectStoredFile(projectId, filename){
+  const id=safeProjectSegment(projectId);
+  const name=safeStoredFilename(filename);
+  if(!id||!name)return null;
+  const root=path.resolve(P.projUploads);
+  const dir=path.resolve(root,id);
+  const file=path.resolve(dir,name);
+  if(!insideDirectory(root,dir)||!insideDirectory(dir,file)||path.basename(file)!==name)return null;
+  return file;
+}
+function projectUploadDir(projectId){
+  const id=safeProjectSegment(projectId);
+  if(!id||!getProjectById(id))return null;
+  const root=path.resolve(P.projUploads);
+  const dir=path.resolve(root,id);
+  if(!insideDirectory(root,dir))return null;
+  return dir;
+}
+const PROJECT_UPLOAD_ERRORS={
+  UPLOAD_TYPE_DENIED:'Ta vrsta datoteke ni dovoljena. Dovoljene so fotografije, načrti DWG/DXF, PDF in Office dokumenti.',
+  UPLOAD_TOO_LARGE:'Datoteka je prevelika. Največja dovoljena velikost je 50 MB.'
+};
+function projectUploadMessages(req,res,next){
+  const send=res.json.bind(res);
+  res.json=body=>{
+    const code=body&&typeof body==='object'&&!Array.isArray(body)?body.error:'';
+    if(PROJECT_UPLOAD_ERRORS[code])return send({error:PROJECT_UPLOAD_ERRORS[code],code});
+    return send(body);
+  };
+  next();
+}
+function ensureProjectUploadTarget(req,res,next){
+  if(!projectUploadDir(req.params.id))return res.status(404).json({error:'Ni projekta'});
+  next();
 }
 function mediaIdOf(ph){
   if(ph&&ph.id!=null&&String(ph.id)!=='')return String(ph.id);
@@ -878,38 +943,56 @@ app.get("/projects/:id/files", authRequired, (req, res) => {
   require('./paging').send(req,res,p.files.map(file=>({...file,folder:virtualFolder(file)})));
 });
 
-// UPLOAD (managerji)
-app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja"]), projUpload.array("file", 20), async (req, res) => {
-  const p = getProjectById(req.params.id);
+app.get("/projects/:id/files/:fid", authRequired, (req, res) => {
+  const id = safeProjectSegment(req.params.id);
+  const p = id && getProjectById(id);
+  if(!p) return res.status(404).json({ error: "Ni projekta" });
+  ensureProjFilesArray(p);
+  const meta = p.files.find(f => f && String(f.id) === String(req.params.fid));
+  if(!meta) return res.status(404).json({ error: "Ni datoteke" });
+  const file = resolveProjectStoredFile(id, meta.filename);
+  if(!regularFile(file)) return res.status(404).json({ error: "Ni datoteke" });
+  sendProjectFile(res, file);
+});
+
+// UPLOAD (managerji in računovodstvo). S1 checkUpload runs inside projUpload.
+app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja","racunovodja","računovodja"]), ensureProjectUploadTarget, projectUploadMessages, projUpload.array("file", 20), async (req, res) => {
+  const id = safeProjectSegment(req.params.id);
+  const p = id && getProjectById(id);
   if(!p) return res.status(404).json({ error: "Ni projekta" });
   ensureProjFilesArray(p);
 
   const items = [];
   for (const f of req.files || []) {
-    const url = `/uploads/projects/${req.params.id}/${f.filename}`;
-    const meta = { id: crypto.randomUUID(), filename: f.filename, originalName: f.originalname, type: f.mimetype, size: f.size, url, by: req.user.email, ts: Date.now() };
+    const stored = safeStoredFilename(f.filename);
+    const filePath = resolveProjectStoredFile(id, stored);
+    if(!stored || !regularFile(filePath)) continue;
+    const url = `/uploads/projects/${id}/${stored}`;
+    const meta = { id: crypto.randomUUID(), filename: stored, originalName: projectDisplayName(f.originalname), type: f.mimetype, size: f.size, url, by: req.user.email, ts: Date.now() };
     try {
       const generated = await thumbnails.createThumbnail(f.path, DATA_DIR);
       if (generated?.thumb) meta.thumb = generated.thumb;
     } catch {}
     p.files.push(meta);
-    items.push(meta);
+    items.push({ ...meta, folder: virtualFolder(meta) });
   }
+  if(!items.length) return res.status(400).json({ error: "Izberite datoteko za nalaganje." });
   saveProjects();
   res.status(201).json(items);
 });
 
 // DELETE file (managerji)
 app.delete("/projects/:id/files/:fid", authRequired, requireRole(["Owner","CEO","vodja"]), (req, res) => {
-  const p = getProjectById(req.params.id);
+  const id = safeProjectSegment(req.params.id);
+  const p = id && getProjectById(id);
   if(!p) return res.status(404).json({ error: "Ni projekta" });
   ensureProjFilesArray(p);
 
-  const i = p.files.findIndex(f => f.id === req.params.fid);
+  const i = p.files.findIndex(f => f && String(f.id) === String(req.params.fid));
   if(i === -1) return res.status(404).json({ error: "Ni datoteke" });
 
-  const filePath = path.join(P.projUploads, req.params.id, p.files[i].filename);
-  try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch {}
+  const filePath = resolveProjectStoredFile(id, p.files[i].filename);
+  try { if (regularFile(filePath)) fs.unlinkSync(filePath); } catch {}
   p.files.splice(i,1);
   saveProjects();
   res.status(204).end();
