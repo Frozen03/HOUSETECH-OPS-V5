@@ -94,10 +94,22 @@ function emailsOf(item) {
   return out;
 }
 
+function storedUser(users, email) {
+  if (!email || !users || typeof users !== "object") return null;
+  if (!Object.prototype.hasOwnProperty.call(users, email)) return null;
+  const user = users[email];
+  return user && typeof user === "object" ? user : null;
+}
+
+function isTvScreen(user) {
+  const roles = Array.isArray(user?.roles) ? user.roles.filter(role => typeof role === "string" && role.trim()) : [];
+  return roles.length === 1 && roles[0].trim().toLowerCase() === "tv zaslon";
+}
+
 function heldRoles(users, people) {
   const held = new Set();
   for (const email of people) {
-    const roles = users?.[email]?.roles;
+    const roles = storedUser(users, email)?.roles;
     if (!Array.isArray(roles)) continue;
     for (const role of roles) if (typeof role === "string") held.add(role);
   }
@@ -255,7 +267,8 @@ function propose(input, context) {
   function freeMembers(team, date) {
     const available = [];
     for (const email of team.members) {
-      if (!users[email] || users[email].disabled) continue;
+      const user = storedUser(users, email);
+      if (!user || user.disabled || isTvScreen(user)) continue;
       if (booked.has(email + "|" + date)) continue;
       if (onLeave(leaves, email, date)) {
         warnLeave(date, email);
@@ -278,7 +291,8 @@ function propose(input, context) {
       const people = [];
       for (const email of emailsOf(raw)) {
         if (booked.has(email + "|" + date)) continue;
-        if (!users[email] || users[email].disabled) continue;
+        const user = storedUser(users, email);
+        if (!user || user.disabled || isTvScreen(user)) continue;
         if (onLeave(leaves, email, date)) {
           warnLeave(date, email);
           continue;
@@ -430,8 +444,10 @@ function sanitizeDays(days, range, projects, users) {
       const people = [];
       for (const raw of item.people) {
         const email = emailOf(raw);
-        if (!email || !users[email]) throw new PlanError("UNKNOWN_USER", "Neznan uporabnik.");
-        if (users[email].disabled) throw new PlanError("USER_DISABLED", "Uporabnik je onemogočen.");
+        const user = storedUser(users, email);
+        if (!email || !user) throw new PlanError("UNKNOWN_USER", "Neznan uporabnik.");
+        if (user.disabled) throw new PlanError("USER_DISABLED", "Uporabnik je onemogočen.");
+        if (isTvScreen(user)) throw new PlanError("TV_READ_ONLY", "TV zaslon ni delovna vloga.");
         if (seen.has(email)) throw new PlanError("DUPLICATE_PERSON", "Oseba je na isti dan dodeljena dvakrat.");
         seen.add(email);
         people.push(email);
