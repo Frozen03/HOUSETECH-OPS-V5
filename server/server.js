@@ -768,17 +768,40 @@ function safeStoredFilename(value){
   return name;
 }
 function projectDisplayName(raw){
-  const source=String(raw||'');
-  const decoded=[...source].some(ch=>ch.charCodeAt(0)>255)?source:Buffer.from(source,'latin1').toString('utf8');
-  const named=decoded.includes('\uFFFD')?source:decoded;
-  const flat=named.replace(/\\/g,'/').replace(/[\u0000-\u001f\u007f]/g,'');
-  let base=path.posix.basename(flat).replace(/^\.+/,'').trim();
-  if(!base||base==='.'||base==='..'||base.includes('/')||base.includes('\\'))return 'datoteka';
+  let base=uploadPolicy.decodeUploadFilename(raw);
+  if(!base)return 'datoteka';
   if(base.length>180){
     const ext=path.posix.extname(base).slice(0,16);
     base=(base.slice(0,Math.max(1,180-ext.length))+ext).slice(0,180);
   }
   return base||'datoteka';
+}
+function presentProjectFile(file){
+  const item={...file,folder:virtualFolder(file)};
+  if(typeof item.originalName==='string'&&item.originalName)item.originalName=projectDisplayName(item.originalName);
+  if(typeof item.name==='string'&&item.name)item.name=projectDisplayName(item.name);
+  return item;
+}
+function ljubljanaDay(ts){
+  const n=Number(ts);
+  if(!Number.isFinite(n)||n<=0)return '';
+  return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(n));
+}
+function exportPeriod(req){
+  const from=ljubljanaDay(req.query.from);
+  const to=ljubljanaDay(req.query.to);
+  if(from&&to&&from!==to)return from+'_'+to;
+  return from||to||'';
+}
+function exportNameParts(req,singular,plural){
+  const project=req.query.projectId?(projects.find(p=>p.id===String(req.query.projectId))?.name||''):'';
+  const person=req.query.email?(users[String(req.query.email)]?.name||String(req.query.email)):'';
+  return [project?singular:plural,project,person,exportPeriod(req)];
+}
+function setExportDisposition(res,parts,ext){
+  const filename=uploadPolicy.exportFilename(parts,ext);
+  res.setHeader('Content-Disposition',uploadPolicy.contentDisposition(filename));
+  return filename;
 }
 function resolveProjectStoredFile(projectId, filename){
   const id=safeProjectSegment(projectId);
@@ -881,10 +904,10 @@ function openProjectMedia(req,res){
   if(!allowed){res.status(403).json({error:'Ni dovoljenja.'});return null;}
   return allowed.ph;
 }
-function sendProjectFile(res,file,{webp=false}={}){
+function sendProjectFile(res,file,{webp=false,downloadName=''}={}){
   res.set('X-Content-Type-Options','nosniff');
   if(webp)res.type('image/webp');
-  else uploadPolicy.applyDownloadHeaders(res,file);
+  else uploadPolicy.applyDownloadHeaders(res,file,downloadName);
   res.sendFile(file,err=>{if(err&&!res.headersSent)res.status(404).json({error:'Ni datoteke'});});
 }
 
@@ -903,6 +926,7 @@ app.get("/projects/:id/media", authRequired, (req, res) => {
         type: ph.type || ph.mime || "image/*",
         ts: ph.ts || ph.__jts || Date.now(),
         by: ph.by || ph.__jmail || "",
+        ...(ph.name || ph.originalName ? { name: projectDisplayName(ph.name || ph.originalName) } : {}),
         thumbUrl: `/projects/${encodeURIComponent(id)}/media/${encodeURIComponent(mid)}/thumb`,
         fullUrl: `/projects/${encodeURIComponent(id)}/media/${encodeURIComponent(mid)}`,
         folder: virtualFolder(ph)
@@ -929,7 +953,8 @@ app.get("/projects/:id/media/:mid", authRequired, (req, res) => {
   try{checked=uploadPolicy.checkUpload({originalname:path.basename(file),path:file});}
   catch{return res.status(404).json({error:'Ni datoteke'});}
   if(!checked.ok)return res.status(403).json({error:'UPLOAD_TYPE_DENIED'});
-  sendProjectFile(res,file);
+  const named=ph.name||ph.originalName;
+  sendProjectFile(res,file,{downloadName:named?projectDisplayName(named):''});
 });
 
 function getProjectById(id){ return projects.find(p=>p.id===id); }
@@ -940,7 +965,7 @@ app.get("/projects/:id/files", authRequired, (req, res) => {
   const p = getProjectById(req.params.id);
   if(!p) return res.status(404).json({ error: "Ni projekta" });
   ensureProjFilesArray(p);
-  require('./paging').send(req,res,p.files.map(file=>({...file,folder:virtualFolder(file)})));
+  require('./paging').send(req,res,p.files.map(presentProjectFile));
 });
 
 app.get("/projects/:id/files/:fid", authRequired, (req, res) => {
@@ -952,7 +977,8 @@ app.get("/projects/:id/files/:fid", authRequired, (req, res) => {
   if(!meta) return res.status(404).json({ error: "Ni datoteke" });
   const file = resolveProjectStoredFile(id, meta.filename);
   if(!regularFile(file)) return res.status(404).json({ error: "Ni datoteke" });
-  sendProjectFile(res, file);
+  const named=meta.originalName||meta.name;
+  sendProjectFile(res, file, { downloadName: named ? projectDisplayName(named) : '' });
 });
 
 // UPLOAD (managerji in računovodstvo). S1 checkUpload runs inside projUpload.
@@ -1716,10 +1742,7 @@ app.get("/journals/export", authRequired, requireRole(["Owner","CEO","vodja","ra
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     );
-    res.setHeader(
-      "Content-Disposition",
-      'attachment; filename="dnevniki.xlsx"'
-    );
+    setExportDisposition(res, exportNameParts(req, "Dnevnik", "Dnevniki"), ".xlsx");
     await wb.xlsx.write(res);
     res.end();
   } catch (e) {
@@ -1857,28 +1880,8 @@ app.get("/journals/export-word", authRequired, requireRole(["Owner","CEO","vodja
 </body>
 </html>`;
 
-    // pametno ime datoteke glede na filter
-    let filename = "dnevniki.doc";
-    if (req.query.projectId) {
-      const proj = projects.find(p => p.id === req.query.projectId);
-      if (proj?.name) {
-        filename =
-          "dnevniki_" +
-          proj.name.replace(/[^a-z0-9]+/gi, "_") +
-          ".doc";
-      }
-    } else if (req.query.email) {
-      const u = users[req.query.email];
-      const label = (u?.name || req.query.email)
-        .replace(/[^a-z0-9]+/gi, "_");
-      filename = "dnevniki_" + label + ".doc";
-    }
-
     res.setHeader("Content-Type", "application/msword; charset=utf-8");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${filename}"`
-    );
+    setExportDisposition(res, exportNameParts(req, "Dnevnik", "Dnevniki"), ".doc");
     res.send(html);
   } catch (e) {
     console.error("JOURNALS Word export error:", e);
@@ -2058,10 +2061,7 @@ app.get("/reports/export-excel", authRequired, requireRole(["Owner","CEO","vodja
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     );
-    res.setHeader(
-      "Content-Disposition",
-      'attachment; filename="porocila.xlsx"'
-    );
+    setExportDisposition(res, exportNameParts(req, "Poročilo", "Poročila"), ".xlsx");
     await wb.xlsx.write(res);
     res.end();
   } catch (e) {
@@ -2171,10 +2171,7 @@ app.get("/reports/export-word", authRequired, requireRole(["Owner","CEO","vodja"
 </html>`;
 
     res.setHeader("Content-Type", "application/msword; charset=utf-8");
-    res.setHeader(
-      "Content-Disposition",
-      'attachment; filename="porocila.doc"'
-    );
+    setExportDisposition(res, exportNameParts(req, "Poročilo", "Poročila"), ".doc");
     res.send(html);
   } catch (e) {
     console.error("REPORTS Word export error:", e);
@@ -2567,7 +2564,7 @@ app.post("/upload", authRequired, upload.array("photos", 10), async (req, res) =
   const files = [];
   for (const f of req.files || []) {
     const fileUrl = `/uploads/${f.filename}`;
-    const item = { url: fileUrl, name: f.originalname || f.filename, size: f.size, mime: f.mimetype };
+    const item = { url: fileUrl, name: projectDisplayName(f.originalname), size: f.size, mime: f.mimetype };
     try {
       const generated = await thumbnails.createThumbnail(f.path, DATA_DIR);
       if (generated?.thumb) {

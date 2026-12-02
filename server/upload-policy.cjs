@@ -205,10 +205,101 @@ function createUploader(destination) {
   };
 }
 
-function applyDownloadHeaders(res, filePath) {
+const SUMNIKI = { č: 'c', ć: 'c', š: 's', ž: 'z', đ: 'd', Č: 'C', Ć: 'C', Š: 'S', Ž: 'Z', Đ: 'D' };
+
+function recoverUtf8Mojibake(value) {
+  const source = String(value ?? '');
+  for (let i = 0; i < source.length; i++) {
+    if (source.charCodeAt(i) > 255) return source;
+  }
+  let high = false;
+  for (let i = 0; i < source.length; i++) {
+    if (source.charCodeAt(i) > 127) { high = true; break; }
+  }
+  if (!high) return source;
+  let utf8;
+  try {
+    utf8 = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(source, 'latin1'));
+  } catch {
+    return source;
+  }
+  if (!utf8 || utf8 === source) return source;
+  for (let i = 0; i < utf8.length; i++) {
+    if (utf8.charCodeAt(i) > 127) return utf8;
+  }
+  return source;
+}
+
+function decodeUploadFilename(raw) {
+  const recovered = recoverUtf8Mojibake(String(raw ?? '').replace(/\u0000/g, ''));
+  const flat = recovered.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\\/g, '/');
+  const base = flat.split('/').filter(part => part && part !== '.' && part !== '..').pop() || '';
+  const named = base.replace(/^\.+/, '').trim();
+  if (!named || named === '.' || named === '..') return '';
+  return named;
+}
+
+function asciiFilename(name) {
+  let out = '';
+  for (const ch of String(name || '')) {
+    if (SUMNIKI[ch]) { out += SUMNIKI[ch]; continue; }
+    const code = ch.charCodeAt(0);
+    if (code >= 32 && code < 127 && ch !== '"' && ch !== '\\' && ch !== '/' && ch !== ';') out += ch;
+    else out += '_';
+  }
+  out = out.replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+  return out || 'datoteka';
+}
+
+function encodeRFC5987(value) {
+  return encodeURIComponent(String(value || '')).replace(/['()*]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
+}
+
+function contentDisposition(filename, options) {
+  const inline = !!(options && options.inline);
+  let name = decodeUploadFilename(filename).replace(/["\r\n]/g, '');
+  if (!name) name = 'datoteka';
+  const ascii = asciiFilename(name).replace(/["\r\n\\]/g, '');
+  const type = inline ? 'inline' : 'attachment';
+  return type + '; filename="' + (ascii || 'datoteka') + '"; filename*=UTF-8\'\'' + encodeRFC5987(name);
+}
+
+function exportFilename(parts, ext) {
+  const bits = [];
+  for (const part of (Array.isArray(parts) ? parts : [parts])) {
+    const cleaned = recoverUtf8Mojibake(part)
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .replace(/[\\/:*?"<>|]+/g, ' ')
+      .trim()
+      .replace(/\s+/g, '_');
+    if (cleaned) bits.push(cleaned);
+  }
+  let base = bits.join('_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+  if (!base) base = 'Izvoz';
+  if (base.length > 150) base = base.slice(0, 150).replace(/_+$/, '');
+  let extension = String(ext || '').toLowerCase().replace(/[^a-z0-9.]/g, '');
+  if (extension && !extension.startsWith('.')) extension = '.' + extension;
+  if (extension === '.' || extension === '..') extension = '';
+  if (extension && base.toLowerCase().endsWith(extension)) return base;
+  return base + extension;
+}
+
+function withUtf8Bom(text) {
+  const value = String(text ?? '');
+  return value.charCodeAt(0) === 0xFEFF ? value : '\uFEFF' + value;
+}
+
+function applyDownloadHeaders(res, filePath, downloadName) {
   const ext = path.extname(String(filePath || '')).toLowerCase();
-  if (INLINE_EXT.has(ext)) return;
-  res.set('Content-Disposition', 'attachment');
+  const inline = INLINE_EXT.has(ext);
+  const name = typeof downloadName === 'string' ? downloadName.trim() : '';
+  if (!name) {
+    if (inline) return;
+    res.set('Content-Disposition', 'attachment');
+    res.set('X-Content-Type-Options', 'nosniff');
+    return;
+  }
+  res.set('Content-Disposition', contentDisposition(name, { inline }));
   res.set('X-Content-Type-Options', 'nosniff');
 }
 
@@ -218,5 +309,9 @@ module.exports = {
   checkUpload,
   fileFilter,
   createUploader,
-  applyDownloadHeaders
+  applyDownloadHeaders,
+  decodeUploadFilename,
+  contentDisposition,
+  exportFilename,
+  withUtf8Bom
 };

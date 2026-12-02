@@ -42,6 +42,43 @@ function blocked(result,...secrets){
   for(const secret of secrets)assert.equal(result.text.includes(secret),false,secret);
 }
 function byId(list){return Object.fromEntries(list.map(item=>[item.id,item]));}
+function assertNamedDisposition(header,{inline,name}){
+  assert.equal(typeof header,'string');
+  assert.equal(/[\r\n]/.test(header),false,header);
+  assert.match(header,inline?/^(inline);/:/^(attachment);/);
+  assert.match(header,/filename="/);
+  assert.match(header,/filename\*=UTF-8''/i);
+  const star=header.match(/filename\*=UTF-8''([^;\s]+)/i);
+  assert.ok(star,header);
+  assert.equal(decodeURIComponent(star[1]),name);
+  const ascii=header.match(/filename="([^"]*)"/);
+  assert.ok(ascii,header);
+  assert.equal(/[^\u0000-\u007f]/.test(ascii[1]),false,ascii[1]);
+  assert.equal(/["\r\n\\]/.test(ascii[1]),false,ascii[1]);
+}
+function multipartFile(field,filenameBytes,fileBytes,mime){
+  const boundary='----htEviE3Boundary';
+  const body=Buffer.concat([
+    Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="'+field+'"; filename="','ascii'),
+    filenameBytes,
+    Buffer.from('"\r\nContent-Type: '+mime+'\r\n\r\n','ascii'),
+    fileBytes,
+    Buffer.from('\r\n--'+boundary+'--\r\n','ascii')
+  ]);
+  return {body,headers:{'Content-Type':'multipart/form-data; boundary='+boundary}};
+}
+function multipartFileStar(field,filename,fileBytes,mime){
+  const boundary='----htEviE3Star';
+  const star=encodeURIComponent(filename).replace(/['()*]/g,ch=>'%' + ch.charCodeAt(0).toString(16).toUpperCase());
+  const body=Buffer.from([
+    '--'+boundary,
+    'Content-Disposition: form-data; name="'+field+'"; filename="'+filename.replace(/[^\u0000-\u007f]/g,'_')+'"; filename*=UTF-8\'\''+star,
+    'Content-Type: '+mime,
+    '',
+    ''
+  ].join('\r\n'),'ascii');
+  return {body:Buffer.concat([body,fileBytes,Buffer.from('\r\n--'+boundary+'--\r\n','ascii')]),headers:{'Content-Type':'multipart/form-data; boundary='+boundary}};
+}
 
 before(async()=>{
   data=fs.mkdtempSync(path.join(os.tmpdir(),'ht-project-media-'));
@@ -351,7 +388,7 @@ test('EVI-E2 project modal accepts DWG and DXF and keeps PDF preview from embedd
   assert.match(html,/ext === 'dwg' \|\| ext === 'dxf'/);
   assert.match(html,/function downloadProjectFile\(item\)/);
   assert.match(html,/fetchBlob\('\/projects\/' \+ encodeURIComponent\(prOpenId\) \+ '\/files\/' \+ encodeURIComponent\(item\.id\)/);
-  assert.match(html,/link\.download = projectDownloadName\(item\)/);
+  assert.match(html,/link\.download = filenameFromDisposition\(res\.headers\.get\('Content-Disposition'\), projectDownloadName\(item\)\)/);
   assert.match(html,/\/projects\/\$\{encodeURIComponent\(prOpenId\)\}\/files/);
   assert.match(html,/toast\(projectFileErrorMessage\(err\), true\)/);
   assert.match(html,/Ta vrsta datoteke ni dovoljena\. Dovoljene so fotografije, načrti DWG\/DXF/);
@@ -452,21 +489,20 @@ test('EVI-E2 stores DWG and DXF on the owning project and rejects locked or disa
   assert.equal(diskFiles.some(file=>Object.prototype.hasOwnProperty.call(file,'folder')),false);
   assert.equal(diskFiles.some(file=>file.id===posted['Tajni načrt.dwg'].id),true);
 
-  async function expectDownload(id,bytes,{attachment}){
+  async function expectDownload(id,bytes,{inline,name}){
     const result=await request('owner@example.invalid','/projects/proj-a/files/'+encodeURIComponent(id));
     assert.equal(result.status,200,result.text.slice(0,180));
     assert.equal(result.headers.get('x-content-type-options'),'nosniff');
-    assert.equal(result.headers.get('content-disposition'),attachment?'attachment':null);
+    assertNamedDisposition(result.headers.get('content-disposition'),{inline,name});
     if(bytes)assert.equal(result.body.equals(bytes),true);
     return result;
   }
-  await expectDownload(posted['Tajni načrt.dwg'].id,dwgBytes,{attachment:true});
-  await expectDownload(posted['nacrt.dxf'].id,dxf(),{attachment:true});
-  await expectDownload(posted['tabela.xls'].id,xls(),{attachment:true});
-  const pdfDown=await expectDownload(posted['doc.pdf'].id,null,{attachment:false});
+  await expectDownload(posted['Tajni načrt.dwg'].id,dwgBytes,{inline:false,name:'Tajni načrt.dwg'});
+  await expectDownload(posted['nacrt.dxf'].id,dxf(),{inline:false,name:'nacrt.dxf'});
+  await expectDownload(posted['tabela.xls'].id,xls(),{inline:false,name:'tabela.xls'});
+  const pdfDown=await expectDownload(posted['doc.pdf'].id,null,{inline:true,name:'doc.pdf'});
   assert.equal(pdfDown.body.subarray(0,5).toString(),'%PDF-');
-  const jpgDown=await expectDownload(posted['foto.jpg'].id,jpeg(),{attachment:false});
-  assert.equal(jpgDown.headers.get('content-disposition'),null);
+  await expectDownload(posted['foto.jpg'].id,jpeg(),{inline:true,name:'foto.jpg'});
 
   const crossGet=await request('owner@example.invalid','/projects/proj-b/files/'+encodeURIComponent(posted['Tajni načrt.dwg'].id));
   assert.equal(crossGet.status,404,crossGet.text.slice(0,180));
@@ -486,7 +522,7 @@ test('EVI-E2 stores DWG and DXF on the owning project and rejects locked or disa
   assert.notEqual(other.json[0].filename,posted['Tajni načrt.dwg'].filename);
   const otherDown=await request('owner@example.invalid','/projects/proj-b/files/'+encodeURIComponent(other.json[0].id));
   assert.equal(otherDown.status,200,otherDown.text.slice(0,180));
-  assert.equal(otherDown.headers.get('content-disposition'),'attachment');
+  assertNamedDisposition(otherDown.headers.get('content-disposition'),{inline:false,name:'Tajni načrt.dwg'});
   assert.equal(otherDown.headers.get('x-content-type-options'),'nosniff');
   assert.equal(otherDown.body.equals(otherBytes),true);
   assert.equal(otherDown.text.includes(secretMarker),false);
@@ -507,7 +543,7 @@ test('EVI-E2 stores DWG and DXF on the owning project and rejects locked or disa
   assert.equal(fitterDownload.text.includes(lockedMarker),false);
   const accountantDownload=await request('accountant@example.invalid','/projects/proj-locked/files/'+encodeURIComponent(managerUpload.json[0].id));
   assert.equal(accountantDownload.status,200,accountantDownload.text.slice(0,180));
-  assert.equal(accountantDownload.headers.get('content-disposition'),'attachment');
+  assertNamedDisposition(accountantDownload.headers.get('content-disposition'),{inline:false,name:'zaklep.dwg'});
   assert.equal(accountantDownload.headers.get('x-content-type-options'),'nosniff');
   assert.equal(accountantDownload.body.equals(dwg(lockedMarker)),true);
   const accountantUpload=await upload('accountant@example.invalid','proj-locked',[{name:'racun.dxf',bytes:dxf()}]);
@@ -515,7 +551,7 @@ test('EVI-E2 stores DWG and DXF on the owning project and rejects locked or disa
   assert.equal(accountantUpload.json[0].folder,'Načrti');
   const managerDownload=await request('manager@example.invalid','/projects/proj-locked/files/'+encodeURIComponent(accountantUpload.json[0].id));
   assert.equal(managerDownload.status,200,managerDownload.text.slice(0,180));
-  assert.equal(managerDownload.headers.get('content-disposition'),'attachment');
+  assertNamedDisposition(managerDownload.headers.get('content-disposition'),{inline:false,name:'racun.dxf'});
   assert.equal(managerDownload.headers.get('x-content-type-options'),'nosniff');
 
   const beforeDenied=fs.readdirSync(path.join(root,'uploads','projects','proj-a')).sort();
@@ -541,4 +577,145 @@ test('EVI-E2 stores DWG and DXF on the owning project and rejects locked or disa
   assert.equal(missing.status,404,missing.text.slice(0,180));
   assert.deepEqual(missing.json,{error:'Ni projekta'});
   assert.equal(fs.existsSync(path.join(root,'uploads','projects','missing-project')),false);
+});
+
+test('EVI-E3 recovers Slovenian upload names and builds clean export filenames',async t=>{
+  const policy=require('../server/upload-policy.cjs');
+  const plan='Načrt_hiše_Šmarje_žleb.dwg';
+  const photo='Fotografija_čistilna.png';
+  const mojibake=value=>Buffer.from(value,'utf8').toString('latin1');
+  assert.equal(policy.decodeUploadFilename(mojibake(plan)),plan);
+  assert.equal(policy.decodeUploadFilename(plan),plan);
+  assert.equal(policy.decodeUploadFilename(mojibake(photo)),photo);
+  assert.equal(policy.decodeUploadFilename(photo),photo);
+  assert.equal(policy.decodeUploadFilename('plan.dwg'),'plan.dwg');
+  assert.equal(policy.decodeUploadFilename('Ä.dwg'),'Ä.dwg');
+  assert.equal(policy.decodeUploadFilename('../../'+plan),'Načrt_hiše_Šmarje_žleb.dwg');
+  assert.equal(policy.decodeUploadFilename(mojibake('../'+plan)),plan);
+  assert.equal(policy.decodeUploadFilename('Na\u0000črt\r\n_hiše.dwg'),'Načrt_hiše.dwg');
+  assert.equal(policy.decodeUploadFilename(''),'');
+  const injected=policy.contentDisposition('Načrt\r\nX-Evil: 1.dwg');
+  assert.equal(/[\r\n]/.test(injected),false);
+  assert.match(injected,/filename\*=UTF-8''Na%C4%8DrtX-Evil%3A%201\.dwg/);
+  assert.equal(policy.exportFilename(['Dnevnik','Hiša Šmarje','2026-03-01'],'.pdf'),'Dnevnik_Hiša_Šmarje_2026-03-01.pdf');
+  assert.equal(policy.exportFilename(['Dnevniki','2026-03-01','2026-03-31'],'.xlsx'),'Dnevniki_2026-03-01_2026-03-31.xlsx');
+  assert.equal(policy.exportFilename(['Poročilo',mojibake('Hiša Šmarje'),'2026-03-01'],'.pdf'),'Poročilo_Hiša_Šmarje_2026-03-01.pdf');
+  assert.equal(policy.exportFilename(['Dnevnik','A/B:C*?"<>|','__'],'.doc'),'Dnevnik_A_B_C.doc');
+  const cleaned=policy.exportFilename(['Poročila','Hiša/Šmarje','2026-03-01_2026-03-31'],'.xlsx');
+  assert.equal(cleaned,'Poročila_Hiša_Šmarje_2026-03-01_2026-03-31.xlsx');
+  assert.equal(/[\\/:*?"<>|\u0000-\u001f]/.test(cleaned),false);
+  assert.match(cleaned,/č|š|ž|Č|Š|Ž/);
+  const csv=policy.withUtf8Bom('Projekt;Opis\nHiša;čistilna žleb\n');
+  assert.equal(csv.charCodeAt(0),0xFEFF);
+  assert.match(csv,/čistilna žleb/);
+  assert.equal(policy.withUtf8Bom(csv),csv);
+
+  const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
+  assert.match(html,/downloadWithAuth\("\/journals\/export\?/);
+  assert.match(html,/downloadWithAuth\("\/journals\/export-word\?/);
+  assert.match(html,/downloadWithAuth\("\/reports\/export-excel\?/);
+  assert.match(html,/downloadWithAuth\("\/reports\/export-word\?/);
+  assert.doesNotMatch(html,/link\.download = "dnevniki\.xlsx"/);
+  const start=html.indexOf('function projectItemExtension');
+  const end=html.indexOf('function projectMediaFallback');
+  const sandbox={decodeURIComponent};
+  vm.createContext(sandbox);
+  vm.runInContext(html.slice(start,end),sandbox);
+  const header='attachment; filename="Nacrt_hise_Smarje_zleb.dwg"; filename*=UTF-8\'\'Na%C4%8Drt_hi%C5%A1e_%C5%A0marje_%C5%BEleb.dwg';
+  assert.equal(sandbox.filenameFromDisposition(header,'datoteka'),plan);
+  assert.equal(sandbox.filenameFromDisposition('attachment; filename="Dnevniki.xlsx"','x'),'Dnevniki.xlsx');
+  assert.equal(sandbox.projectDownloadName({originalName:photo,filename:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.png'}),'Fotografija_čistilna.png');
+  assert.equal(sandbox.projectDownloadName({filename:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg',type:'image/jpeg'}),'Fotografija.jpg');
+  const safeName=sandbox.sanitizeClientFilename('mapa/Hiša:Šmarje?.jpg');
+  assert.equal(safeName.includes('/')||safeName.includes(':')||safeName.includes('?'),false);
+  assert.match(safeName,/Šmarje/);
+
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ht-evi-e3-'));
+  const e3port=await freePort();
+  fs.writeFileSync(path.join(root,'users.json'),JSON.stringify({'owner@example.invalid':{name:'Owner',roles:['Owner']}}));
+  fs.writeFileSync(path.join(root,'teams.json'),'[]');
+  fs.writeFileSync(path.join(root,'projects.json'),JSON.stringify([{id:'proj-e3',name:'Hiša Šmarje',locked:false,files:[]}]));
+  fs.writeFileSync(path.join(root,'jobs.json'),'[]');
+  const childE3=spawn(process.execPath,['server/start.cjs'],{cwd:repo,env:{...process.env,PORT:String(e3port),DATA_DIR:root,DATA_BACKEND:'local-json',NODE_ENV:'test',JWT_SECRET:'synthetic-project-media-secret-123456789',FINANCE_REQUIRE_2FA:'false',HT_SANDBOX:'',ONEDRIVE_CLIENT_ID:'',ONEDRIVE_CLIENT_SECRET:'',ONEDRIVE_DRIVE_ID:'',ONEDRIVE_REFRESH_TOKEN:'',DATABASE_URL:''},stdio:['ignore','pipe','pipe']});
+  let errors='';
+  childE3.stderr.on('data',chunk=>{errors+=chunk;});
+  t.after(async()=>{
+    childE3.kill();
+    await new Promise(resolve=>childE3.exitCode!==null?resolve():childE3.once('exit',resolve));
+    fs.rmSync(root,{recursive:true,force:true});
+  });
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('Startup timeout: '+errors)),20000);
+    childE3.stdout.on('data',chunk=>{if(String(chunk).includes('Server running')){clearTimeout(timer);resolve();}});
+    childE3.once('exit',code=>{clearTimeout(timer);reject(Error('Server exited '+code+' '+errors));});
+  });
+  async function request(urlPath,options={}){
+    const res=await fetch('http://127.0.0.1:'+e3port+urlPath,{...options,headers:{Authorization:'Bearer '+tokenFor('owner@example.invalid'),...(options.headers||{})}});
+    const body=Buffer.from(await res.arrayBuffer());
+    let json=null;
+    if(body.length){try{json=JSON.parse(body.toString('utf8'));}catch{json=null;}}
+    return {status:res.status,headers:res.headers,body,text:body.toString('utf8'),json};
+  }
+  const png=Buffer.from([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]);
+  async function uploadRaw(urlPath,part){
+    return request(urlPath,{method:'POST',body:part.body,headers:part.headers});
+  }
+  const latinPlan=await uploadRaw('/projects/proj-e3/files',multipartFile('file',Buffer.from(plan,'utf8'),dwg('SUMNIK'),'application/octet-stream'));
+  assert.equal(latinPlan.status,201,latinPlan.text.slice(0,300));
+  assert.equal(latinPlan.json[0].originalName,plan);
+  assert.match(latinPlan.json[0].filename,/^[0-9a-f-]{36}\.dwg$/i);
+  assert.equal(latinPlan.json[0].filename.includes('č')||latinPlan.json[0].url.includes('Načrt'),false);
+  const utfPlan=await uploadRaw('/projects/proj-e3/files',multipartFileStar('file',plan,dwg('UTF'),'application/octet-stream'));
+  assert.equal(utfPlan.status,201,utfPlan.text.slice(0,300));
+  assert.equal(utfPlan.json[0].originalName,plan);
+  assert.notEqual(utfPlan.json[0].filename,latinPlan.json[0].filename);
+  const latinPhoto=await uploadRaw('/upload',multipartFile('photos',Buffer.from(photo,'utf8'),png,'image/png'));
+  assert.equal(latinPhoto.status,200,latinPhoto.text.slice(0,300));
+  assert.equal(latinPhoto.json.files[0].name,photo);
+  assert.match(latinPhoto.json.files[0].url,/^\/uploads\/[0-9a-f-]{36}\.png$/i);
+  const utfPhoto=await uploadRaw('/upload',multipartFileStar('photos',photo,png,'image/png'));
+  assert.equal(utfPhoto.status,200,utfPhoto.text.slice(0,300));
+  assert.equal(utfPhoto.json.files[0].name,photo);
+  const listed=await request('/projects/proj-e3/files');
+  assert.equal(listed.json.filter(file=>file.originalName===plan).length,2);
+  for(const file of [latinPlan.json[0],utfPlan.json[0]]){
+    const down=await request('/projects/proj-e3/files/'+encodeURIComponent(file.id));
+    assert.equal(down.status,200,down.text.slice(0,180));
+    assert.equal(down.headers.get('x-content-type-options'),'nosniff');
+    assertNamedDisposition(down.headers.get('content-disposition'),{inline:false,name:plan});
+    const disk=path.join(root,'uploads','projects','proj-e3',file.filename);
+    assert.equal(fs.existsSync(disk),true);
+    assert.equal(path.basename(disk),file.filename);
+  }
+  const saved=await request('/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:'proj-e3',activity:'Montaža žleba',hours:2,dateISO:'2026-03-02',photos:[latinPhoto.json.files[0]]})});
+  assert.equal(saved.status,201,saved.text.slice(0,300));
+  assert.equal(saved.json.photos[0].name,photo);
+  const media=await request('/projects/proj-e3/media');
+  assert.equal(media.status,200,media.text.slice(0,300));
+  const row=media.json.find(item=>item.name===photo);
+  assert.ok(row,media.text.slice(0,300));
+  const image=await request('/projects/proj-e3/media/'+encodeURIComponent(row.id));
+  assert.equal(image.status,200,image.text.slice(0,180));
+  assert.equal(image.headers.get('x-content-type-options'),'nosniff');
+  assertNamedDisposition(image.headers.get('content-disposition'),{inline:true,name:photo});
+  assert.equal(image.body.equals(png),true);
+  const denied=await uploadRaw('/projects/proj-e3/files',multipartFile('file',Buffer.from('stran.html','utf8'),Buffer.from('<html></html>'),'text/html'));
+  assert.equal(denied.status,415,denied.text.slice(0,180));
+  assert.equal(denied.json.code,'UPLOAD_TYPE_DENIED');
+
+  const from=Date.parse('2026-03-01T00:00:00+01:00');
+  const to=Date.parse('2026-03-31T12:00:00+02:00');
+  const query='?projectId='+encodeURIComponent('proj-e3')+'&from='+from+'&to='+to;
+  for(const [urlPath,ext] of [['/journals/export'+query,'.xlsx'],['/journals/export-word'+query,'.doc'],['/reports/export-excel'+query,'.xlsx'],['/reports/export-word'+query,'.doc']]){
+    const result=await request(urlPath);
+    assert.equal(result.status,200,urlPath+' '+result.text.slice(0,180));
+    const cd=result.headers.get('content-disposition');
+    const prefix=urlPath.includes('/reports/')?'Poročilo':'Dnevnik';
+    assertNamedDisposition(cd,{inline:false,name:prefix+'_Hiša_Šmarje_2026-03-01_2026-03-31'+ext});
+    assert.equal(/[\\/:*?"<>|]/.test(decodeURIComponent(cd.match(/filename\*=UTF-8''([^;\s]+)/i)[1])),false);
+  }
+  const all=await request('/journals/export?from='+from+'&to='+to);
+  assertNamedDisposition(all.headers.get('content-disposition'),{inline:false,name:'Dnevniki_2026-03-01_2026-03-31.xlsx'});
+  const reports=await request('/reports/export-word?from='+from+'&to='+to);
+  assertNamedDisposition(reports.headers.get('content-disposition'),{inline:false,name:'Poročila_2026-03-01_2026-03-31.doc'});
 });

@@ -4001,10 +4001,41 @@ function projectFileLabel(item){
   if (kind === 'image') return 'Fotografija';
   return 'Datoteka';
 }
+function sanitizeClientFilename(raw){
+  const base = String(raw || '').replace(/[\u0000-\u001f\u007f]/g, '').split(/[/\\]/).filter(Boolean).pop() || '';
+  return base.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 180);
+}
+function looksLikeStoredId(name){
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[A-Za-z0-9]+)?$/i.test(String(name || ''));
+}
 function projectDownloadName(item){
-  const raw = String(item?.originalName || item?.filename || item?.name || 'datoteka').split(/[/\\]/).pop();
-  const clean = raw.replace(/[^\w.\- ()\u00C0-\u024f]+/g, '_').slice(0, 120);
-  return clean || 'datoteka';
+  const preferred = sanitizeClientFilename(item?.originalName || item?.name || '');
+  if (preferred && !looksLikeStoredId(preferred)) return preferred;
+  const fromFile = sanitizeClientFilename(item?.filename || '');
+  if (fromFile && !looksLikeStoredId(fromFile)) return fromFile;
+  const ext = projectItemExtension(item).ext;
+  const kind = projectMediaKind(item);
+  const base = kind === 'video' ? 'Video' : kind === 'image' ? 'Fotografija' : 'Datoteka';
+  return ext ? base + '.' + ext : base;
+}
+function filenameFromDisposition(disposition, fallback){
+  const header = String(disposition || '').replace(/[\r\n]/g, '');
+  const star = /filename\*\s*=\s*([^;]+)/i.exec(header);
+  if (star) {
+    let value = star[1].trim();
+    value = value.replace(/^UTF-8''/i, '');
+    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+    try {
+      const name = sanitizeClientFilename(decodeURIComponent(value));
+      if (name) return name;
+    } catch {}
+  }
+  const plain = /filename\s*=\s*"([^"]*)"/i.exec(header) || /filename\s*=\s*([^;]+)/i.exec(header);
+  if (plain) {
+    const name = sanitizeClientFilename(plain[1]);
+    if (name) return name;
+  }
+  return sanitizeClientFilename(fallback) || 'datoteka';
 }
 function projectMediaFallback(iconClass, label){
   const fallback = document.createElement('span');
@@ -4156,7 +4187,7 @@ async function openProjectPreview(item){
         showFile('Predogled v brskalniku ni na voljo. Datoteko lahko prenesete.');
       }
     }
-    const filename = projectDownloadName(item);
+    const filename = filenameFromDisposition(res.headers.get('Content-Disposition'), projectDownloadName(item));
     if (download) {
       download.setAttribute('href', objectUrl);
       download.setAttribute('download', filename);
@@ -4374,7 +4405,7 @@ async function downloadProjectFile(item){
     const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = objectUrl;
-    link.download = projectDownloadName(item);
+    link.download = filenameFromDisposition(res.headers.get('Content-Disposition'), projectDownloadName(item));
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -6304,12 +6335,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const params = buildJournalsParams();
         if (!params) return;
 
-        const res = await fetchBlob("/journals/export?" + params.toString());
-        const blob = await res.blob();
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = "dnevniki.xlsx";
-        link.click();
+        await downloadWithAuth("/journals/export?" + params.toString(), "Dnevniki.xlsx");
       } catch (e) {
         console.error("Excel export error:", e);
         alert("Napaka pri izvozu v Excel.");
@@ -6325,19 +6351,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const params = buildJournalsParams();
         if (!params) return;
 
-        const res = await fetchBlob("/journals/export-word?" + params.toString());
-        const blob = await res.blob();
-
-        // preberi ime datoteke iz Content-Disposition
-        const disposition = res.headers.get("Content-Disposition") || "";
-        let filename = "dnevniki.doc";
-        const m = disposition.match(/filename="?([^"]+)"?/i);
-        if (m && m[1]) filename = m[1];
-
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = filename;
-        link.click();
+        await downloadWithAuth("/journals/export-word?" + params.toString(), "Dnevniki.doc");
       } catch (e) {
         console.error("Word export error:", e);
         alert("Napaka pri izvozu v Word.");
@@ -6379,13 +6393,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const res = await fetchBlob(url);
     const blob = await res.blob();
 
-    // preberi ime datoteke iz Content-Disposition (če obstaja)
     const disposition = res.headers.get("Content-Disposition") || "";
-    let filename = fallbackName || "download";
-    const m = disposition.match(/filename\*?=(?:UTF-8''|\")?([^";]+)/i) || disposition.match(/filename="?([^";]+)"?/i);
-    if (m && m[1]) {
-      filename = decodeURIComponent(m[1].trim().replace(/^"|"$/g, ""));
-    }
+    const filename = filenameFromDisposition(disposition, fallbackName || "download");
 
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
@@ -6403,7 +6412,7 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const params = buildReportsParams();
         if (!params) return;
-        await downloadWithAuth("/reports/export-excel?" + params.toString(), "porocila.xlsx");
+        await downloadWithAuth("/reports/export-excel?" + params.toString(), "Poročila.xlsx");
       } catch (e) {
         console.error("Reports Excel export error:", e);
         alert("Napaka pri izvozu poročil (Excel): " + (e.message || e));
@@ -6418,7 +6427,7 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const params = buildReportsParams();
         if (!params) return;
-        await downloadWithAuth("/reports/export-word?" + params.toString(), "porocila.doc");
+        await downloadWithAuth("/reports/export-word?" + params.toString(), "Poročila.doc");
       } catch (e) {
         console.error("Reports Word export error:", e);
         alert("Napaka pri izvozu poročil (Word): " + (e.message || e));
