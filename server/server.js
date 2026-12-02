@@ -2334,8 +2334,8 @@ app.post("/jobs", authRequired, (req, res) => {
     hours: Number(hours || 0),
     timeFrom: String(timeFrom || ""),
     timeTo: String(timeTo || ""),
-    serviceCatalogId:service?.id||'',serviceName:service?.name||'',serviceRate:service?.activePrice??0,serviceVat:service?.vat??22,
-    materials: Array.isArray(mats) ? mats.map(m=>{if(m.ownership==='own')return m;const hit=materials.find(x=>x.id===m.id||x.name===m.name);return {...m,price:m.price??(hit?catalogMaterial(hit).price:0)};}) : [],
+    serviceCatalogId:service?.id||'',serviceName:service?.name||'',serviceRate:Number.isFinite(Number(service?.activePrice))?Number(service.activePrice):null,serviceVat:service?.vat??22,
+    materials: Array.isArray(mats) ? mats.map(m=>{if(m.ownership==='own')return m;const hit=materials.find(x=>x.id===m.id||x.name===m.name);const listed=m.price??(hit?catalogMaterial(hit).price:undefined);return {...m,price:Number.isFinite(Number(listed))?Number(listed):null};}) : [],
     photos,
     email,
     employee,
@@ -3061,15 +3061,15 @@ function syncCatalogFromLegacy(updatePrices=false){
   const defaultRate=centralCatalog.items.find(c=>c.defaultWorkRate);if(defaultRate&&finSettings.hourlyRate!==defaultRate.activePrice){finSettings.hourlyRate=defaultRate.activePrice;saveFinSettings();}
   saveCatalog();
 }
-function catalogMaterial(m){const c=centralCatalog.items.find(x=>x.materialId===m.id);return {...m,price:c?.activePrice??finMaterialPrices.byId[m.id]??m.price??0,catalogId:c?.id};}
+function catalogMaterial(m){const c=centralCatalog.items.find(x=>x.materialId===m.id);const listed=c?.activePrice??finMaterialPrices.byId[m.id]??m.price;return {...m,price:Number.isFinite(Number(listed))?Number(listed):null,catalogId:c?.id};}
 if(!fs.existsSync(finCatalog)){
   const migrationBackup=path.join(DATA_DIR,'backups','before-central-catalog-v2');fs.mkdirSync(migrationBackup,{recursive:true});
   for(const file of [P.materials,FIN.services,FIN.materialPrices,FIN.docs,FIN.settings])if(fs.existsSync(file)&&!fs.existsSync(path.join(migrationBackup,path.basename(file))))fs.copyFileSync(file,path.join(migrationBackup,path.basename(file)));
 }
 syncCatalogFromLegacy();
 if(!centralCatalog.items.some(c=>c.defaultWorkRate)){
-  const serviceId='housetech-default-work-service',price=parseMoneySI(finSettings.hourlyRate??35);
-  const c={id:'housetech-default-work-rate',serviceId,name:'Delo / ura',category:'DELO',kind:'DELO',uom:'h',activePrice:Number.isFinite(price)?price:35,vat:finSettings.defaultVat??22,priceHistory:[],defaultWorkRate:true};centralCatalog.items.push(c);
+  const serviceId='housetech-default-work-service',price=finSettings.hourlyRate==null||finSettings.hourlyRate===''?null:parseMoneySI(finSettings.hourlyRate);
+  const c={id:'housetech-default-work-rate',serviceId,name:'Delo / ura',category:'DELO',kind:'DELO',uom:'h',activePrice:Number.isFinite(price)?price:null,vat:finSettings.defaultVat??22,priceHistory:[],defaultWorkRate:true};centralCatalog.items.push(c);
   if(!finServices.some(s=>s.id===serviceId))finServices.push({id:serviceId,name:c.name,category:c.category,uom:c.uom,price:c.activePrice,vat:c.vat});saveCatalog();saveFinServices();
 }
 finSettings.hourlyRate=centralCatalog.items.find(c=>c.defaultWorkRate).activePrice;

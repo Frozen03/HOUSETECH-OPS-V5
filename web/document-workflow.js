@@ -17,7 +17,7 @@
   const type=doc.type||'',definition=definitions[type];
   if(type!==lastType){generation++;lastType=type;$('builderAIQuestions').textContent='';$('builderAIProgress').textContent='';}
   $('builderStep2').classList.toggle('hidden',!definition);if(!definition)return;
-  const selected=['manual','auto','ai'].includes(doc.preparationMode)?doc.preparationMode:'manual';
+  const selected=doc.preparationMode==='auto'?'auto':'manual';
   document.querySelectorAll('[name="documentMode"]').forEach(r=>r.checked=r.value===selected);
   $('builderPreparationQuestions').textContent=(doc.preparationQuestions||[]).join(' ');$('preparationTitle').textContent=definition[0];$('preparationHelp').textContent=definition[1];
   const sourceBased=['credit','advance'].includes(type),planned=['offer','proforma'].includes(type);
@@ -69,7 +69,7 @@
     }else throw new Error('Ponovno izberi vrsto dokumenta.');
     api.apply({items,customer:source.customer,projectId:source.projectId,referenceDocId:type==='credit'?source.id:'',notes:type==='credit'?'Razlog dobropisa: ':'',sourceKey:undefined});
    }catch(e){api.toast(e.message,true);}};
-   $('builderAnalyzeFiles').onclick=async()=>{
+   $('builderAnalyzeFiles').onclick=async()=>{api.toast('Priprava iz datotek z AI ni na voljo.',true);return;
     if(running)return;
     const type=$('docType').value,files=[...$('builderFiles').files],notes=$('builderAINotes').value;
     if(!files.length&&!notes.trim())return api.toast('Dodaj PDF, sliko ali navodila.',true);

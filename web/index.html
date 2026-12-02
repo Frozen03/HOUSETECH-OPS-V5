@@ -2339,7 +2339,7 @@ function applyRoleUI(){
   } 
   if (btnFinance){
     // Finance naj bo viden Owner/CEO + racunovodja
-    btnFinance.classList.toggle('hidden', !(isOwner || isCEO || roles.includes('Admin') || roles.includes('admin') || isAcc));
+    btnFinance.classList.toggle('hidden', !(isOwner || isCEO || isAcc));
   }
 
   // Material: vidno za vse prijavljene (ista baza za vse)

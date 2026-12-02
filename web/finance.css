@@ -244,3 +244,25 @@ body.finance-pro.auto-theme:not(.dark-mode) :is(.panel,.kpi,.gate-card,.modal-ca
 .folder-output-types{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.8rem;margin:1rem 0}.folder-output-types label{display:flex;align-items:center;gap:.5rem}.folder-output-types input{width:18px;min-height:18px}
 
 #linkedFolderNav,#linkedFolderViews{display:contents}.linked-folder-view .panel-head h2{margin-top:.4rem;font-size:1.25rem}.linked-folder-view [data-folder-search]{max-width:480px;flex:1;min-width:180px}.folder-file-row{display:flex;align-items:center;gap:1rem;padding:1rem;border-bottom:1px solid color-mix(in srgb,var(--border) 25%,transparent)}.folder-file-row:last-child{border-bottom:0}.folder-file-row>i{color:var(--primary);font-size:1.35rem}.folder-file-name{flex:1;min-width:0;overflow-wrap:anywhere}.folder-file-name b{font-size:.9rem}.folder-file-name small{display:block;color:var(--muted);margin-top:.3rem}.folder-file-row>.muted{font-size:.8rem;white-space:nowrap}.linked-folder-view .panel-head{flex-wrap:wrap}
+
+.finance-search{min-width:240px}
+.finance-search input{min-width:240px}
+.builder-layout{grid-template-columns:minmax(0,1.05fr) minmax(320px,.95fr);align-items:start}
+.doc-sheet{position:sticky;top:1rem}
+.sheet{background:#fff;color:#111;border:1px solid var(--border);border-radius:12px;padding:1rem 1.1rem 1.2rem;box-shadow:var(--shadow-md)}
+body.dark-mode .sheet{background:#f8fafc;color:#111}
+.sheet-head,.sheet-sum div,.sheet-pay{display:flex;justify-content:space-between;gap:1rem}
+.sheet-title{font-size:1.35rem;font-weight:900;letter-spacing:.04em}
+.sheet-id{text-align:right}
+.sheet-party,.sheet-meta{margin:.8rem 0}
+.sheet-meta{display:grid;gap:.15rem}
+.sheet-lines{width:100%;border-collapse:collapse;margin:.6rem 0 1rem}
+.sheet-lines th,.sheet-lines td{border-bottom:1px solid #ddd;padding:.35rem .2rem;text-align:left;font-size:.85rem}
+.sheet-lines td:last-child,.sheet-lines th:last-child{text-align:right}
+.sheet-sum{display:grid;gap:.25rem}
+.sheet-total{font-size:1.05rem;border-top:2px solid #111;padding-top:.35rem;margin-top:.25rem}
+.sheet-note{margin:.45rem 0 0;font-size:.82rem}
+.sheet-qr{width:72px;height:72px;border:1px dashed #64748b;display:flex;align-items:center;justify-content:center;font-size:.72rem;color:#64748b}
+.price-missing td{background:#fff7ed}
+.nav-more{margin-top:.4rem}
+.nav-more summary{cursor:pointer;color:var(--muted);font-weight:800;padding:.4rem .8rem}

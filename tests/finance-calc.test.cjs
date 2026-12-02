@@ -525,3 +525,36 @@ test('FIN-002: VAT is rounded once per rate on the summed base', () => {
   assert.ok(reverse.vatBreakdown.every(row => row.reverseCharge && row.vat === 0 && row.informativeVat > 0));
   assert.equal(calc.issuedDocumentTotals([line(1, 10.005, 22)]).net, 10.01);
 });
+
+test('FIN-F2 preview layout, missing prices, and Finance visibility', () => {
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  const server = fs.readFileSync(path.join(root, 'server/server.js'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const index = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8');
+  const v5 = fs.readFileSync(path.join(root, 'web/v5.js'), 'utf8');
+  const labels = ['Vsota (pred popustom)', 'Popust', 'Osnova s popustom', 'DDV ', 'Skupaj za plačilo', 'Obrnjena davčna obveznost', 'zakonske zamudne obresti', 'SI00', 'UPN QR'];
+  let at = -1;
+  for (const label of labels) {
+    const next = finance.indexOf(label, at + 1);
+    assert.ok(next > at, label);
+    at = next;
+  }
+  assert.equal(finance.includes('hourlyRate:35'), false);
+  assert.equal(finance.includes('??35'), false);
+  assert.equal(finance.includes('activePrice??0'), false);
+  assert.equal(server.includes('hourlyRate??35'), false);
+  assert.equal(server.includes('activePrice:Number.isFinite(price)?price:35'), false);
+  assert.match(finance, /Brez cene:/);
+  assert.match(finance, /Tuj DDV ID ne vklopi 76\.a/);
+  assert.equal(finance.includes('!vat.startsWith("SI")'), false);
+  assert.equal(v5.includes('/locations/search'), false);
+  assert.equal(finance.includes('/finance/ai/catalog-from-samples'), false);
+  assert.match(html, /id="liveDocPreview"/);
+  assert.match(html, /<option>TRR<\/option>/);
+  assert.equal(html.includes('>Gotovina<'), false);
+  const financeLine = index.split(/\n/).find(line => line.includes('btnFinance.classList.toggle'));
+  assert.ok(financeLine);
+  assert.equal(financeLine.includes("roles.includes('Admin')"), false);
+  assert.match(financeLine, /isOwner \|\| isCEO \|\| isAcc/);
+  assert.match(finance, /status===409/);
+});
