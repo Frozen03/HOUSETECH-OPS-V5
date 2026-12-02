@@ -1,4 +1,4 @@
-// Each export is one existing money path. They disagree on rounding; do not merge them.
+// Browser and preview stay unrounded. Issued and create round each line net, then VAT once per rate.
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.HTFinanceCalc=factory();})(typeof globalThis!=='undefined'?globalThis:this,function(){
   function browserToNum(v){
     let x=String(v ?? "").trim().replace(/\s/g,""); if(x.includes(",")){ x=x.replace(/\./g,"").replace(",", "."); } const n = Number(x);
@@ -23,16 +23,56 @@
     const vat = net * previewToNum(row.vat) / 100;
     return { base, net, vat, gross:net+vat };
   }
+  function halfUp2(value){return Math.round(value*100)/100;}
+  function lineRejected(net, item){
+    return !Number.isFinite(net)||Number(item.qty)<=0||(Number(item.price)<0&&!item.advanceDeduction)||Number(item.discount||0)<0||Number(item.discount||0)>100;
+  }
+  function rateOf(item){
+    const tax=item.tax||{};
+    const reverse=tax.mode==='reverse'||item.reverseCharge===true;
+    const rate=reverse?Number(tax.underlyingRate??item.underlyingRate??item.vat):Number(item.vat);
+    return {reverse, rate};
+  }
+  // Pravilnik o izvajanju ZDDV-1, člen 139: DDV se zaokroži enkrat od seštevka osnov iste stopnje.
+  function totalsFromNets(rows){
+    const groups=new Map();
+    for(const row of rows){
+      const key=(row.reverse?'rc:':'vat:')+String(row.rate);
+      const group=groups.get(key)||{rate:row.rate, net:0, reverseCharge:row.reverse};
+      group.net+=row.net;
+      groups.set(key, group);
+    }
+    const vatBreakdown=[...groups.values()].map(group=>{
+      const net=halfUp2(group.net);
+      const informativeVat=group.reverseCharge?Math.round(net*group.rate)/100:0;
+      const vat=group.reverseCharge?0:Math.round(net*group.rate)/100;
+      return {rate:group.rate, net, vat, gross:halfUp2(net+vat), reverseCharge:!!group.reverseCharge, informativeVat};
+    }).sort((a,b)=>b.rate-a.rate||Number(a.reverseCharge)-Number(b.reverseCharge));
+    const net=halfUp2(vatBreakdown.reduce((sum,row)=>sum+row.net,0));
+    const vat=halfUp2(vatBreakdown.reduce((sum,row)=>sum+row.vat,0));
+    const reverseChargeVat=halfUp2(vatBreakdown.reduce((sum,row)=>sum+row.informativeVat,0));
+    return {net, vat, gross:halfUp2(net+vat), vatBreakdown, reverseChargeVat};
+  }
   function issuedDocumentTotals(items){
-    const sums=items.reduce((t,i)=>{const net=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100)/100;if(!Number.isFinite(net)||Number(i.qty)<=0||(Number(i.price)<0&&!i.advanceDeduction)||Number(i.discount||0)<0||Number(i.discount||0)>100)throw new Error('Neveljavna postavka dokumenta.');const vat=Math.round(net*i.vat)/100;return {net:t.net+net,vat:t.vat+vat,gross:t.gross+net+vat};},{net:0,vat:0,gross:0});
-    return Object.fromEntries(Object.entries(sums).map(([k,v])=>[k,Math.round(v*100)/100]));
+    return totalsFromNets((items||[]).map(item=>{
+      const net=Math.round(Number(item.qty)*Number(item.price)*(1-Number(item.discount||0)/100)*100)/100;
+      if(lineRejected(net, item))throw new Error('Neveljavna postavka dokumenta.');
+      return {...rateOf(item), net};
+    }));
+  }
+  function documentTotals(items){
+    const rows=[];
+    for(const item of items||[]){
+      const net=Math.round(Number(item.qty)*Number(item.price)*(1-Number(item.discount||0)/100)*100)/100;
+      if(lineRejected(net, item))continue;
+      rows.push({...rateOf(item), net});
+    }
+    return totalsFromNets(rows);
   }
   function createDocumentTotals(rows){
-    const totals=rows.reduce((t,i)=>{const net=Math.round(i.qty*i.price*100)/100,vat=Math.round(net*i.vat)/100;t.net+=net;t.vat+=vat;t.gross+=net+vat;return t;},{net:0,vat:0,gross:0});
-    Object.keys(totals).forEach(k=>totals[k]=Math.round(totals[k]*100)/100);
-    return totals;
+    return totalsFromNets((rows||[]).map(item=>({...rateOf(item), net:Math.round(Number(item.qty)*Number(item.price)*100)/100})));
   }
   function createDocumentLineDiscount(){return 0;}
 
-  return {browserLine, browserTotals, previewLine, issuedDocumentTotals, createDocumentTotals, createDocumentLineDiscount};
+  return {browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount};
 });

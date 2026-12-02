@@ -384,10 +384,11 @@
   }
   function renderItems(){
     window.HTDocumentItems.render();
-    const totals = calcTotals();
+    const totals = HTFinanceCalc.documentTotals(state.items);
     $("#sumNet").textContent = money(totals.net);
     $("#sumVat").textContent = money(totals.vat);
     $("#sumGross").textContent = money(totals.gross);
+    const breakdown=$('#sumVatBreakdown');if(breakdown)breakdown.textContent=(totals.vatBreakdown||[]).map(r=>r.reverseCharge?`76.a ${r.rate} % osnova ${money(r.net)}, informativni DDV ${money(r.informativeVat)}`:`${r.rate} % osnova ${money(r.net)}, DDV ${money(r.vat)}`).join(' · ')+(totals.reverseChargeVat?` · informativni DDV 76.a ${money(totals.reverseChargeVat)}`:'');
     validate();
   }
   function collectForm(){
@@ -396,7 +397,7 @@
     const customer = person?{id:personEmail,name:person.name||personEmail}:(state.customers.find(c => c.id === $("#customerSelect").value) || {});
     const project = state.projects.find(p => p.id === $("#projectSelect").value) || null;
     const type = $("#docType").value ? normalizeType($("#docType").value) : "";
-    const totals = calcTotals();
+    const totals = HTFinanceCalc.documentTotals(state.items);
     const vatMode = $("#vatMode").value;
     return {
       id: editingDocId || formDoc.id || uid(),

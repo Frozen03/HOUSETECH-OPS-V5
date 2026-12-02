@@ -40,26 +40,28 @@ No rounding. `recalcItem` returns `{net, vat, gross}`. Preview `calc` also retur
 
 ## Issued `PUT`
 
-For each line, then again on the three sums:
+Each line net is still rounded to 2 decimals. VAT is then calculated once per rate on the summed net base (Pravilnik o izvajanju ZDDV-1, člen 139), not once per line. `totals` stays `{net, vat, gross}` and also carries `vatBreakdown` and `reverseChargeVat`.
 
 ```
-net = Math.round(qty * price * (1 - discount/100) * 100) / 100
-vat = Math.round(net * rate) / 100
-gross = net + vat
+lineNet = Math.round(qty * price * (1 - discount/100) * 100) / 100
+base(rate) = sum of lineNet at that rate
+vat(rate) = Math.round(base(rate) * rate) / 100
 ```
+
+Payable VAT is the sum of those rate amounts. A 76.a reverse-charge line (`tax.mode === 'reverse'` or `reverseCharge`) contributes 0 to payable VAT and to gross. Its informative VAT is `Math.round(base * underlyingRate) / 100` and is stored as `reverseChargeVat` plus `vatBreakdown[].informativeVat`. Unit prices may have more than 2 decimals; the line net is what gets rounded.
 
 The line is rejected with `Neveljavna postavka dokumenta.` when net is not finite, quantity is not greater than 0, price is negative without `advanceDeduction`, or discount is outside 0–100. `Math.round` halves towards +∞, and `Math.round(1.005 * 100) / 100` is `1` because `1.005 * 100` is `100.49999999999999`.
 
 ## `createDocument`
 
-The stored line discount is forced to `0`. The total formula does not read discount:
+The stored line discount is forced to `0`. The line net does not read discount. VAT uses the same once-per-rate rule as an issued document:
 
 ```
 net = Math.round(qty * price * 100) / 100
-vat = Math.round(net * rate) / 100
+vat(rate) = Math.round(sum(net at rate) * rate) / 100
 ```
 
-Sums are rounded again. The document is still saved as `Osnutek`.
+The document is still saved as `Osnutek`.
 
 ## Worked examples
 
@@ -98,7 +100,8 @@ Zeros: quantity 0, price 0, VAT 0, or 100 % discount all produce a 0 / 0 / 0 bro
 Three lines of 1 × 0.105 € at 22 %:
 
 - browser raw 0.315 / 0.0693 / 0.3843, shown as 0,32 / 0,07 / 0,38 €
-- issued `PUT` and createDocument store 0.33 / 0.06 / 0.39 (each line becomes 0.11 + 0.02)
+- per line the issued net is 0.11 and per-line VAT would be 0.02, summing to 0.33 / 0.06 / 0.39
+- issued `PUT` and createDocument store 0.33 / 0.07 / 0.40 because VAT is `Math.round(0.33 * 22) / 100` once for the rate
 
 One line of 3 × 0.105 € at 22 %:
 
@@ -114,4 +117,4 @@ One line of 3 × 0.105 € at 22 %:
 
 ## What was not changed
 
-Per-line rounding and the 1.005 binary value stay as they are. Draft `PUT` still stores the totals the client sent. Issuing recalculates. `createDocument` still rounds a draft and forces discount 0. The preview recalculates from the lines and ignores stored totals. The PDF line column still prints `qty * price * (1 - discount/100)` with no cent rounding, while the PDF footer prints stored totals, so a third amount can appear. The server still accepts client-sent totals and discounts on drafts; that is for Security review, not a behaviour change in this task.
+Line nets and the 1.005 binary value stay as they are. VAT on an issued document and on `createDocument` is rounded once per rate. Draft `PUT` still stores the totals the client sent. Issuing recalculates. `createDocument` still forces discount 0. The builder totals bar reads `documentTotals`, which uses the same per-rate rule and skips a line that would be rejected. The preview recalculates from the lines and ignores stored totals. The PDF line column still prints `qty * price * (1 - discount/100)` with no cent rounding, while the PDF footer prints stored totals. The server still accepts client-sent totals and discounts on drafts.
