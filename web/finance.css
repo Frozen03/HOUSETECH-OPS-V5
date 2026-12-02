@@ -266,3 +266,8 @@ body.dark-mode .sheet{background:#f8fafc;color:#111}
 .price-missing td{background:#fff7ed}
 .nav-more{margin-top:.4rem}
 .nav-more summary{cursor:pointer;color:var(--muted);font-weight:800;padding:.4rem .8rem}
+
+.sheet{width:min(100%,210mm);min-height:240mm}
+.document-items-table input,.document-items-table select{min-height:36px;text-align:left}
+.price-missing input[data-item-field="price"]{background:#fff7ed;border-color:#f59e0b}
+#projectChain{grid-column:1/-1}

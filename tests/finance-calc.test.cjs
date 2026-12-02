@@ -573,3 +573,16 @@ test('FIN-P0 shell drops Plan ekip and OneDrive and uses the Evidenca palette', 
   assert.match(css, /--panel:#EEF3F8/);
   assert.match(css, /--border:#D6DEE8/);
 });
+
+test('FIN-P1 items are inline and the project chain includes proforma', () => {
+  const items = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  assert.match(items, /data-item-field="price"/);
+  assert.match(items, /price:null/);
+  assert.equal(items.includes('35'), false);
+  assert.match(finance, /offer','proforma'/);
+  assert.match(finance, /Pretvori v račun/);
+  assert.match(html, /id="projectChain"/);
+  assert.match(html, /id="offerOptions"/);
+});
