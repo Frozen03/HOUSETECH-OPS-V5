@@ -188,6 +188,39 @@ function hasAccountantRole(user){
   const roles = user?.roles || [];
   return roles.includes("racunovodja");
 }
+function canAccessLockedProject(user, projectId){
+  return !!(projectId && (hasManagerRole(user) || hasAccountantRole(user)) && teamAccess.project(user, projectId));
+}
+function otherTeamProject(user, projectId){
+  return !teamPolicy.globalAccess(user) && !teamAccess.isMyTeamProject(user, projectId);
+}
+function denyOtherTeamWrite(req, res, next){
+  if(!otherTeamProject(req.user, req.params.id)) return next();
+  return res.status(403).json({ error: "Ni dovoljenja." });
+}
+function denyOtherTeamProjectFile(req, res, next){
+  if(!otherTeamProject(req.user, req.params.id)) return next();
+  const roles = req.user?.roles || [];
+  if(roles.includes("racunovodja") || roles.includes("računovodja")) return next();
+  return res.status(403).json({ error: "Ni dovoljenja." });
+}
+const TODO_COMPLETION_FIELDS = new Set(["done", "doneBy", "doneAt", "completed"]);
+function completionFlag(body){
+  if(typeof body?.done === "boolean") return body.done;
+  if(typeof body?.completed === "boolean") return body.completed;
+  return undefined;
+}
+function canReadProjectUpload(user, projectId){
+  const project=projects.find(p=>p.id===projectId);
+  if(project&&project.locked!==true) return true;
+  if(project&&project.locked===true) return canAccessLockedProject(user, projectId);
+  return teamAccess.project(user, projectId);
+}
+function canReadOwnJob(user, job){
+  if(!job||job.email!==user?.email) return false;
+  if(!isProjectLocked(job.projectId)) return true;
+  return canAccessLockedProject(user, job.projectId);
+}
 
 // ---- helpers za ToDo prioritete ----
 const PRIORITY_ORDER = ["Nizka", "Srednja", "Visoka"];
@@ -395,9 +428,9 @@ app.use("/uploads",authRequired,(req,res,next)=>{
   if(/^\/(finance|incoming|generated)/i.test(safe))return financeAccess(req,res,next);
   if(teamPolicy.leaderRole(req.user)){
     const projectId=safe.match(/^\/projects\/([^/]+)/)?.[1];
-    if(projectId&&!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Ni dovoljenja.'});
-    const refs=jobs.filter(j=>(j.photos||[]).some(ph=>ph.url==='/uploads'+safe));
-    if(refs.length&&!refs.some(j=>teamAccess.journal(req.user,j)))return res.status(403).json({error:'Ni dovoljenja.'});
+    if(projectId&&!canReadProjectUpload(req.user,projectId))return res.status(403).json({error:'Ni dovoljenja.'});
+    const refs=jobs.filter(j=>(j.photos||[]).some(ph=>ph&&ph.url==='/uploads'+safe));
+    if(refs.length&&!refs.some(j=>canReadOwnJob(req.user,j)))return res.status(403).json({error:'Ni dovoljenja.'});
   }
   next();
 }, driveArchive.serve, express.static(path.join(DATA_DIR, "uploads"),{dotfiles:'deny',index:false}));
@@ -609,12 +642,16 @@ app.delete('/teams/:id',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
 });
 // Authorize direct project and journal URLs as well as list endpoints.
 app.use('/projects/:id',authRequired,(req,res,next)=>{
-  if(!teamAccess.project(req.user,req.params.id))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
   const project=projects.find(p=>p.id===req.params.id);
-  if(project&&project.locked===true&&!hasManagerRole(req.user)&&!hasAccountantRole(req.user))return res.status(403).json({error:'PROJECT_LOCKED'});
+  if(project&&project.locked===true&&!canAccessLockedProject(req.user,req.params.id))return res.status(403).json({error:'PROJECT_LOCKED'});
   next();
 });
-app.use('/jobs/:id',authRequired,(req,res,next)=>{const row=jobs.find(j=>j.id===req.params.id);return !row||teamAccess.journal(req.user,row)?next():res.status(403).json({error:'Dnevnik ne pripada tvoji ekipi.'});});
+app.use('/jobs/:id',authRequired,(req,res,next)=>{
+  const row=jobs.find(j=>j.id===req.params.id);
+  if(!row||teamAccess.journal(req.user,row)||canReadOwnJob(req.user,row))return next();
+  if(isProjectLocked(row.projectId)&&!canAccessLockedProject(req.user,row.projectId))return res.status(403).json({error:'PROJECT_LOCKED'});
+  return res.status(403).json({error:'Dnevnik ne pripada tvoji ekipi.'});
+});
 
 app.post('/users/:email/finance-2fa/reset',authRequired,requireRole(['Owner','CEO']),(req,res,next)=>FINANCE_REQUIRE_2FA?finance2faRequired(req,res,next):next(),(req,res)=>{
   const email=String(req.params.email).toLowerCase(),u=users[email];
@@ -664,7 +701,7 @@ function projectState(project){
   return 'active';
 }
 app.get("/projects", authRequired, (req,res)=>{
-  let rows=projects.filter(p=>teamAccess.project(req.user,p.id)).filter(p=>hasManagerRole(req.user)||hasAccountantRole(req.user)||!p.locked);
+  let rows=projects.filter(p=>p.locked!==true||canAccessLockedProject(req.user,p.id)).map(p=>({...p,myTeam:teamAccess.isMyTeamProject(req.user,p.id),teamIds:teamAccess.projectTeamIds(p.id)}));
   if(req.query.state&&req.query.state!=='all')rows=rows.filter(p=>projectState(p)===req.query.state);
   const order={active:0,paused:1,done:2};
   rows.sort((a,b)=>order[projectState(a)]-order[projectState(b)]);
@@ -995,7 +1032,7 @@ app.get("/projects/:id/files/:fid", authRequired, (req, res) => {
 // UPLOAD (managerji in računovodstvo). S1 checkUpload runs inside projUpload.
 // Detached from the Postgres request lock (same as /upload): busboy and sharp drop
 // AsyncLocalStorage, and Express 4 does not catch the rejection from saveProjects().
-app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja","racunovodja","računovodja"]), ensureProjectUploadTarget, projectUploadMessages, projUpload.array("file", 20), async (req, res) => {
+app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja","racunovodja","računovodja"]), denyOtherTeamProjectFile, ensureProjectUploadTarget, projectUploadMessages, projUpload.array("file", 20), async (req, res) => {
   try {
     const id = safeProjectSegment(req.params.id);
     const p = id && getProjectById(id);
@@ -1041,7 +1078,7 @@ app.post("/projects/:id/files", authRequired, requireRole(["Owner","CEO","vodja"
 });
 
 // DELETE file (managerji)
-app.delete("/projects/:id/files/:fid", authRequired, requireRole(["Owner","CEO","vodja"]), (req, res) => {
+app.delete("/projects/:id/files/:fid", authRequired, requireRole(["Owner","CEO","vodja"]), denyOtherTeamWrite, (req, res) => {
   const id = safeProjectSegment(req.params.id);
   const p = id && getProjectById(id);
   if(!p) return res.status(404).json({ error: "Ni projekta" });
@@ -1089,7 +1126,7 @@ if (isOwnerOrCEO(req.user)) {
 if(req.query.summary==='1')return res.json({total:visible.length,done:visible.filter(t=>t.done).length});let sorted=visible.filter(t=>!req.query.open||!t.done).filter(t=>!req.query.objectId||!t.objectId||t.objectId===req.query.objectId).sort((a,b)=>Number(a.done)-Number(b.done)||require('../web/task-priority').rank(require('../web/task-priority').effective(a))-require('../web/task-priority').rank(require('../web/task-priority').effective(b))||a.ts-b.ts);require('./paging').send(req,res,sorted);
 });
 
-app.post("/projects/:id/todos", authRequired, createOnce, (req, res) => {
+app.post("/projects/:id/todos", authRequired, denyOtherTeamWrite, createOnce, (req, res) => {
   const text = String(req.body?.text || "").trim();
   if (!text) return res.status(400).json({ error: "Manjka text" });
   const objectId=String(req.body.objectId||'');if(!projects.some(p=>p.id===req.params.id&&(!objectId||(p.objects||[]).some(o=>o.id===objectId))))return res.status(400).json({error:'Izberi veljaven projekt in objekt.'});
@@ -1130,6 +1167,16 @@ app.post("/projects/:id/todos", authRequired, createOnce, (req, res) => {
 app.patch("/projects/:id/todos/:tid", authRequired, (req,res)=>{
   const i = todos.findIndex(t=>t.id===req.params.tid && t.projectId===req.params.id);
   if(i===-1) return res.status(404).json({ error:"Ni naloge" });
+  if(otherTeamProject(req.user, req.params.id)){
+    const body=req.body||{};
+    if(Object.keys(body).some(key=>!TODO_COMPLETION_FIELDS.has(key)))return res.status(403).json({error:'Ni dovoljenja.'});
+    const done=completionFlag(body);
+    const reopenError=todoPolicy.transitionError(todos[i],done,Date.now(),req.user);
+    if(reopenError)return res.status(403).json({error:reopenError,code:'TODO_REOPEN_WINDOW_CLOSED'});
+    if(typeof done==='boolean')todoPolicy.setDone(todos[i],done,Date.now(),req.user);
+    saveTodos();
+    return res.json(todos[i]);
+  }
   if(typeof req.body?.text==='string'&&!req.body.text.trim())return res.status(400).json({error:'Vnesi besedilo naloge.'});
   if(!todoPolicy.canEdit(req.user)&&Object.keys(req.body||{}).some(key=>key!=='done'))return res.status(403).json({error:'Študent ne more urejati To-Do nalog.'});
   const reopenError=todoPolicy.transitionError(todos[i],req.body?.done,Date.now(),req.user);
@@ -1148,7 +1195,7 @@ app.patch("/projects/:id/todos/:tid", authRequired, (req,res)=>{
   res.json(todos[i]);
 });
 
-app.delete("/projects/:id/todos/:tid", authRequired, requireRole(["Owner","CEO","vodja"]), (req,res)=>{
+app.delete("/projects/:id/todos/:tid", authRequired, requireRole(["Owner","CEO","vodja"]), denyOtherTeamWrite, (req,res)=>{
   const before = todos.length;
   todos = todos.filter(t=>!(t.id===req.params.tid && t.projectId===req.params.id));
   if(before===todos.length) return res.status(404).json({ error:"Ni naloge" });
@@ -2416,11 +2463,9 @@ app.post("/jobs", authRequired, (req, res) => {
   if (!projectId || !activity) return res.status(400).json({ error: "Manjka projectId ali activity" });
   if(!Number.isFinite(Number(hours))||Number(hours)<=0||Number(hours)>24)return res.status(400).json({error:'Vnesi veljavno število ur (več kot 0 in največ 24).'});
 
-  if(!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
-  const isMgr = hasManagerRole(req.user);
-  if (!isMgr && isProjectLocked(projectId)) {
-    return res.status(403).json({ error: "Projekt je zaklenjen." });
-  }
+  const targetProject=projects.find(p=>p.id===projectId);
+  if(targetProject&&targetProject.locked===true&&!canAccessLockedProject(req.user,projectId))return res.status(403).json({error:'PROJECT_LOCKED'});
+  if(!(targetProject&&targetProject.locked!==true)&&!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
 
   const email = req.user.email;
   const employee = users[email]?.name || email;
@@ -2489,7 +2534,7 @@ app.get("/jobs", authRequired, (req, res) => {
   const myEmail = req.user.email;
 
   let list = jobs
-    .filter(j => teamAccess.journal(req.user,j))
+    .filter(j => teamAccess.journal(req.user,j) || canReadOwnJob(req.user,j))
     .filter(j => j.ts >= from && j.ts <= to)
     .filter(j => !projectId || j.projectId === projectId);
 
@@ -2523,16 +2568,18 @@ app.put("/jobs/:id", authRequired, (req, res) => {
     if (!admin && !owner) return res.status(403).json({ error: "Ni dovoljenja" });
 
     const { projectId, objectId, activity, hours, materials: mats, photos, dateISO, timeFrom, timeTo } = req.body || {};
-    if(projectId&&!teamAccess.project(req.user,projectId))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
+    if(isProjectLocked(j.projectId)&&!canAccessLockedProject(req.user,j.projectId))return res.status(403).json({error:'PROJECT_LOCKED'});
+    if(typeof projectId==='string'&&projectId.trim()){
+      const nextId=projectId.trim();
+      if(isProjectLocked(nextId)&&!canAccessLockedProject(req.user,nextId))return res.status(403).json({error:'PROJECT_LOCKED'});
+      const unlocked=projects.some(p=>p.id===nextId&&p.locked!==true);
+      if(!teamAccess.project(req.user,nextId)&&!(owner&&unlocked))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
+    }
     if(dateISO&&!validDate(dateISO.trim()))return res.status(400).json({error:'Neveljaven datum dnevnika.'});
     let fields;
     try { fields = journalFields(prepareJournalMaterials({...j,...req.body}, {email:j.email,canUseOwn:contractor(users[j.email])||(j.materials||[]).some(m=>m.ownership==='own'),companyPrice:companyJournalPrice}), projects, { allowHistoricalProject: !projectId || projectId === j.projectId }); }
     catch(e){ return res.status(400).json({error:e.message}); }
     const oldMats = Array.isArray(j.materials) ? JSON.parse(JSON.stringify(j.materials)) : [];
-
-    if (!admin && projectId && isProjectLocked(projectId)) {
-      return res.status(403).json({ error: "Projekt je zaklenjen." });
-    }
 
     const updatedSlot={...j,...req.body,email:j.email,projectId:projectId||j.projectId};
     const collision=jobs.find(other=>other.id!==j.id&&journalGrouping.sameInterval(updatedSlot,other));
@@ -2579,6 +2626,7 @@ app.delete("/jobs/:id", authRequired, (req, res) => {
     const admin = hasManagerRole(req.user);
     const owner = j.email === req.user.email;
     if (!admin && !owner) return res.status(403).json({ error: "Ni dovoljenja" });
+    if(isProjectLocked(j.projectId)&&!canAccessLockedProject(req.user,j.projectId))return res.status(403).json({error:'PROJECT_LOCKED'});
 
     const oldMats = Array.isArray(j.materials) ? JSON.parse(JSON.stringify(j.materials)) : [];
 

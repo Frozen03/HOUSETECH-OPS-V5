@@ -7,6 +7,8 @@ function create(getTeams){
   const person=(user,email)=>globalAccess(user)||emails(user).has(email);
   const journal=(user,row)=>!leaderRole(user)||(person(user,row.email)&&project(user,row.projectId));
   const plan=(user,item)=>globalAccess(user)||(led(user).length?project(user,item.projectId)&&(item.people||[]).some(e=>emails(user).has(e)):(item.people||[]).includes(user.email));
+  const isMyTeamProject=(user,projectId)=>globalAccess(user)||!!(user?.email&&getTeams().some(t=>(t.leaderEmail===user.email||(t.members||[]).includes(user.email))&&(t.projectIds||[]).includes(projectId)));
+  const projectTeamIds=projectId=>getTeams().filter(t=>(t.projectIds||[]).includes(projectId)).map(t=>t.id);
   function viewPlan(user,raw){
     const days={};for(const [day,items]of Object.entries(raw.days||{})){
       days[day]=(items||[]).filter(it=>plan(user,it)).map(it=>{
@@ -43,7 +45,7 @@ function create(getTeams){
     }
     return {days};
   }
-  return {led,emails,project,person,journal,plan,viewPlan,mergePlan};
+  return {led,emails,project,person,journal,plan,viewPlan,mergePlan,isMyTeamProject,projectTeamIds};
 }
 function validate(raw,teams,users,projects,id){
   const name=String(raw.name||'').trim(),leaderEmail=String(raw.leaderEmail||'').trim().toLowerCase();
