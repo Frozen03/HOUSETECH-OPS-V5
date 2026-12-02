@@ -27,8 +27,8 @@ Ko je sandbox vklopljen:
 
 - finančna 2FA ni zahtevana
 - `GOOGLE_CLIENT_ID` v `NODE_ENV=production` ni obvezen
-- `GET /sandbox/login` pokaže aktivne uporabnike (ime in vloga); klik izda isti JWT in piškotek `housetech_session` kot Googlova prijava
-- `GET /sandbox/switch` in `POST /sandbox/switch` sta hitri preklop na obstoječega uporabnika
+- `GET /sandbox/login` pokaže aktivne uporabnike (ime in vloga) in naloži `GET /sandbox/login.js`. Politika strani je `script-src 'self'`, zato se skripta z istega izvora naloži. Klik pokliče `POST /sandbox/switch` kot JSON, nastavi piškotek `housetech_session`, v `localStorage` zapiše `jwt` in `me`, pobriše `finance_token` in odpre `/`. Brez skripte obrazec še vedno pošlje prijavo in preusmeri `303` na `/`
+- `GET /sandbox/switch` in `POST /sandbox/switch` sta hitri preklop na obstoječega uporabnika. `Accept: application/json` vrne `{ access_token, user }` in nastavi piškotek; navaden obrazec ostane `303` na `/`. `GET /sandbox/login.js` obstaja samo, ko je sandbox vklopljen
 - prijava novega uporabnika ne ustvari; neznan ali onemogočen račun dobi 404
 - lastnik druge uporabnike doda v običajnem vmesniku aplikacije
 - v HTML odgovore se vstavi pasica `SANDBOX – testni način` s povezavo na `/sandbox/login`

@@ -42,6 +42,14 @@ function sessionCookie(response){
   assert.ok(cookie,'missing session cookie');
   return cookie.split(';')[0];
 }
+function cspAllowsSandboxLoginScript(policy){
+  const parts=String(policy||'').split(';').map(part=>part.trim()).filter(Boolean);
+  const named=prefix=>parts.find(part=>part===prefix||part.startsWith(prefix+' '));
+  const directive=named('script-src')||named('default-src');
+  if(!directive) return true;
+  const sources=directive.split(/\s+/).slice(1);
+  return sources.includes("'self'")||sources.includes('/sandbox/login.js')||sources.includes('*');
+}
 
 test('sandbox stays off without the env flag and a request cannot turn it on',()=>{
   const dir=tempDir();writeMarker(dir);
@@ -180,7 +188,7 @@ test('production without the flag keeps sandbox routes hidden and finance 2FA re
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   await waitReady(started.child,started.logs);
   const base='http://127.0.0.1:'+port;
-  for(const url of ['/sandbox/login?HT_SANDBOX=true','/sandbox/switch','/sandbox/version']){
+  for(const url of ['/sandbox/login?HT_SANDBOX=true','/sandbox/switch','/sandbox/version','/sandbox/login.js']){
     const response=await fetch(base+url,{headers:{'x-ht-sandbox':'true',cookie:'HT_SANDBOX=true'}});
     assert.equal(response.status,404);
   }
@@ -207,6 +215,8 @@ test('flag without a marker boots in normal mode',async t=>{
   assertClean(started.logs().all,[PROD_GOOGLE,SECRET]);
   const response=await fetch('http://127.0.0.1:'+port+'/sandbox/login');
   assert.equal(response.status,404);
+  const hiddenScript=await fetch('http://127.0.0.1:'+port+'/sandbox/login.js');
+  assert.equal(hiddenScript.status,404);
   const token=jwt.sign({sub:'owner@example.invalid',scope:'access',ver:0},SECRET,{algorithm:'HS256',expiresIn:'5m'});
   const finance=await fetch('http://127.0.0.1:'+port+'/finance/customers',{headers:{Authorization:'Bearer '+token}});
   assert.equal(finance.status,401);
@@ -249,7 +259,25 @@ test('activated sandbox logs in by name, skips 2FA, shows the banner, and create
   assert.match(html,/Jon Novak · Owner/);assert.match(html,/Ana · zaposlen/);
   assert.equal(html.includes('Ghost'),false);
   assert.match(html,/SANDBOX – testni način/);assert.match(html,/href="\/sandbox\/login"/);
+  assert.match(html,/src="\/sandbox\/login\.js"/);
+  const csp=page.headers.get('content-security-policy')||'';
+  assert.equal(cspAllowsSandboxLoginScript(csp),true);
+  assert.match(csp,/script-src[^;]*'self'/);
   assert.equal(page.headers.get('x-robots-tag'),'noindex');
+  const loginJs=await fetch(base+'/sandbox/login.js');
+  assert.equal(loginJs.status,200);
+  assert.match(loginJs.headers.get('content-type')||'',/application\/javascript/i);
+  assert.match(loginJs.headers.get('content-type')||'',/charset=utf-8/i);
+  assert.equal(loginJs.headers.get('x-content-type-options'),'nosniff');
+  const loginSource=await loginJs.text();
+  assert.match(loginSource,/fetch\(['"]\/sandbox\/switch['"],\{method:'POST',credentials:'include',headers:\{'Content-Type':'application\/json','Accept':'application\/json'\},body:JSON\.stringify\(\{email:email\}\)\}/);
+  assert.match(loginSource,/localStorage\.removeItem\(['"]finance_token['"]\)/);
+  assert.match(loginSource,/localStorage\.setItem\(['"]jwt['"], data\.access_token\)/);
+  assert.match(loginSource,/localStorage\.setItem\(['"]me['"], JSON\.stringify\(data\.user\)\)/);
+  assert.match(loginSource,/window\.location\.assign\(['"]\/['"]\)/);
+  assert.match(loginSource,/textContent/);
+  assert.equal(loginSource.includes('innerHTML'),false);
+  assert.equal(loginSource.includes('SANDBOX – testni način'),false);
   const login=await fetch(base+'/sandbox/login',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({email:'jon-novak@example.invalid'})});
   assert.equal(login.status,200);
   const body=await login.json();
@@ -272,6 +300,17 @@ test('activated sandbox logs in by name, skips 2FA, shows the banner, and create
   assert.ok(stored['nova@example.invalid']);
   const switched=await fetch(base+'/sandbox/switch',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html'},body:'email='+encodeURIComponent('ana@example.invalid'),redirect:'manual'});
   assert.equal(switched.status,303);assert.equal(switched.headers.get('location'),'/');
+  const jsonSwitch=await fetch(base+'/sandbox/switch',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({email:'ana@example.invalid'})});
+  assert.equal(jsonSwitch.status,200);
+  const jsonBody=await jsonSwitch.json();
+  assert.equal(typeof jsonBody.access_token,'string');
+  assert.equal(jsonBody.user.email,'ana@example.invalid');
+  assert.equal(jsonBody.user.name,'Ana');
+  const jsonCookie=sessionCookie(jsonSwitch);
+  assert.match(jsonCookie,/housetech_session=/);
+  assert.equal(decodeURIComponent(jsonCookie.split('=')[1]),jsonBody.access_token);
+  const jsonSession=await fetch(base+'/auth/session',{headers:{cookie:jsonCookie}});
+  assert.equal((await jsonSession.json()).email,'ana@example.invalid');
   const switchedCookie=sessionCookie(switched);
   const switchedSession=await fetch(base+'/auth/session',{headers:{cookie:switchedCookie}});
   assert.equal((await switchedSession.json()).email,'ana@example.invalid');
