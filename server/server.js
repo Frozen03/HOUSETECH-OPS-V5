@@ -727,6 +727,98 @@ app.delete("/projects/:id", authRequired, requireRole(["Owner", "CEO"]), (req, r
   res.status(204).end();
 });
 
+// Virtual folders are derived from type/extension only. Nothing is written back to project.files.
+const PHOTO_FOLDER_EXT=new Set(['.jpg','.jpeg','.png','.webp','.heic','.gif','.mp4','.mov']);
+const PLAN_FOLDER_EXT=new Set(['.dwg','.dxf']);
+const THUMB_NAME=/^[0-9a-f-]{36}\.webp$/i;
+function itemExtension(item){
+  for(const raw of [item?.originalName,item?.filename,item?.name,item?.url]){
+    if(typeof raw!=='string'||!raw)continue;
+    const ext=path.extname(raw.split('?')[0].split('#')[0]).toLowerCase();
+    if(ext)return ext;
+  }
+  return '';
+}
+function virtualFolder(item){
+  const type=String(item?.type||item?.mime||'').toLowerCase().split(';')[0].trim();
+  const ext=itemExtension(item);
+  if(type.startsWith('image/')||type.startsWith('video/')||PHOTO_FOLDER_EXT.has(ext))return 'Fotografije';
+  if(PLAN_FOLDER_EXT.has(ext))return 'Načrti';
+  return 'Dokumenti';
+}
+function mediaIdOf(ph){
+  if(ph&&ph.id!=null&&String(ph.id)!=='')return String(ph.id);
+  if(typeof ph?.url!=='string')return '';
+  return crypto.createHash('sha256').update(ph.url).digest('hex').slice(0,32);
+}
+function insideDirectory(root,file){
+  const base=path.resolve(root);
+  const resolved=path.resolve(file);
+  const prefix=base.endsWith(path.sep)?base:base+path.sep;
+  return resolved.startsWith(prefix);
+}
+function forbiddenUploadSegment(segment){
+  const name=String(segment||'').toLowerCase();
+  return name.startsWith('finance')||name==='incoming'||name==='generated';
+}
+function resolveJournalUpload(raw){
+  if(typeof raw!=='string'||!raw.startsWith('/uploads/'))return null;
+  const value=raw.split('?')[0].split('#')[0];
+  if(value.includes('\\')||value.includes('\0'))return null;
+  let decoded;
+  try{decoded=decodeURIComponent(value);}catch{return null;}
+  if(decoded.includes('\\')||decoded.includes('\0')||decoded.includes('..'))return null;
+  let again;
+  try{again=decodeURIComponent(decoded);}catch{return null;}
+  if(again!==decoded||again.includes('\0')||again.includes('..')||again.includes('\\'))return null;
+  const normalized=path.posix.normalize(decoded);
+  if(!normalized.startsWith('/uploads/')||normalized.includes('..')||normalized.includes('\\')||normalized.includes('\0'))return null;
+  const relative=normalized.slice('/uploads/'.length).replace(/^\/+/,'');
+  if(!relative||relative.endsWith('/'))return null;
+  const segments=relative.split('/');
+  if(segments.some(seg=>!seg||seg==='.'||seg==='..'||forbiddenUploadSegment(seg)))return null;
+  const root=path.resolve(path.join(DATA_DIR,'uploads'));
+  const resolved=path.resolve(root,...segments);
+  if(!insideDirectory(root,resolved))return null;
+  const fromRoot=path.relative(root,resolved);
+  if(!fromRoot||fromRoot.startsWith('..')||path.isAbsolute(fromRoot)||fromRoot.includes('\0')||fromRoot.split(path.sep).some(forbiddenUploadSegment))return null;
+  return resolved;
+}
+function resolveJournalThumb(thumb){
+  if(typeof thumb!=='string'||thumb.includes('/')||thumb.includes('\\')||thumb.includes('\0')||thumb.includes('..'))return null;
+  if(path.basename(thumb)!==thumb||!THUMB_NAME.test(thumb))return null;
+  const root=path.resolve(path.join(DATA_DIR,'uploads-thumbs'));
+  const resolved=path.resolve(root,thumb);
+  if(!insideDirectory(root,resolved)||path.basename(resolved)!==thumb)return null;
+  return resolved;
+}
+function regularFile(file){
+  try{return !!file&&fs.statSync(file).isFile();}catch{return false;}
+}
+function projectMediaMatches(projectId,mid){
+  const matches=[];
+  for(const job of jobs){
+    if(job.projectId!==projectId||!Array.isArray(job.photos))continue;
+    for(const ph of job.photos){
+      if(ph&&typeof ph==='object'&&mediaIdOf(ph)===mid)matches.push({job,ph});
+    }
+  }
+  return matches;
+}
+function openProjectMedia(req,res){
+  const matches=projectMediaMatches(req.params.id,String(req.params.mid||''));
+  if(!matches.length){res.status(404).json({error:'Ni medija'});return null;}
+  const allowed=matches.find(item=>teamAccess.journal(req.user,item.job));
+  if(!allowed){res.status(403).json({error:'Ni dovoljenja.'});return null;}
+  return allowed.ph;
+}
+function sendProjectFile(res,file,{webp=false}={}){
+  res.set('X-Content-Type-Options','nosniff');
+  if(webp)res.type('image/webp');
+  else uploadPolicy.applyDownloadHeaders(res,file);
+  res.sendFile(file,err=>{if(err&&!res.headersSent)res.status(404).json({error:'Ni datoteke'});});
+}
+
 // MEDIA (slike/video) iz dnevnikov po projektu
 app.get("/projects/:id/media", authRequired, (req, res) => {
   const id = req.params.id;
@@ -734,15 +826,41 @@ app.get("/projects/:id/media", authRequired, (req, res) => {
     .filter(j => j.projectId === id&&teamAccess.journal(req.user,j))
     .flatMap(j => Array.isArray(j.photos) ? j.photos.map(ph => ({ ...ph, __jts: j.ts, __jmail: j.email })) : [])
     .filter(ph => typeof ph?.url === "string" && (((ph.type || ph.mime || "").startsWith("image/")) || ((ph.type || ph.mime || "").startsWith("video/"))))
-    .map(ph => ({
-      id: ph.id || crypto.randomUUID(),
-      url: ph.url,
-      type: ph.type || ph.mime || "image/*",
-      ts: ph.ts || ph.__jts || Date.now(),
-      by: ph.by || ph.__jmail || ""
-    }))
+    .map(ph => {
+      const mid=mediaIdOf(ph);
+      return {
+        id: mid,
+        url: ph.url,
+        type: ph.type || ph.mime || "image/*",
+        ts: ph.ts || ph.__jts || Date.now(),
+        by: ph.by || ph.__jmail || "",
+        thumbUrl: `/projects/${encodeURIComponent(id)}/media/${encodeURIComponent(mid)}/thumb`,
+        fullUrl: `/projects/${encodeURIComponent(id)}/media/${encodeURIComponent(mid)}`,
+        folder: virtualFolder(ph)
+      };
+    })
     .sort((a,b) => b.ts - a.ts);
   require('./paging').send(req,res,list);
+});
+
+app.get("/projects/:id/media/:mid/thumb", authRequired, (req, res) => {
+  const ph=openProjectMedia(req,res);
+  if(!ph)return;
+  const file=resolveJournalThumb(ph.thumb);
+  if(!regularFile(file))return res.status(404).json({error:'Ni sličice'});
+  sendProjectFile(res,file,{webp:true});
+});
+
+app.get("/projects/:id/media/:mid", authRequired, (req, res) => {
+  const ph=openProjectMedia(req,res);
+  if(!ph)return;
+  const file=resolveJournalUpload(ph.url);
+  if(!regularFile(file))return res.status(404).json({error:'Ni datoteke'});
+  let checked;
+  try{checked=uploadPolicy.checkUpload({originalname:path.basename(file),path:file});}
+  catch{return res.status(404).json({error:'Ni datoteke'});}
+  if(!checked.ok)return res.status(403).json({error:'UPLOAD_TYPE_DENIED'});
+  sendProjectFile(res,file);
 });
 
 function getProjectById(id){ return projects.find(p=>p.id===id); }
@@ -753,7 +871,7 @@ app.get("/projects/:id/files", authRequired, (req, res) => {
   const p = getProjectById(req.params.id);
   if(!p) return res.status(404).json({ error: "Ni projekta" });
   ensureProjFilesArray(p);
-  require('./paging').send(req,res,p.files);
+  require('./paging').send(req,res,p.files.map(file=>({...file,folder:virtualFolder(file)})));
 });
 
 // UPLOAD (managerji)
