@@ -74,6 +74,85 @@ function createThumbnail(srcPath, dataDir) {
   return enqueue(() => renderThumbnail(srcPath, dataDir));
 }
 
+const uploadThumbIndexes = new Map();
+
+function normalizeUploadUrl(url) {
+  if (typeof url !== 'string' || !url.startsWith('/uploads/')) return null;
+  if (url.includes('\\') || url.includes('\0') || url.includes('..')) return null;
+  let name = url.slice('/uploads/'.length);
+  if (!name || name.includes('/') || name.includes('?') || name.includes('#')) return null;
+  try { name = decodeURIComponent(name); } catch { return null; }
+  if (!name || name !== path.basename(name) || name.includes('/') || name.includes('\\') || name.includes('\0') || name.includes('..')) return null;
+  return '/uploads/' + name;
+}
+
+function indexFile(dataDir) {
+  return path.join(getThumbsDir(dataDir), 'index.json');
+}
+
+function indexKey(dataDir) {
+  return path.resolve(String(dataDir));
+}
+
+function loadUploadThumbIndex(dataDir) {
+  const key = indexKey(dataDir);
+  const cached = uploadThumbIndexes.get(key);
+  if (cached) return cached;
+  const map = new Map();
+  try {
+    const parsed = JSON.parse(fs.readFileSync(indexFile(dataDir), 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [rawUrl, rawThumb] of Object.entries(parsed)) {
+        const url = normalizeUploadUrl(rawUrl);
+        if (!url || typeof rawThumb !== 'string' || !THUMB_NAME_RE.test(rawThumb) || !resolveThumbPath(dataDir, rawThumb)) continue;
+        map.set(url, rawThumb);
+      }
+    }
+  } catch { /* missing or unreadable index */ }
+  uploadThumbIndexes.set(key, map);
+  return map;
+}
+
+function persistUploadThumbIndex(dataDir, map) {
+  const dir = getThumbsDir(dataDir);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = indexFile(dataDir);
+  const temporary = file + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
+  const body = {};
+  for (const key of [...map.keys()].sort()) body[key] = map.get(key);
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(body));
+    fs.renameSync(temporary, file);
+  } finally {
+    if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
+  }
+}
+
+function recordUploadThumb(dataDir, url, thumb) {
+  const normalized = normalizeUploadUrl(url);
+  if (!normalized || typeof thumb !== 'string' || !THUMB_NAME_RE.test(thumb) || !resolveThumbPath(dataDir, thumb)) return false;
+  const map = loadUploadThumbIndex(dataDir);
+  if (map.get(normalized) === thumb) return true;
+  map.set(normalized, thumb);
+  persistUploadThumbIndex(dataDir, map);
+  return true;
+}
+
+function lookupUploadThumb(dataDir, url) {
+  const normalized = normalizeUploadUrl(url);
+  if (!normalized) return null;
+  const thumb = loadUploadThumbIndex(dataDir).get(normalized);
+  if (typeof thumb !== 'string' || !THUMB_NAME_RE.test(thumb)) return null;
+  const resolved = resolveThumbPath(dataDir, thumb);
+  if (!resolved) return null;
+  try {
+    if (!fs.statSync(resolved).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return thumb;
+}
+
 function stripClientThumbs(obj) {
   const seen = new WeakSet();
   const walk = value => {
@@ -91,4 +170,4 @@ function stripClientThumbs(obj) {
   return obj;
 }
 
-module.exports = { getThumbsDir, THUMB_NAME_RE, resolveThumbPath, createThumbnail, stripClientThumbs };
+module.exports = { getThumbsDir, THUMB_NAME_RE, resolveThumbPath, createThumbnail, stripClientThumbs, recordUploadThumb, lookupUploadThumb };

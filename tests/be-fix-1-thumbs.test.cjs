@@ -3,6 +3,7 @@ const thumbs=require('../server/thumbnails');
 const repo=path.resolve(__dirname,'..');
 const STORED='11111111-2222-4333-8444-555555555555.webp';
 const FORGED='ffffffff-ffff-4fff-8fff-ffffffffffff.webp';
+const SPOOFED='00000000-0000-0000-0000-000000000000.webp';
 
 function freePort(){return new Promise((resolve,reject)=>{const server=net.createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const {port}=server.address();server.close(()=>resolve(port));});});}
 function heic(){const buf=Buffer.alloc(12);buf.writeUInt32BE(12,0);buf.write('ftyp',4);buf.write('heic',8);return buf;}
@@ -22,7 +23,7 @@ function walk(dir,acc=[]){
 test('thumbnail path checks reject traversal and client thumbs are stripped',()=>{
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'ht-thumb-path-'));
   try{
-    assert.deepEqual(Object.keys(thumbs).sort(),['THUMB_NAME_RE','createThumbnail','getThumbsDir','resolveThumbPath','stripClientThumbs']);
+    assert.deepEqual(Object.keys(thumbs).sort(),['THUMB_NAME_RE','createThumbnail','getThumbsDir','lookupUploadThumb','recordUploadThumb','resolveThumbPath','stripClientThumbs']);
     assert.equal(thumbs.getThumbsDir(data),path.join(data,'uploads-thumbs'));
     assert.equal(path.relative(path.join(data,'uploads'),thumbs.getThumbsDir(data)).startsWith('..'),true);
     assert.equal(thumbs.resolveThumbPath(data,'../x.webp'),null);
@@ -68,6 +69,56 @@ test('createThumbnail writes one bounded webp at a time and skips pdf, heic and 
     assert.equal(fs.existsSync(path.join(data,'thumbs')),false);
     assert.equal(fs.existsSync(path.join(data,'uploads')),false);
   }finally{fs.rmSync(data,{recursive:true,force:true});}
+});
+
+test('upload thumb index keeps server urls and ignores forged or missing thumbs',()=>{
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'ht-thumb-index-'));
+  const other=fs.mkdtempSync(path.join(os.tmpdir(),'ht-thumb-index-'));
+  const broken=fs.mkdtempSync(path.join(os.tmpdir(),'ht-thumb-index-'));
+  try{
+    assert.equal(thumbs.recordUploadThumb(data,'/uploads/a.jpg',STORED),true);
+    assert.equal(thumbs.lookupUploadThumb(data,'/uploads/a.jpg'),null);
+    fs.writeFileSync(path.join(thumbs.getThumbsDir(data),STORED),'webp');
+    assert.equal(thumbs.lookupUploadThumb(data,'/uploads/a.jpg'),STORED);
+    assert.equal(thumbs.lookupUploadThumb(data,'/uploads/a.jpg?spoof=1'),null);
+    assert.equal(thumbs.recordUploadThumb(data,'/uploads/../etc/passwd',STORED),false);
+    assert.equal(thumbs.recordUploadThumb(data,'/uploads/nested/a.jpg',STORED),false);
+    assert.equal(thumbs.recordUploadThumb(data,'https://evil.example/uploads/a.jpg',STORED),false);
+    assert.equal(thumbs.recordUploadThumb(data,'/uploads/a.jpg','../'+STORED),false);
+    assert.equal(thumbs.recordUploadThumb(data,'/uploads/a.jpg',SPOOFED.slice(0,-5)),false);
+    assert.equal(thumbs.recordUploadThumb(data,'/uploads/a.jpg',STORED),true);
+    const index=JSON.parse(fs.readFileSync(path.join(data,'uploads-thumbs','index.json'),'utf8'));
+    assert.deepEqual(index,{'/uploads/a.jpg':STORED});
+    assert.equal(fs.readdirSync(thumbs.getThumbsDir(data)).some(name=>name.endsWith('.tmp')),false);
+
+    fs.mkdirSync(thumbs.getThumbsDir(other),{recursive:true});
+    fs.writeFileSync(path.join(thumbs.getThumbsDir(other),STORED),'webp');
+    fs.writeFileSync(path.join(thumbs.getThumbsDir(other),'index.json'),JSON.stringify({
+      '/uploads/ok.jpg':STORED,
+      '/uploads/bad.jpg':'not-a-uuid.webp',
+      '/etc/passwd':STORED,
+      '/uploads/../x.jpg':STORED,
+      '/uploads/missing.jpg':FORGED,
+      '/uploads/%2e%2e/secret.jpg':STORED
+    }));
+    assert.equal(thumbs.lookupUploadThumb(other,'/uploads/ok.jpg'),STORED);
+    assert.equal(thumbs.lookupUploadThumb(other,'/uploads/a.jpg'),null);
+    assert.equal(thumbs.lookupUploadThumb(data,'/uploads/ok.jpg'),null);
+    assert.equal(thumbs.lookupUploadThumb(other,'/uploads/bad.jpg'),null);
+    assert.equal(thumbs.lookupUploadThumb(other,'/etc/passwd'),null);
+    assert.equal(thumbs.lookupUploadThumb(other,'/uploads/missing.jpg'),null);
+    assert.equal(thumbs.lookupUploadThumb(other,'/uploads/%2e%2e/secret.jpg'),null);
+
+    fs.mkdirSync(thumbs.getThumbsDir(broken),{recursive:true});
+    fs.writeFileSync(path.join(thumbs.getThumbsDir(broken),'index.json'),'{');
+    assert.equal(thumbs.lookupUploadThumb(broken,'/uploads/ok.jpg'),null);
+    fs.unlinkSync(path.join(data,'uploads-thumbs',STORED));
+    assert.equal(thumbs.lookupUploadThumb(data,'/uploads/a.jpg'),null);
+  }finally{
+    fs.rmSync(data,{recursive:true,force:true});
+    fs.rmSync(other,{recursive:true,force:true});
+    fs.rmSync(broken,{recursive:true,force:true});
+  }
 });
 
 test('postgres request lock skips /upload and /uploads downloads without detaching finance routes',async t=>{
@@ -206,7 +257,32 @@ test('uploads produce server thumbs, discard forged thumbs, and finance download
   const denied=await upload('/upload',owner,'photos',[{name:'page.html',bytes:Buffer.from('<html></html>'),type:'text/html'}]);
   assert.equal(denied.status,415);
   assert.deepEqual(denied.body,{error:'UPLOAD_TYPE_DENIED'});
-  assert.deepEqual(fs.readdirSync(path.join(data,'uploads-thumbs')).sort(),[wide.thumb,small.thumb].sort());
+  assert.deepEqual(fs.readdirSync(path.join(data,'uploads-thumbs')).sort(),[wide.thumb,small.thumb,'index.json'].sort());
+  const uploadIndex=JSON.parse(fs.readFileSync(path.join(data,'uploads-thumbs','index.json'),'utf8'));
+  assert.equal(uploadIndex[wide.url],wide.thumb);
+  assert.equal(uploadIndex[small.url],small.thumb);
+  assert.equal(Object.values(uploadIndex).includes(SPOOFED),false);
+  assert.equal(thumbs.lookupUploadThumb(data,wide.url),wide.thumb);
+
+  const fromUpload=await send('/jobs',owner,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:'p',activity:'Nova fotografija',hours:1,dateISO:'2026-12-02',photos:[{url:wide.url,name:'wide.png',thumb:SPOOFED}]})});
+  assert.equal(fromUpload.status,201,JSON.stringify(fromUpload.body));
+  assert.equal(fromUpload.body.photos.length,1);
+  assert.equal(fromUpload.body.photos[0].url,wide.url);
+  assert.equal(fromUpload.body.photos[0].thumb,wide.thumb);
+  assert.notEqual(fromUpload.body.photos[0].thumb,SPOOFED);
+  const fromUploadDisk=JSON.parse(fs.readFileSync(path.join(data,'jobs.json'),'utf8')).find(job=>job.id===fromUpload.body.id);
+  assert.equal(fromUploadDisk.photos[0].thumb,wide.thumb);
+  assert.equal(fs.existsSync(path.join(data,'uploads-thumbs',SPOOFED)),false);
+
+  const added=await send('/jobs/'+fromUpload.body.id,owner,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({activity:'Nova fotografija',hours:2,photos:[{url:wide.url,name:'wide.png',thumb:SPOOFED},{url:small.url,name:'small.jpg',thumb:SPOOFED}]})});
+  assert.equal(added.status,200,JSON.stringify(added.body));
+  assert.equal(added.body.photos[0].thumb,wide.thumb);
+  assert.equal(added.body.photos[1].url,small.url);
+  assert.equal(added.body.photos[1].thumb,small.thumb);
+  assert.notEqual(added.body.photos[1].thumb,SPOOFED);
+  const addedDisk=JSON.parse(fs.readFileSync(path.join(data,'jobs.json'),'utf8')).find(job=>job.id===fromUpload.body.id);
+  assert.equal(addedDisk.photos[0].thumb,wide.thumb);
+  assert.equal(addedDisk.photos[1].thumb,small.thumb);
 
   const projectFiles=await upload('/projects/p/files',owner,'file',[
     {name:'plan.png',bytes:png,type:'image/png'},

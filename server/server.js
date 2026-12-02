@@ -2284,7 +2284,8 @@ function restoreStoredThumbs(incoming, existing) {
   const list = Array.isArray(incoming) ? incoming : [];
   for (const item of list) {
     if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.url !== 'string') continue;
-    const thumb = stored.get(item.url);
+    // Client thumbs are already stripped. Prior journal photos win; otherwise the upload index.
+    const thumb = stored.get(item.url) || thumbnails.lookupUploadThumb(DATA_DIR, item.url);
     if (thumb) item.thumb = thumb;
   }
   return list;
@@ -2482,10 +2483,14 @@ app.delete("/jobs/:id", authRequired, (req, res) => {
 app.post("/upload", authRequired, upload.array("photos", 10), async (req, res) => {
   const files = [];
   for (const f of req.files || []) {
-    const item = { url: `/uploads/${f.filename}`, name: f.originalname || f.filename, size: f.size, mime: f.mimetype };
+    const fileUrl = `/uploads/${f.filename}`;
+    const item = { url: fileUrl, name: f.originalname || f.filename, size: f.size, mime: f.mimetype };
     try {
       const generated = await thumbnails.createThumbnail(f.path, DATA_DIR);
-      if (generated?.thumb) item.thumb = generated.thumb;
+      if (generated?.thumb) {
+        item.thumb = generated.thumb;
+        thumbnails.recordUploadThumb(DATA_DIR, fileUrl, generated.thumb);
+      }
     } catch {}
     files.push(item);
   }
