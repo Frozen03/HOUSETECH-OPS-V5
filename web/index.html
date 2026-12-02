@@ -474,6 +474,15 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 #tab-projects .projects-overview-panel.col-span-full,
 #tab-projects .projects-overview-panel.projects-overview-full{grid-column:1 / -1;width:100%;max-width:none;min-width:0}
 #tab-projects.projects-create-hidden #prSummaryGrid{width:100%}
+.project-team-section{grid-column:1 / -1;min-width:0}
+.project-team-heading{margin:.35rem 0 .75rem;font-size:1.05rem;font-weight:750;color:var(--text)}
+.project-team-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1rem}
+.project-team-badge{display:inline-flex;max-width:100%;margin-top:.4rem;padding:.12rem .55rem;border:1px solid var(--border);border-radius:999px;font-size:.75rem;font-weight:650;line-height:1.3;color:var(--muted);background:transparent}
+.project-other-team-banner{margin:0 0 .9rem;padding:.6rem .8rem;border:1px solid var(--border);border-radius:.75rem;background:var(--panel);color:var(--muted);font-size:.92rem}
+#pmProjectTodos{margin:0 0 1rem}
+#pmProjectTodoList{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:.45rem}
+#pmProjectTodoList label{display:flex;align-items:flex-start;gap:.6rem;color:var(--text)}
+.todo-other-team-note{list-style:none}
 </style>
 <link rel="stylesheet" href="./day-theme.css">
 <script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script><script src="./team-admin.js"></script><script src="./missing-journals.js"></script>
@@ -823,9 +832,14 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
     <div class="w-full sm:max-w-4xl card relative rounded-t-2xl sm:rounded-2xl max-h-[90vh] overflow-y-auto">
       <button class="absolute right-3 top-3 btn btn-outline !py-1 !px-2" style="z-index:10;" onclick="closeProjectModal()"><i class="fas fa-times"></i></button>
       <h3 id="pmTitle" class="text-lg font-semibold mb-3"><i class="fas fa-folder-open mr-2 text-blue-500"></i></h3>
+      <p id="pmOtherTeamBanner" class="project-other-team-banner hidden" role="status"></p>
       <div class="flex items-center gap-2 mb-4">
         <span id="pmProjectStatus"></span>
         <button id="pmCompleteProject" type="button" class="btn btn-outline hidden"></button>
+      </div>
+      <div id="pmProjectTodos" class="hidden">
+        <h4 class="font-semibold mb-2"><i class="fas fa-list-check mr-2 text-blue-500" aria-hidden="true"></i>To-Do</h4>
+        <ul id="pmProjectTodoList"></ul>
       </div>
 
       <div id="projObjectsWrap" class="mb-4 hidden">
@@ -1215,7 +1229,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
           <select id="todoProject"></select>
           <label class="block text-sm mb-1 mt-2">Objekt</label><select id="todoObject"><option value="">Celoten projekt</option></select>
         </div>
-        <div class="md:col-span-3">
+        <div class="md:col-span-3" id="todoCreateText">
           <label class="block text-sm mb-1">Nova naloga</label>
           <input id="todoText" placeholder="Vpiši nalogo…" />
         </div>
@@ -1226,7 +1240,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         <option value="accountant">📒 Računovodja</option>
         </select>
         </div>
-        <div class="md:col-span-1">
+        <div class="md:col-span-1" id="todoCreatePriority">
           <label class="block text-sm mb-1">Prioriteta</label>
           <select id="todoPriority">
             <option value="Nizka">Nizka</option>
@@ -1236,11 +1250,12 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
         </div>
       </div>
 
-      <div class="flex justify-end mb-3">
+      <div class="flex justify-end mb-3" id="todoCreateActions">
         <button id="todoAdd" class="btn btn-primary">
           <i class="fas fa-plus"></i> Dodaj
         </button>
       </div>
+      <p id="todoOtherTeamNote" class="project-other-team-banner hidden" role="status"></p>
     </div>
 
     <!-- 🔹 Seznam ToDojev -->
@@ -2945,7 +2960,7 @@ async function loadBootstrapData(){
 function renderProjects(){
   const cp=document.getElementById("currentProject"), lp=document.getElementById("logProject");
   const todoSelect=document.getElementById('todoProject'),previousTodo=todoSelect?.value;
-  for(const select of [cp,lp,todoSelect])if(select){const previous=select.value;select.innerHTML='<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');select.value=projects.some(p=>p.id===previous)?previous:'';}
+  for(const select of [cp,lp,todoSelect]) fillProjectChoices(select, 'Izberi projekt');
   fillTodoObjects();
   if(todoSelect&&previousTodo!==todoSelect.value&&todoInit)loadTodos();
   const rp=document.getElementById('repProject'); if (rp){ rp.innerHTML = '<option value="">Vsi</option>' + projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join(''); }
@@ -2971,11 +2986,44 @@ function renderJournalsFilters(){
 }
 
 function fillProjectsSelect(id){
-  const sel = document.getElementById(id);
-  if (!sel) return;
-  const previous=sel.value;
-  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
-  sel.value=projects.some(p=>p.id===previous)?previous:'';
+  fillProjectChoices(document.getElementById(id), 'Izberi projekt');
+}
+function projectIsMine(project){
+  return !project || project.myTeam !== false;
+}
+function fillProjectChoices(select, blankLabel){
+  if(!select) return;
+  const previous = select.value;
+  const list = Array.isArray(projects) ? projects : [];
+  select.textContent = '';
+  const blank = document.createElement('option');
+  blank.value = '';
+  blank.textContent = blankLabel || 'Izberi projekt';
+  select.appendChild(blank);
+  const addOption = (parent, project) => {
+    const option = document.createElement('option');
+    option.value = project.id == null ? '' : String(project.id);
+    option.textContent = project.name == null ? '' : String(project.name);
+    parent.appendChild(option);
+  };
+  const mine = list.filter(project => project && project.myTeam !== false);
+  const other = list.filter(project => project && project.myTeam === false);
+  if(mine.length && other.length){
+    const ownGroup = document.createElement('optgroup');
+    ownGroup.label = 'Moji projekti';
+    ownGroup.setAttribute('label', 'Moji projekti');
+    mine.forEach(project => addOption(ownGroup, project));
+    const otherGroup = document.createElement('optgroup');
+    otherGroup.label = 'Ostali projekti';
+    otherGroup.setAttribute('label', 'Ostali projekti');
+    other.forEach(project => addOption(otherGroup, project));
+    select.appendChild(ownGroup);
+    select.appendChild(otherGroup);
+  }else{
+    list.forEach(project => addOption(select, project));
+  }
+  const ids = list.map(project => project && project.id != null ? String(project.id) : '');
+  select.value = ids.includes(String(previous)) ? previous : '';
 }
 
 
@@ -3971,6 +4019,101 @@ function projectStatusLabel(state){
   return { text:"Aktiven", cls:"badge badge-primary" };
 }
 
+function projectTeamNames(project){
+  const teams = Array.isArray(window.planningTeams) ? window.planningTeams : [];
+  const ids = Array.isArray(project?.teamIds) ? project.teamIds : [];
+  const names = [];
+  for(const id of ids){
+    const team = teams.find(item => item && item.id === id);
+    if(team && team.name) names.push(String(team.name));
+  }
+  return names;
+}
+function buildProjectCard(project, stats){
+  const total = Number(stats?.total) || 0;
+  const done = Number(stats?.done) || 0;
+  const percent = total ? Math.round((done / total) * 100) : 0;
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.dataset.projectId = project.id == null ? '' : String(project.id);
+  card.className = 'border rounded-lg p-4 hover:shadow-md transition-shadow cursor-pointer project-card bg-slate-900/60 border-slate-700 text-left';
+  const top = document.createElement('div');
+  top.className = 'flex items-start justify-between mb-3 gap-2';
+  const info = document.createElement('div');
+  info.className = 'min-w-0';
+  const heading = document.createElement('h3');
+  heading.className = 'font-semibold truncate';
+  heading.textContent = project.name || '';
+  info.appendChild(heading);
+  if(project.address){
+    const address = document.createElement('p');
+    address.className = 'text-xs sm:text-sm opacity-70 truncate';
+    address.textContent = project.address;
+    info.appendChild(address);
+  }
+  if(project.myTeam === false){
+    const teamBadge = document.createElement('span');
+    teamBadge.className = 'project-team-badge';
+    const names = projectTeamNames(project);
+    teamBadge.textContent = names.length ? names.join(', ') : 'Druga ekipa';
+    info.appendChild(teamBadge);
+  }
+  const status = projectStatusLabel(getProjectState(project));
+  const stateBadge = document.createElement('span');
+  stateBadge.className = status.cls;
+  stateBadge.textContent = status.text;
+  top.appendChild(info);
+  top.appendChild(stateBadge);
+  card.appendChild(top);
+  const meta = document.createElement('div');
+  meta.className = 'flex items-center justify-between text-xs sm:text-sm';
+  const count = document.createElement('span');
+  count.textContent = total ? (total + ' zadolžitev') : 'Ni zadolžitev';
+  const pct = document.createElement('span');
+  pct.textContent = percent + '%';
+  meta.appendChild(count);
+  meta.appendChild(pct);
+  card.appendChild(meta);
+  const track = document.createElement('div');
+  track.className = 'mt-2 h-2 bg-gray-700/60 rounded-full overflow-hidden';
+  const bar = document.createElement('div');
+  bar.className = 'h-full bg-green-500';
+  bar.style.width = percent + '%';
+  track.appendChild(bar);
+  card.appendChild(track);
+  card.addEventListener('click', () => openProjectModal(project.id, project.name));
+  return card;
+}
+function layoutProjectCards(summary, list, statsById){
+  if(!summary) return;
+  summary.textContent = '';
+  const rows = Array.isArray(list) ? list : [];
+  const mine = rows.filter(project => project && project.myTeam !== false);
+  const other = rows.filter(project => project && project.myTeam === false);
+  const addCards = (grid, items) => {
+    for(const project of items) grid.appendChild(buildProjectCard(project, statsById && statsById.get ? statsById.get(project.id) : null));
+  };
+  if(mine.length && other.length){
+    const addSection = (title, items) => {
+      const section = document.createElement('section');
+      section.className = 'project-team-section';
+      const heading = document.createElement('h3');
+      heading.className = 'project-team-heading';
+      heading.textContent = title;
+      const grid = document.createElement('div');
+      grid.className = 'project-team-grid';
+      section.appendChild(heading);
+      section.appendChild(grid);
+      addCards(grid, items);
+      summary.appendChild(section);
+    };
+    addSection('Moji projekti', mine);
+    addSection('Ostali projekti', other);
+    return;
+  }
+  addCards(summary, rows);
+}
+
 async function renderProjectsPanel(){
   // naloži projekte
   prCache = await htPageRows('projects','/projects?state='+encodeURIComponent(prFilter),'prSummaryGrid',renderProjectsPanel);
@@ -3999,54 +4142,21 @@ async function renderProjectsPanel(){
   }
   if (empty) empty.classList.add('hidden');
 
-  // KARTICE PROJEKTOV – ENOTEN SEZNAM (NEOMEJENO projektov)
+  const statsById = new Map();
   for (const p of filtered){
     let stats={total:0,done:0};
     try{
       const data = await fetchJSON(`/projects/${encodeURIComponent(p.id)}/todos`);
-      if (Array.isArray(data)) todos = data;
+      if (Array.isArray(data)){
+        todos = data;
+        stats={total:data.length,done:data.filter(item=>item&&item.done).length};
+      }
     }catch(e){
       stats={total:0,done:0};
     }
-
-    const total   = stats.total;
-    const done    = stats.done;
-    const percent = total ? Math.round((done / total) * 100) : 0;
-
-    const state  = getProjectState(p);
-    const status = projectStatusLabel(state);
-
-    const card = document.createElement('button');
-    card.type = "button";
-    card.dataset.projectId=p.id;
-    card.className =
-      "border rounded-lg p-4 hover:shadow-md transition-shadow cursor-pointer " +
-      "project-card bg-slate-900/60 border-slate-700 text-left";
-
-    card.innerHTML = `
-      <div class="flex items-start justify-between mb-3">
-        <div class="min-w-0">
-          <h3 class="font-semibold truncate">${escapeHtml(p.name)}</h3>
-          ${
-            p.address
-              ? `<p class="text-xs sm:text-sm opacity-70 truncate">${escapeHtml(p.address)}</p>`
-              : ""
-          }
-        </div>
-        <span class="${status.cls}">${status.text}</span>
-      </div>
-      <div class="flex items-center justify-between text-xs sm:text-sm">
-        <span>${total ? `${total} zadolžitev` : "Ni zadolžitev"}</span>
-        <span>${percent}%</span>
-      </div>
-      <div class="mt-2 h-2 bg-gray-700/60 rounded-full overflow-hidden">
-        <div class="h-full bg-green-500" style="width:${percent}%;"></div>
-      </div>
-    `;
-
-    card.onclick = ()=>openProjectModal(p.id, p.name);
-    summary.appendChild(card);
+    statsById.set(p.id, stats);
   }
+  layoutProjectCards(summary, filtered, statsById);
 }
 
 async function renderProjectSummaries(){
@@ -4112,17 +4222,85 @@ async function renderProjectSummaries(){
 }
   
 
+function syncProjectModalAccess(project){
+  const other = project?.myTeam === false;
+  const banner = document.getElementById('pmOtherTeamBanner');
+  if(banner){
+    banner.classList.toggle('hidden', !other);
+    banner.textContent = other ? 'Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo' : '';
+  }
+  document.getElementById('projUploadWrap')?.classList.toggle('hidden', other || !isOwnerCeoVodja());
+  document.getElementById('projObjectAddBtn')?.classList.toggle('hidden', other || !isOwnerOrCeo());
+  document.getElementById('projObjectsWrap')?.classList.toggle('hidden', other || !isOwnerOrCeo());
+  const uploadInput = document.getElementById('projUploadInput');
+  const uploadBtn = document.getElementById('projUploadBtn');
+  if(uploadInput) uploadInput.disabled = !!other;
+  if(uploadBtn) uploadBtn.disabled = !!other;
+  const complete = document.getElementById('pmCompleteProject');
+  if(complete) complete.classList.toggle('hidden', other || !isOwnerOrCeo());
+  const todos = document.getElementById('pmProjectTodos');
+  if(todos) todos.classList.toggle('hidden', !other);
+  const list = document.getElementById('pmProjectTodoList');
+  if(!other && list) list.textContent = '';
+  if(other && project?.id) renderProjectModalTodos(project.id);
+}
+async function renderProjectModalTodos(projectId){
+  const list = document.getElementById('pmProjectTodoList');
+  if(!list) return;
+  const version = (renderProjectModalTodos.version = (renderProjectModalTodos.version || 0) + 1);
+  list.textContent = '';
+  const loading = document.createElement('li');
+  loading.textContent = 'Nalagam naloge …';
+  list.appendChild(loading);
+  let rows = [];
+  try{
+    rows = await fetchJSON('/projects/' + encodeURIComponent(projectId) + '/todos', { toastError:false });
+  }catch(e){
+    if(version !== renderProjectModalTodos.version || prOpenId !== projectId) return;
+    list.textContent = '';
+    const err = document.createElement('li');
+    err.textContent = 'To-Do ni na voljo.';
+    list.appendChild(err);
+    return;
+  }
+  if(version !== renderProjectModalTodos.version || prOpenId !== projectId) return;
+  list.textContent = '';
+  if(!Array.isArray(rows) || !rows.length){
+    const empty = document.createElement('li');
+    empty.textContent = 'Ni nalog.';
+    list.appendChild(empty);
+    return;
+  }
+  for(const todo of rows){
+    const item = document.createElement('li');
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = !!todo.done;
+    const locked = !!(todo.done && window.HTTodoPolicy && !HTTodoPolicy.canReopen(todo, Date.now(), me));
+    box.disabled = locked;
+    box.addEventListener('change', () => {
+      toggleTodo(projectId, todo.id, box.checked).then(() => {
+        if(prOpenId === projectId) renderProjectModalTodos(projectId);
+      });
+    });
+    const text = document.createElement('span');
+    text.textContent = todo.text || '';
+    if(todo.done) text.className = 'todo-row-title-done';
+    label.appendChild(box);
+    label.appendChild(text);
+    item.appendChild(label);
+    list.appendChild(item);
+  }
+}
 async function openProjectModal(id, name){
   prOpenId = id;
   projFolder = 'Vse';
   document.querySelectorAll(".project-card").forEach(c=>c.classList.toggle("project-selected",c.dataset.projectId===String(id)));
-  document.getElementById('pmTitle').innerText = name;
+  const title = document.getElementById('pmTitle');
+  if(title) title.textContent = name == null ? '' : String(name);
   document.getElementById('projectModal').classList.remove('hidden');
   renderProjectStatusControls();
-
-  // upload + objekti vidni samo managerjem
-  document.getElementById('projUploadWrap').classList.toggle('hidden', !isOwnerCeoVodja());
-  document.getElementById('projObjectsWrap')?.classList.toggle('hidden', !isOwnerOrCeo());
   renderProjectObjects();
 
   await refreshProjectMediaAndFiles();
@@ -4131,15 +4309,15 @@ async function openProjectModal(id, name){
 function renderProjectStatusControls(){
   const project = projects.find(p=>p.id===prOpenId) || prCache.find(p=>p.id===prOpenId);
   const button = document.getElementById('pmCompleteProject');
-  if (!project) { button.classList.add('hidden'); return; }
+  if (!project) { button.classList.add('hidden'); syncProjectModalAccess(null); return; }
   const done = getProjectState(project)==='done';
   const status = projectStatusLabel(getProjectState(project));
   const label = document.getElementById('pmProjectStatus');
   label.textContent = status.text;
   label.className = status.cls;
-  button.classList.toggle('hidden', !isOwnerOrCeo());
   button.textContent = done ? 'Ponovno odpri' : 'Zaključi projekt';
   button.onclick = ()=>admToggleComplete(project.id, !done);
+  syncProjectModalAccess(project);
 }
 
 function renderProjectObjects(){
@@ -4568,7 +4746,8 @@ async function refreshProjectMediaAndFiles(){
     row.appendChild(icon);
     row.appendChild(meta);
     card.appendChild(row);
-    if(isOwnerCeoVodja()){
+    const managedProject = (Array.isArray(projects) ? projects : []).find(p=>p.id===prOpenId) || (Array.isArray(prCache) ? prCache : []).find(p=>p.id===prOpenId);
+    if(isOwnerCeoVodja() && managedProject?.myTeam !== false){
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn btn-outline !py-1';
@@ -4623,7 +4802,8 @@ async function downloadProjectFile(item){
 }
 document.getElementById('projUploadBtn')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
   const inp = document.getElementById('projUploadInput');
-  if(!prOpenId || !inp.files?.length) return;
+  const managedProject = (Array.isArray(projects) ? projects : []).find(p=>p.id===prOpenId) || (Array.isArray(prCache) ? prCache : []).find(p=>p.id===prOpenId);
+  if(!prOpenId || managedProject?.myTeam===false || !inp.files?.length) return;
   const fd = new FormData();
   await appendOptimizedFiles(fd, 'file', inp.files);
   try {
@@ -4645,6 +4825,8 @@ document.addEventListener('keydown', event => {
 });
 
 async function deleteProjectFile(fid){
+  const managedProject = (Array.isArray(projects) ? projects : []).find(p=>p.id===prOpenId) || (Array.isArray(prCache) ? prCache : []).find(p=>p.id===prOpenId);
+  if(managedProject?.myTeam===false) return;
   if(!confirm("Izbrišem datoteko?")) return;
   await fetchJSON(`/projects/${encodeURIComponent(prOpenId)}/files/${encodeURIComponent(fid)}`, { method:'DELETE' });
   toast("Izbrisano.");
@@ -4823,6 +5005,7 @@ if (wrap) wrap.style.display = isOwnerOrCeo() ? 'block' : 'none';
     const txt  = document.getElementById('todoText').value.trim();
     const prio = document.getElementById('todoPriority').value || 'Srednja';
     if(!pid || !txt) return;
+    if((projects||[]).find(p=>p.id===pid)?.myTeam===false) return;
 
     const body = {
   text: txt,
@@ -4846,13 +5029,15 @@ const r = await fetchJSON(`/projects/${encodeURIComponent(pid)}/todos`, {
     try { await loadTodayInfo(me.email); } catch {}
   },'ops:add-todo'));
 
-  document.getElementById('todoProject').addEventListener('change',()=>{fillTodoObjects(false);loadTodos();});
+  document.getElementById('todoProject').addEventListener('change',()=>{fillTodoObjects(false);syncOtherTeamTodoControls();loadTodos();});
+  syncOtherTeamTodoControls();
   document.getElementById('todoObject').addEventListener('change',loadTodos);
   loadTodos();
 }
 
 let todoEditRows=[],todoEditTask=null,todoEditSaving=false;
 function editTodo(projectId,tid){
+  if((projects||[]).find(p=>p.id===projectId)?.myTeam===false)return;
   if(!HTTodoPolicy.canEdit(me))return;
   if(todoEditSaving)return;
   const task=todoEditRows.find(t=>t.id===tid&&t.projectId===projectId);
@@ -4894,11 +5079,52 @@ document.getElementById('todoEditForm').addEventListener('submit',async event=>{
   if(saved){closeTodoEditor();await loadTodos();try{await loadTodayInfo(me.email);}catch{}toast('Naloga je posodobljena.');}
 });
 
+function syncOtherTeamTodoControls(){
+  const project = (projects||[]).find(p => p.id === document.getElementById('todoProject')?.value);
+  const other = project?.myTeam === false;
+  document.getElementById('todoCreateText')?.classList.toggle('hidden', !!other);
+  document.getElementById('todoCreatePriority')?.classList.toggle('hidden', !!other);
+  document.getElementById('todoCreateActions')?.classList.toggle('hidden', !!other);
+  const text = document.getElementById('todoText');
+  const add = document.getElementById('todoAdd');
+  const priority = document.getElementById('todoPriority');
+  if(text) text.disabled = !!other;
+  if(add) add.disabled = !!other;
+  if(priority) priority.disabled = !!other;
+  const audience = document.getElementById('todoAudienceWrap');
+  if(audience) audience.style.display = other ? 'none' : (isOwnerOrCeo() ? 'block' : 'none');
+  const note = document.getElementById('todoOtherTeamNote');
+  if(note){
+    note.classList.toggle('hidden', !other);
+    note.textContent = other ? 'Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo' : '';
+  }
+}
+function markOtherTeamTodoList(listEl, project){
+  if(!listEl || !project || project.myTeam !== false) return;
+  const names = typeof projectTeamNames === 'function' ? projectTeamNames(project) : [];
+  const label = names.length ? names.join(', ') : 'Druga ekipa';
+  const note = document.createElement('li');
+  note.className = 'todo-other-team-note';
+  const badge = document.createElement('span');
+  badge.className = 'project-team-badge';
+  badge.textContent = label;
+  note.appendChild(badge);
+  if(listEl.firstChild) listEl.insertBefore(note, listEl.firstChild);
+  else listEl.appendChild(note);
+  const rows = typeof listEl.querySelectorAll === 'function' ? listEl.querySelectorAll('.todo-row') : [];
+  for(const row of rows){
+    const flag = document.createElement('span');
+    flag.className = 'project-team-badge';
+    flag.textContent = label;
+    row.appendChild(flag);
+  }
+}
 async function loadTodos(){
   const version=loadTodos.version=(loadTodos.version||0)+1;
   const listEl = document.getElementById("todoList");
   const sel    = document.getElementById("todoProject");
   if (!listEl || !sel) return;
+  syncOtherTeamTodoControls();
 
   const pid = sel.value;
   const selectedObject=document.getElementById('todoObject').value;
@@ -4923,11 +5149,14 @@ async function loadTodos(){
     return;
   }
   if(!isCurrent())return;
-  const canDelete = isOwnerCeoVodja();   // samo Owner/CEO/vodja brišejo
+  const selectedProject = (projects||[]).find(p=>p.id===pid);
+  const otherTeam = selectedProject?.myTeam === false;
+  const canDelete = isOwnerCeoVodja() && !otherTeam;
   todoEditRows=Array.isArray(data)?data:[];
 
   if (!Array.isArray(data) || !data.length){
     listEl.innerHTML = `<li class="text-muted">Ni nalog.</li>`;
+    markOtherTeamTodoList(listEl, selectedProject);
     return;
   }
 
@@ -4958,13 +5187,14 @@ async function loadTodos(){
           </span>
         </label>
         <div class="todo-row-actions">
-          ${HTTodoPolicy.canEdit(me)?`<button type="button" class="todo-row-edit" title="Uredi nalogo" onclick="editTodo('${pid}','${t.id}')"><i class="fas fa-pen" aria-hidden="true"></i><span>Uredi</span></button>`:``}
+          ${!otherTeam && HTTodoPolicy.canEdit(me)?`<button type="button" class="todo-row-edit" title="Uredi nalogo" onclick="editTodo('${pid}','${t.id}')"><i class="fas fa-pen" aria-hidden="true"></i><span>Uredi</span></button>`:``}
           ${canDelete ? `<select aria-label="Objekt naloge" class="todo-object-select" onchange="setTodoObject('${pid}','${t.id}',this.value)"><option value="">Celoten projekt</option>${(projects.find(p=>p.id===pid)?.objects||[]).map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===t.objectId?'selected':''}>${escapeHtml(o.name)}</option>`).join('')}</select><button type="button" class="todo-row-delete" title="Izbriši nalogo" aria-label="Izbriši nalogo" onclick="deleteTodo('${pid}','${t.id}')"><i class="fas fa-trash" aria-hidden="true"></i></button>` : ""}
         </div>
       </li>`;
   };
 
   listEl.innerHTML = [...open, ...done].map(renderItem).join("");
+  markOtherTeamTodoList(listEl, selectedProject);
 }
 
 async function toggleTodo(projectId, tid, done){
@@ -4976,9 +5206,10 @@ async function toggleTodo(projectId, tid, done){
   } catch(e) { toast(e.message,true); }
   await loadTodos();
 }
-async function setTodoObject(projectId,tid,objectId){try{await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(tid)}`,{method:'PATCH',body:{objectId}});await loadTodos();}catch(e){toast(e.message,true);}}
+async function setTodoObject(projectId,tid,objectId){if((projects||[]).find(p=>p.id===projectId)?.myTeam===false)return;try{await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(tid)}`,{method:'PATCH',body:{objectId}});await loadTodos();}catch(e){toast(e.message,true);}}
 
 async function deleteTodo(projectId, tid){
+  if((projects||[]).find(p=>p.id===projectId)?.myTeam===false)return;
   if(!confirm('Izbris To-Do naloge?')) return;
   await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos/${encodeURIComponent(tid)}`, {
     method:'DELETE'
@@ -4995,7 +5226,7 @@ let qjPrefill = { projectId: null, activity: '' };
 function qjOpen(projectId, activity){
   // napolni projekte kot na glavni formi
   const sel = document.getElementById('qjProject');
-  sel.innerHTML = '<option value="">Izberi projekt</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+  fillProjectChoices(sel, 'Izberi projekt');
   sel.value = projectId || '';
   qjObjectData={}; renderObjectPicker('qj', sel.value);
 

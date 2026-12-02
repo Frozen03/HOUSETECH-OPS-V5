@@ -1053,3 +1053,191 @@ test('EVI-E4 gives Projekti the full row when the create panel is hidden', ()=>{
   assert.equal(overview.classList.contains('projects-overview-full'), false);
   assert.equal(overview.classList.contains('lg:col-span-2'), true);
 });
+
+test('EVI-P2 splits own and other-team projects and keeps other-team writes off', async ()=>{
+  const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
+  function slice(source, start, end){
+    const from=source.indexOf(start);
+    const to=source.indexOf(end, from+start.length);
+    assert.ok(from>=0 && to>from, start);
+    return source.slice(from, to);
+  }
+  const choices=slice(html, 'function fillProjectChoices', 'function setDefaultRange');
+  const cards=slice(html, 'function buildProjectCard', 'function layoutProjectCards');
+  const layout=slice(html, 'function layoutProjectCards', 'async function renderProjectsPanel');
+  const modal=slice(html, 'function syncProjectModalAccess', 'async function renderProjectModalTodos');
+  const modalTodos=slice(html, 'async function renderProjectModalTodos', 'async function openProjectModal');
+  const controls=slice(html, 'function syncOtherTeamTodoControls', 'function markOtherTeamTodoList');
+  const badges=slice(html, 'function markOtherTeamTodoList', 'async function loadTodos');
+  for(const block of [choices, cards, layout, modal, modalTodos, controls, badges]){
+    assert.doesNotMatch(block, /innerHTML|insertAdjacentHTML/);
+    assert.match(block, /textContent/);
+  }
+  assert.match(choices, /createElement\('optgroup'\)/);
+  assert.match(choices, /Moji projekti/);
+  assert.match(choices, /Ostali projekti/);
+  assert.match(html, /fillProjectChoices\(sel, 'Izberi projekt'\)/);
+  assert.match(html, /fillProjectChoices\(select, 'Izberi projekt'\)/);
+  assert.match(modal, /Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo/);
+  assert.match(controls, /todoAdd/);
+  assert.match(controls, /disabled/);
+  assert.match(html, /!otherTeam && HTTodoPolicy\.canEdit\(me\)/);
+  assert.match(html, /managedProject\?\.myTeam !== false/);
+  assert.match(html, /myTeam===false\)return/);
+
+  function element(tag){
+    const node={tag, className:'', value:'', type:'', checked:false, disabled:false, dataset:{}, style:{}, attrs:{}, children:[], _text:'', label:'', parent:null};
+    node.classList={
+      _set:new Set(),
+      toggle(name, on){const next=on===undefined?!this._set.has(name):!!on; if(next)this._set.add(name); else this._set.delete(name); return next;},
+      contains(name){return this._set.has(name);},
+      add(name){this._set.add(name);},
+      remove(name){this._set.delete(name);}
+    };
+    node.appendChild=child=>{node.children.push(child); child.parent=node; return child;};
+    node.setAttribute=(name, value)=>{node.attrs[name]=String(value); if(name==='label') node.label=String(value);};
+    node.getAttribute=name=>node.attrs[name];
+    node.addEventListener=()=>{};
+    node.insertBefore=(child, ref)=>{
+      const index=node.children.indexOf(ref);
+      if(index<0) node.children.push(child); else node.children.splice(index, 0, child);
+      child.parent=node;
+      return child;
+    };
+    node.querySelectorAll=selector=>{
+      const cls=selector.startsWith('.')?selector.slice(1):'';
+      const found=[];
+      const walk=item=>{
+        if(cls && String(item.className).split(/\s+/).includes(cls)) found.push(item);
+        item.children.forEach(walk);
+      };
+      node.children.forEach(walk);
+      return found;
+    };
+    Object.defineProperty(node, 'textContent', {get(){return this._text;}, set(value){this._text=String(value??''); this.children=[];}});
+    Object.defineProperty(node, 'firstChild', {get(){return this.children[0]||null;}});
+    Object.defineProperty(node, 'innerHTML', {get(){return this.children.map(child=>'<'+child.tag+'>'+child.innerHTML+'</'+child.tag+'>').join('')+this._text.replace(/[<>]/g, ch=>ch==='<'?'&lt;':'&gt;');}});
+    return node;
+  }
+  const ids={};
+  const summary=element('div');
+  const banner=element('p');
+  const upload=element('div');
+  const objectAdd=element('button');
+  const objects=element('div');
+  const uploadInput=element('input');
+  const uploadBtn=element('button');
+  const complete=element('button');
+  const todoWrap=element('div');
+  const todoList=element('ul');
+  const createText=element('div');
+  const createPriority=element('div');
+  const createActions=element('div');
+  const todoText=element('input');
+  const todoAdd=element('button');
+  const todoPriority=element('select');
+  const audience=element('div');
+  const note=element('p');
+  const tabList=element('ul');
+  const todoProject=element('select');
+  const nodes={
+    prSummaryGrid:summary, pmOtherTeamBanner:banner, projUploadWrap:upload, projObjectAddBtn:objectAdd,
+    projObjectsWrap:objects, projUploadInput:uploadInput, projUploadBtn:uploadBtn, pmCompleteProject:complete,
+    pmProjectTodos:todoWrap, pmProjectTodoList:todoList, todoCreateText:createText, todoCreatePriority:createPriority,
+    todoCreateActions:createActions, todoText, todoAdd, todoPriority, todoAudienceWrap:audience, todoOtherTeamNote:note,
+    todoList:tabList, todoProject
+  };
+  const payload='<img src=x onerror=alert(1)>';
+  const sandbox={
+    document:{createElement:element, getElementById:id=>nodes[id]||ids[id]||(ids[id]=element(id))},
+    projects:[
+      {id:'mine', name:'Moj '+payload, myTeam:true, address:'Cesta 1'},
+      {id:'other', name:'Tuj '+payload, myTeam:false, address:'Cesta 2', teamIds:['team-b']},
+      {id:'plain', name:'Brez ekipe', myTeam:false, teamIds:[]}
+    ],
+    planningTeams:[{id:'team-b', name:'Ekipa '+payload}],
+    prOpenId:'other',
+    isOwnerCeoVodja:()=>true,
+    isOwnerOrCeo:()=>false,
+    getProjectState:()=>'active',
+    projectStatusLabel:()=>({text:'Aktiven', cls:'badge badge-primary'}),
+    openProjectModal(){},
+    fetchJSON:async()=>[{id:'t1', text:'Obstoječi '+payload, done:false}],
+    toggleTodo:async()=>{},
+    HTTodoPolicy:{canReopen:()=>true}
+  };
+  sandbox.window=sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext([
+    slice(html, 'function projectIsMine', 'function setDefaultRange'),
+    slice(html, 'function projectTeamNames', 'async function renderProjectsPanel'),
+    slice(html, 'function syncProjectModalAccess', 'async function openProjectModal'),
+    slice(html, 'function syncOtherTeamTodoControls', 'async function loadTodos')
+  ].join('\n'), sandbox);
+
+  sandbox.fillProjectChoices(todoProject, 'Izberi projekt');
+  assert.equal(todoProject.children[0].textContent, 'Izberi projekt');
+  assert.equal(todoProject.children[1].tag, 'optgroup');
+  assert.equal(todoProject.children[1].label, 'Moji projekti');
+  assert.equal(todoProject.children[1].children[0].textContent, 'Moj '+payload);
+  assert.equal(todoProject.children[2].label, 'Ostali projekti');
+  assert.deepEqual(todoProject.children[2].children.map(option=>option.textContent), ['Tuj '+payload, 'Brez ekipe']);
+  assert.doesNotMatch(todoProject.innerHTML, /<img src=x onerror=alert\(1\)>/);
+  sandbox.projects=sandbox.projects.map(project=>({...project, myTeam:true}));
+  sandbox.fillProjectChoices(todoProject, 'Izberi projekt');
+  assert.equal(todoProject.children.some(child=>child.tag==='optgroup'), false);
+  assert.equal(todoProject.innerHTML.includes('Ostali projekti'), false);
+
+  sandbox.projects=[
+    {id:'mine', name:'Moj '+payload, myTeam:true, address:'Cesta 1'},
+    {id:'other', name:'Tuj '+payload, myTeam:false, address:'Cesta 2', teamIds:['team-b']},
+    {id:'plain', name:'Brez ekipe', myTeam:false, teamIds:[]}
+  ];
+  sandbox.layoutProjectCards(summary, sandbox.projects, new Map([['mine', {total:2, done:1}]]));
+  assert.equal(summary.children[0].children[0].textContent, 'Moji projekti');
+  assert.equal(summary.children[1].children[0].textContent, 'Ostali projekti');
+  const otherCard=summary.children[1].children[1].children[0];
+  const otherInfo=otherCard.children[0].children[0];
+  assert.equal(otherInfo.children[0].textContent, 'Tuj '+payload);
+  assert.equal(otherInfo.children[2].textContent, 'Ekipa '+payload);
+  assert.doesNotMatch(otherCard.innerHTML, /<img src=x onerror=alert\(1\)>/);
+  const plainCard=summary.children[1].children[1].children[1];
+  assert.equal(plainCard.children[0].children[0].children[1].textContent, 'Druga ekipa');
+  sandbox.layoutProjectCards(summary, sandbox.projects.filter(project=>project.myTeam!==false), new Map());
+  assert.equal(summary.children.some(child=>child.textContent==='Ostali projekti'||child.children.some?.(node=>node.textContent==='Ostali projekti')), false);
+
+  todoProject.value='other';
+  sandbox.syncOtherTeamTodoControls();
+  assert.equal(createText.classList.contains('hidden'), true);
+  assert.equal(createActions.classList.contains('hidden'), true);
+  assert.equal(todoAdd.disabled, true);
+  assert.equal(todoText.disabled, true);
+  assert.equal(note.textContent, 'Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo');
+  todoProject.value='mine';
+  sandbox.syncOtherTeamTodoControls();
+  assert.equal(todoAdd.disabled, false);
+  assert.equal(note.classList.contains('hidden'), true);
+  assert.equal(note.textContent, '');
+
+  tabList.children=[{tag:'li', className:'todo-row', children:[], _text:'', appendChild(child){this.children.push(child); return child;}}];
+  sandbox.markOtherTeamTodoList(tabList, sandbox.projects[1]);
+  assert.equal(tabList.children[0].children[0].textContent, 'Ekipa '+payload);
+  assert.equal(tabList.children[1].children[0].textContent, 'Ekipa '+payload);
+
+  sandbox.syncProjectModalAccess(sandbox.projects[1]);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(banner.textContent, 'Projekt druge ekipe — ogled, oddaja dnevnikov in opravljanje obstoječih ToDo');
+  assert.equal(upload.classList.contains('hidden'), true);
+  assert.equal(uploadInput.disabled, true);
+  assert.equal(complete.classList.contains('hidden'), true);
+  assert.equal(todoWrap.classList.contains('hidden'), false);
+  assert.equal(todoList.children.length, 1);
+  assert.equal(todoList.children[0].children[0].children[0].type, 'checkbox');
+  assert.equal(todoList.children[0].children[0].children[0].disabled, false);
+  assert.equal(todoList.children[0].children[0].children[1].textContent, 'Obstoječi '+payload);
+  assert.doesNotMatch(todoList.innerHTML, /<img src=x onerror=alert\(1\)>/);
+  sandbox.syncProjectModalAccess(sandbox.projects[0]);
+  assert.equal(banner.classList.contains('hidden'), true);
+  assert.equal(banner.textContent, '');
+  assert.equal(todoWrap.classList.contains('hidden'), true);
+});

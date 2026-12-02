@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
 const html=fs.readFileSync('web/index.html','utf8');
-const start=html.indexOf('async function loadTodos(){');
+const start=html.indexOf('function syncOtherTeamTodoControls(){');
 const code=html.slice(start,html.indexOf('async function toggleTodo(',start));
 function fixture(){
  const list={innerHTML:''},project={value:'A'},object={value:''},pending=[];
