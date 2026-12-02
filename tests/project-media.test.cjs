@@ -1241,3 +1241,150 @@ test('EVI-P2 splits own and other-team projects and keeps other-team writes off'
   assert.equal(banner.textContent, '');
   assert.equal(todoWrap.classList.contains('hidden'), true);
 });
+
+test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async ()=>{
+  const html=fs.readFileSync(path.join(repo,'web/index.html'),'utf8');
+  function slice(source, start, end){
+    const from=source.indexOf(start);
+    const to=source.indexOf(end, from+start.length);
+    assert.ok(from>=0 && to>from, start);
+    return source.slice(from, to);
+  }
+  const kiosk=slice(html, 'function ensureTvKioskShell', 'async function refreshTvKiosk');
+  assert.doesNotMatch(kiosk, /innerHTML|insertAdjacentHTML/);
+  assert.match(kiosk, /createElement\(/);
+  assert.match(kiosk, /textContent/);
+  assert.match(kiosk, /HOUSETECH OPS/);
+  assert.match(kiosk, /Ta teden/);
+  assert.match(kiosk, /Odjava/);
+  assert.match(html, /setInterval\(\(\)=>\{ refreshTvKiosk\(\); \}, 300000\)/);
+  assert.match(html, /id="roleTvZaslon"/);
+  assert.match(html, />TV zaslon</);
+  assert.match(html, /roles\.push\('TV zaslon'\)/);
+  assert.match(html, /roleTvZaslon'\)\.checked/);
+  const boot=slice(html, 'async function loadBootstrapData(){', 'async function startSignedInApp');
+  assert.ok(boot.indexOf('return;')>=0 && boot.indexOf('return;')<boot.indexOf('/materials'));
+  const startFn=slice(html, 'async function startSignedInApp', 'let tvKioskTimer');
+  assert.ok(startFn.indexOf('enterTvKiosk')>=0 && startFn.indexOf('enterTvKiosk')<startFn.indexOf('loadTodayInfo'));
+  const loader=slice(html, "window.addEventListener('load'", 'function sanitizeHtml');
+  assert.ok(loader.indexOf('isTvKioskUser')>=0 && loader.indexOf('isTvKioskUser')<loader.indexOf('/auth/config'));
+  assert.match(loader, /startSignedInApp\(\)/);
+  assert.doesNotMatch(loader, /loadTodayInfo|refreshAuthKpis|refreshLeavesBadge|\/materials|\/leaves|\/jobs/);
+  const today=slice(html, 'async function loadTodayInfo', 'function applyRoleUI');
+  assert.ok(today.indexOf('isTvKioskUser')>=0 && today.indexOf('isTvKioskUser')<today.indexOf('/todos'));
+
+  function element(tag){
+    const node={tag, className:'', value:'', type:'', disabled:false, hidden:false, dataset:{}, style:{}, attrs:{}, children:[], _text:''};
+    node.classList={
+      _set:new Set(String(node.className).split(/\s+/).filter(Boolean)),
+      add(...names){names.forEach(name=>this._set.add(name));},
+      remove(...names){names.forEach(name=>this._set.delete(name));},
+      toggle(name, on){const next=on===undefined?!this._set.has(name):!!on; if(next)this._set.add(name); else this._set.delete(name); return next;},
+      contains(name){return this._set.has(name);}
+    };
+    node.appendChild=child=>{node.children.push(child); child.parent=node; return child;};
+    node.setAttribute=(name, value)=>{node.attrs[name]=String(value);};
+    node.getAttribute=name=>node.attrs[name];
+    node.addEventListener=()=>{};
+    Object.defineProperty(node, 'id', {get(){return this._id||'';}, set(value){this._id=String(value); registry[this._id]=node;}});
+    Object.defineProperty(node, 'textContent', {get(){return this._text;}, set(value){this._text=String(value??''); this.children=[];}});
+    Object.defineProperty(node, 'innerHTML', {get(){return this.children.map(child=>'<'+child.tag+'>'+child.innerHTML+'</'+child.tag+'>').join('')+this._text.replace(/[<>]/g, ch=>ch==='<'?'&lt;':'&gt;');}});
+    return node;
+  }
+  const registry={};
+  const body=element('body');
+  const payload='<img src=x onerror=alert(1)>';
+  const calls=[];
+  const intervals=[];
+  let nextId=1;
+  function dayKey(date){
+    const local=new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    return new Date(local.getTime()-local.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  }
+  function weekDays(){
+    const today=new Date();
+    const offset=(today.getDay()+6)%7;
+    const monday=new Date(today.getFullYear(), today.getMonth(), today.getDate()-offset);
+    return Array.from({length:6}, (_, index)=>{const day=new Date(monday); day.setDate(monday.getDate()+index); return day;});
+  }
+  const monday=dayKey(weekDays()[0]);
+  const store={};
+  let loggedOut=false;
+  const sandbox={
+    document:{
+      body,
+      createElement:element,
+      getElementById:id=>registry[id]||null,
+      querySelector:()=>null
+    },
+    localStorage:{
+      getItem:key=>store[key]??null,
+      setItem:(key, value)=>{store[key]=String(value);},
+      removeItem:key=>{delete store[key];}
+    },
+    setInterval(fn, ms){const id=nextId++; intervals.push({id, fn, ms, cleared:false}); return id;},
+    clearInterval(id){const row=intervals.find(item=>item.id===id); if(row) row.cleared=true;},
+    weekRange(date){
+      const offset=(date.getDay()+6)%7;
+      const start=new Date(date.getFullYear(), date.getMonth(), date.getDate()-offset);
+      return Array.from({length:6}, (_, index)=>{const day=new Date(start); day.setDate(start.getDate()+index); return day;});
+    },
+    accessToken:'token',
+    me:null,
+    usersDir:{},
+    projects:[],
+    fetchJSON:async (url, options={})=>{
+      const path=String(url);
+      calls.push({url:path, method:options.method||'GET'});
+      if(path==='/auth/session') return {email:'tv@example.invalid', name:'Zaslon', roles:['TV zaslon'], tvOnly:true};
+      if(path==='/users') return {'ada@example.invalid':{email:'ada@example.invalid', name:'Ada '+payload}};
+      if(path==='/teams') return [{id:'t1', name:'Ekipa '+payload}];
+      if(path==='/projects') return [{id:'p1', name:'Objekt '+payload, objects:[{id:'o1', name:'Hiša '+payload}]}];
+      if(path.startsWith('/workplan/month')) return {days:{[monday]:[{projectId:'p1', objectId:'o1', teamId:'t1', people:['ada@example.invalid'], note:payload, time:'08:00-16:00', status:'V teku'}]}};
+      if(path==='/auth/logout' && (options.method||'GET')==='POST') return {ok:true};
+      throw new Error('forbidden '+path);
+    }
+  };
+  sandbox.window=sandbox;
+  sandbox.showLoggedOut=function(){
+    loggedOut=true;
+    sandbox.clearTvKioskTimers();
+    sandbox.document.body.classList.remove('tv-kiosk-active');
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(slice(html, 'function isTvKioskUser', 'function renderProjects(){'), sandbox);
+  assert.equal(sandbox.isTvKioskUser({tvOnly:true, roles:['zaposlen']}), true);
+  assert.equal(sandbox.isTvKioskUser({roles:['TV zaslon']}), true);
+  assert.equal(sandbox.isTvKioskUser({roles:['TV ZASLON']}), true);
+  assert.equal(sandbox.isTvKioskUser({roles:['TV zaslon', 'zaposlen']}), false);
+  assert.equal(sandbox.isTvKioskUser({roles:['TV']}), false);
+  assert.equal(sandbox.isTvKioskUser({tvOnly:false, roles:['zaposlen']}), false);
+  await sandbox.loadBootstrapData();
+  await sandbox.startSignedInApp();
+  const urls=calls.map(call=>call.method+' '+call.url);
+  assert.deepEqual(urls.filter(url=>url.startsWith('GET /auth/session')||url.startsWith('GET /users')||url.startsWith('GET /teams')||url.startsWith('GET /projects')||url.startsWith('GET /workplan/month')), urls);
+  assert.equal(urls.some(url=>/\/leaves|\/jobs|\/reports|\/materials|\/catalog|\/finance|\/projects\/|\/presence|\/auth\/config/.test(url)), false);
+  assert.equal(body.classList.contains('tv-kiosk-active'), true);
+  assert.ok(intervals.some(item=>item.ms===300000 && !item.cleared));
+  assert.ok(intervals.some(item=>item.ms===1000 && !item.cleared));
+  const root=registry.tvKiosk;
+  assert.equal(root.children[0].children[0].children[0].textContent, 'HOUSETECH OPS');
+  assert.equal(registry.tvKioskWeek.textContent, 'Ta teden');
+  assert.match(registry.tvKioskRefresh.textContent, /^Zadnja osvežitev: \d{2}:\d{2}$/);
+  assert.equal(registry.tvKioskLogout.textContent, 'Odjava');
+  const joined=registry.tvKioskBoard.innerHTML;
+  assert.match(joined, /Objekt &lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(joined, /Hiša &lt;img/);
+  assert.match(joined, /Ekipa &lt;img/);
+  assert.match(joined, /Ada &lt;img/);
+  assert.match(joined, /08:00-16:00/);
+  assert.match(joined, /V teku/);
+  assert.doesNotMatch(joined, /<img src=x onerror=alert\(1\)>/);
+  await sandbox.tvKioskLogout();
+  assert.equal(loggedOut, true);
+  assert.equal(calls.some(call=>call.method==='POST' && call.url==='/auth/logout'), true);
+  assert.equal(sandbox.accessToken, null);
+  assert.equal(sandbox.me, null);
+  assert.equal(intervals.every(item=>item.cleared), true);
+  assert.equal(body.classList.contains('tv-kiosk-active'), false);
+});

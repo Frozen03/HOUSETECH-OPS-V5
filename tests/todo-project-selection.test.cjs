@@ -24,7 +24,7 @@ test('A-B-A navigation, clearing project, object filters and stale errors preser
 test('dashboard refresh keeps a manually selected To-Do project',async()=>{
  const project={value:'B'},object={value:'b'},today=new Date();if(today.getHours()>=18)today.setDate(today.getDate()+1);
  const day=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
- const context={window:{currentProjectId:null},accessToken:'test',document:{getElementById:id=>id==='todoProject'?project:id==='todoObject'?object:null},projects:[{id:'A'}],URLSearchParams,console,renderTodayMaterialList(){},fetchJSON:async url=>url.startsWith('/workplan/month')?{days:{[day]:[{projectId:'A',people:['test']}]}}:[]};
+ const context={window:{currentProjectId:null},accessToken:'test',me:{email:'test',roles:['zaposlen']},isTvKioskUser:()=>false,document:{getElementById:id=>id==='todoProject'?project:id==='todoObject'?object:null},projects:[{id:'A'}],URLSearchParams,console,renderTodayMaterialList(){},fetchJSON:async url=>url.startsWith('/workplan/month')?{days:{[day]:[{projectId:'A',people:['test']}]}}:[]};
  const start=html.indexOf('async function loadTodayInfo(');vm.createContext(context);vm.runInContext(html.slice(start,html.indexOf('function applyRoleUI(){',start)),context);
  await context.loadTodayInfo('test');assert.equal(context.window.currentProjectId,'A');assert.equal(project.value,'B');assert.equal(object.value,'b');
 });

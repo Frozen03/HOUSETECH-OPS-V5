@@ -44,6 +44,7 @@ function context(){
     prOpenId:'p1',prCache:[{id:'p1',objects:[{id:'o1',name:PAYLOAD}]}],
     planMonth:{days:{'2026-11-25':[{projectId:'p1',people:['ada@example.test'],note:PAYLOAD,time:PAYLOAD,category:PAYLOAD,status:PAYLOAD}]}},
     me:{email:'me@example.test',roles:[]},
+    isTvKioskUser:()=>false,
     isOwnerCeoVodja:()=>false,isOwnerOrCeo:()=>false,
     journalTodoInsertions:{qj:{clear(){}},log:{clear(){}}},
     qjTodoSelectedIds:[],qjObjectData:{},

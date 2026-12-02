@@ -483,6 +483,28 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 #pmProjectTodoList{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:.45rem}
 #pmProjectTodoList label{display:flex;align-items:flex-start;gap:.6rem;color:var(--text)}
 .todo-other-team-note{list-style:none}
+.tv-kiosk{position:fixed;inset:0;z-index:260;display:flex;flex-direction:column;gap:1.25rem;overflow:auto;padding:1.25rem 1.5rem 2rem;background:var(--bg);color:var(--text)}
+.tv-kiosk.hidden{display:none}
+body.tv-kiosk-active{overflow:hidden}
+body.tv-kiosk-active #appRoot,body.tv-kiosk-active #tvOverlay{display:none !important}
+.tv-kiosk-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;border-bottom:2px solid var(--text);padding-bottom:.75rem}
+.tv-kiosk-title{margin:0;font-size:clamp(2rem,4.2vw,3.6rem);font-weight:850;letter-spacing:.04em;line-height:1;color:var(--text)}
+.tv-kiosk-meta{display:flex;flex-direction:column;gap:.15rem;margin-top:.35rem;font-size:clamp(1.05rem,2vw,1.55rem);font-weight:650}
+.tv-kiosk-clock{font-variant-numeric:tabular-nums}
+.tv-kiosk-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.tv-kiosk-actions .btn{min-height:44px}
+.tv-kiosk-logout{font-size:.85rem}
+.tv-kiosk-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem}
+.tv-kiosk-day{background:var(--card);color:var(--text);border:2px solid var(--text);border-radius:1rem;padding:1rem 1.1rem;min-width:0}
+.tv-kiosk-day header{display:flex;justify-content:space-between;gap:.75rem;align-items:baseline;margin-bottom:.75rem;border-bottom:1px solid var(--border);padding-bottom:.45rem}
+.tv-kiosk-day h2{margin:0;font-size:clamp(1.45rem,2.4vw,2.1rem);font-weight:800}
+.tv-kiosk-day header span{font-size:1.05rem;color:var(--muted)}
+.tv-kiosk-today{outline:3px solid var(--primary);outline-offset:2px}
+.tv-kiosk-item{border:1px solid var(--border);border-radius:.85rem;padding:.75rem .85rem;margin-top:.65rem;background:var(--panel);color:var(--text)}
+.tv-kiosk-project{margin:0;font-size:clamp(1.25rem,2.2vw,1.85rem);font-weight:800;line-height:1.2}
+.tv-kiosk-object,.tv-kiosk-team,.tv-kiosk-people,.tv-kiosk-time,.tv-kiosk-note,.tv-kiosk-status{margin:.28rem 0 0;font-size:clamp(1rem,1.6vw,1.25rem);line-height:1.35}
+.tv-kiosk-empty{margin:.4rem 0 0;color:var(--muted);font-size:1.15rem}
+body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 </style>
 <link rel="stylesheet" href="./day-theme.css">
 <script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script><script src="./team-admin.js"></script><script src="./missing-journals.js"></script>
@@ -1699,6 +1721,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
             <label><input id="roleStudent" type="checkbox" class="mr-1">študent</label>
             <label><input id="roleContractor" type="checkbox" class="mr-1">s.p. / zunanji sodelavec</label>
             <label><input id="roleTV" type="checkbox" class="mr-1">TV</label>
+            <label><input id="roleTvZaslon" type="checkbox" class="mr-1">TV zaslon</label>
             <label><input id="roleAccountant" type="checkbox" class="mr-1">računovodja</label>
           </div>
           <button id="admAddUser" class="btn btn-primary"><i class="fas fa-user-plus"></i> Shrani</button>
@@ -1781,6 +1804,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
   </div>
 </div>
 <!-- ================= /TV SCREEN ================= -->
+<div id="tvKiosk" class="tv-kiosk hidden" hidden></div>
 
 <script>
 // Lock only explicit save/delete actions, including their complete async workflow.
@@ -1874,17 +1898,14 @@ async function handleGoogleCredentialResponse(response){
     localStorage.setItem("me", JSON.stringify(me));
 
     await loadBootstrapData();
-    applyRoleUI();
-    showAppAfterLogin();
-    loadTodayInfo(me.email);
-    refreshAuthKpis(); refreshLeavesBadge();
-    selectTab('time');
-    await afterLoginStartup();
-    setInterval(() => {
-  if (!me || !accessToken) return;
-  try { loadTodayInfo(me.email); } catch {}
-  try { loadTodos(); } catch {}
-}, 5 * 60 * 1000);   // na 5 minut
+    await startSignedInApp();
+    if(!isTvKioskUser(me)){
+      setInterval(() => {
+        if (!me || !accessToken || isTvKioskUser(me)) return;
+        try { loadTodayInfo(me.email); } catch {}
+        try { loadTodos(); } catch {}
+      }, 5 * 60 * 1000);
+    }
   }catch(e){
     alert("Prijava ni uspela: " + e.message);
   }
@@ -2055,6 +2076,7 @@ async function processNfcDeepLink(){
 }
 
 async function afterLoginStartup(){
+  if(isTvKioskUser(me)) return;
   await processNfcDeepLink();
   await processLocalPendingNfcScans();
   await showNfcPendingModalIfAny();
@@ -2232,7 +2254,7 @@ function initGoogle(){
   }catch(e){googleSignInError('Google prijave ni mogoče pripraviti: '+e.message);return false;}
 }
 window.addEventListener('load', async ()=>{
-  try{
+  if(!isTvKioskUser(me))try{
     const response=await fetch(apiUrl('/auth/config'),{cache:'no-store'});
     if(!response.ok){const failure=await response.json().catch(()=>({}));throw new Error(failure.error||'/auth/config: HTTP '+response.status);}
     const config=await response.json(),id=String(config.googleClientId||'').trim();
@@ -2241,15 +2263,7 @@ window.addEventListener('load', async ()=>{
     let tries=0;const t=setInterval(()=>{if(initGoogle())clearInterval(t);else if(++tries>40){clearInterval(t);googleSignInError('Googlova knjižnica za prijavo se ni naložila. Preverite povezavo ali blokiranje accounts.google.com.');}},100);
   }catch(e){googleSignInError('Google prijava ni na voljo: '+e.message);}
   if(accessToken && me){
-    loadBootstrapData().then(()=>{
-      applyRoleUI(); 
-      if (typeof renderProjects==="function") renderProjects();
-      showAppAfterLogin();
-      loadTodayInfo(me.email);
-      refreshAuthKpis(); refreshLeavesBadge();
-      selectTab('time');
-      afterLoginStartup();
-    }).catch(()=>showLoggedOut());
+    loadBootstrapData().then(()=>startSignedInApp()).catch(()=>showLoggedOut());
   } else {
     if (getNfcMaterialIdFromPath()) storeLocalPendingNfcMaterialId(getNfcMaterialIdFromPath());
     showLoggedOut();
@@ -2292,6 +2306,7 @@ function extractProjectIdFromPlanHTML(html, root) {
 }
 
 async function loadTodayInfo(email) {
+  if(isTvKioskUser(me)) return;
   try {
     const token = accessToken;
     if (!token || !email) {
@@ -2427,6 +2442,10 @@ async function loadTodayInfo(email) {
 
   
 function applyRoleUI(){
+  if(isTvKioskUser(me)){
+    document.getElementById('tabsNav')?.classList.add('hidden');
+    return;
+  }
   // varnostno: če me še ni, nič ne skrivamo/kažemo
   const roles = (me?.roles)||[];
 
@@ -2860,6 +2879,7 @@ async function switchTestRole(select){
   }catch(e){select.value=me?.testRole||'';select.disabled=false;toast(e.message,true);}
 }
 function showAppAfterLogin(){
+  if(isTvKioskUser(me)) return;
   document.getElementById('journalAlertPreviewControls')?.classList.toggle('hidden',!me?.canPreviewJournalAlerts);
   document.getElementById('testRolePanel')?.classList.toggle('hidden',!me?.canTestRoles);
   document.getElementById('testRoleSelect').value=me?.testRole||'';
@@ -2903,6 +2923,10 @@ function showAppAfterLogin(){
 
 window.addEventListener('storage',e=>{if(e.key==='jwt'&&!e.newValue){accessToken=null;me=null;showLoggedOut();}});
 function showLoggedOut(){
+  if(typeof clearTvKioskTimers==='function') clearTvKioskTimers();
+  document.body?.classList.remove('tv-kiosk-active');
+  const kiosk=document.getElementById('tvKiosk');
+  if(kiosk){kiosk.classList.add('hidden');kiosk.hidden=true;}
   document.getElementById('missingJournalAlert')?.classList.add('hidden');
   document.getElementById('journalAlertPreviewControls')?.classList.add('hidden');
   document.getElementById('testRolePanel')?.classList.add('hidden');
@@ -2945,8 +2969,22 @@ document.getElementById('signOut')?.addEventListener('click', async ()=>{
 function mapMaterialsToCatalog(list){
   const out = {}; (list || []).forEach(m => { if (m?.name) out[m.name] = { id: m.id, uom: m.uom || "kos" }; }); return out;
 }
+function isTvKioskUser(user){
+  const person = user === undefined ? me : user;
+  if(person?.tvOnly === true) return true;
+  const roles = (person?.roles || []).filter(role => typeof role === 'string' && role.trim());
+  return roles.length === 1 && roles[0].trim().toLowerCase() === 'tv zaslon';
+}
 async function loadBootstrapData(){
   me=await fetchJSON('/auth/session');localStorage.setItem('me',JSON.stringify(me));
+  if(isTvKioskUser(me)){
+    usersDir = await fetchJSON('/users');
+    window.planningTeams = await fetchJSON('/teams');
+    projects = await fetchJSON('/projects');
+    window.usersDir = usersDir;
+    window.projects = projects;
+    return;
+  }
   usersDir = await fetchJSON("/users");
   window.planningTeams=await fetchJSON('/teams');
   projects = await fetchJSON("/projects");
@@ -2954,6 +2992,292 @@ async function loadBootstrapData(){
   materialsCatalog = mapMaterialsToCatalog((await fetchJSON("/materials?page=1&limit=25")).items);
   window.usersDir = usersDir; window.projects = projects; window.materialsCatalog = materialsCatalog;
   await renderProjects(); refreshLogTodos();; renderUsersAdmin(); renderProjectsAdmin(); renderMaterialsCatalogDatalist(); renderEmployeesFilter(); renderJournalsFilters();
+}
+async function startSignedInApp(){
+  if(isTvKioskUser(me)){
+    await enterTvKiosk();
+    return;
+  }
+  applyRoleUI();
+  if(typeof renderProjects === 'function') renderProjects();
+  showAppAfterLogin();
+  loadTodayInfo(me.email);
+  refreshAuthKpis();
+  refreshLeavesBadge();
+  selectTab('time');
+  await afterLoginStartup();
+}
+let tvKioskTimer=null, tvKioskClock=null, tvKioskWeekShift=0, tvKioskRenderVersion=0;
+function clearTvKioskTimers(){
+  if(tvKioskTimer){ clearInterval(tvKioskTimer); tvKioskTimer=null; }
+  if(tvKioskClock){ clearInterval(tvKioskClock); tvKioskClock=null; }
+}
+function tvKioskWeekDays(shift){
+  const today=new Date();
+  today.setDate(today.getDate()+(Number(shift)||0)*7);
+  return weekRange(today);
+}
+function tvKioskDayKey(date){
+  const local=new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return new Date(local.getTime()-local.getTimezoneOffset()*60000).toISOString().slice(0,10);
+}
+function tvKioskPersonName(email){
+  const key=String(email||'').toLowerCase();
+  const row=usersDir && (usersDir[key] || usersDir[email]);
+  return row && row.name ? String(row.name) : (email ? String(email) : '—');
+}
+function tvKioskProjectName(id){
+  const project=(projects||[]).find(item=>item && item.id===id);
+  return project && project.name ? String(project.name) : (id ? String(id) : '—');
+}
+function tvKioskObjectName(projectId, objectId){
+  if(!objectId) return '';
+  const project=(projects||[]).find(item=>item && item.id===projectId);
+  const object=(project && project.objects || []).find(item=>item && item.id===objectId);
+  return object && object.name ? String(object.name) : '';
+}
+function tvKioskTeamName(teamId){
+  const teams=Array.isArray(window.planningTeams) ? window.planningTeams : [];
+  const team=teams.find(item=>item && item.id===teamId);
+  return team && team.name ? String(team.name) : '';
+}
+function ensureTvKioskShell(){
+  let root=document.getElementById('tvKiosk');
+  if(!root){
+    root=document.createElement('div');
+    root.id='tvKiosk';
+    document.body.appendChild(root);
+  }
+  if(root.getAttribute('data-ready')==='1') return root;
+  root.textContent='';
+  root.className='tv-kiosk';
+  root.hidden=false;
+  const bar=document.createElement('header');
+  bar.className='tv-kiosk-bar';
+  const brand=document.createElement('div');
+  const title=document.createElement('h1');
+  title.id='tvKioskTitle';
+  title.className='tv-kiosk-title';
+  title.textContent='HOUSETECH OPS';
+  const meta=document.createElement('div');
+  meta.className='tv-kiosk-meta';
+  const week=document.createElement('div');
+  week.id='tvKioskWeek';
+  week.textContent='Ta teden';
+  const range=document.createElement('div');
+  range.id='tvKioskRange';
+  const clock=document.createElement('div');
+  clock.id='tvKioskClock';
+  clock.className='tv-kiosk-clock';
+  const refreshed=document.createElement('div');
+  refreshed.id='tvKioskRefresh';
+  meta.appendChild(week);
+  meta.appendChild(range);
+  meta.appendChild(clock);
+  meta.appendChild(refreshed);
+  brand.appendChild(title);
+  brand.appendChild(meta);
+  const actions=document.createElement('div');
+  actions.className='tv-kiosk-actions';
+  const prev=document.createElement('button');
+  prev.id='tvKioskPrev';
+  prev.type='button';
+  prev.className='btn btn-outline';
+  prev.textContent='Prejšnji teden';
+  prev.addEventListener('click', ()=>{ tvKioskWeekShift-=1; renderTvKiosk(); });
+  const today=document.createElement('button');
+  today.id='tvKioskToday';
+  today.type='button';
+  today.className='btn btn-outline';
+  today.textContent='Ta teden';
+  today.addEventListener('click', ()=>{ tvKioskWeekShift=0; renderTvKiosk(); });
+  const next=document.createElement('button');
+  next.id='tvKioskNext';
+  next.type='button';
+  next.className='btn btn-outline';
+  next.textContent='Naslednji teden';
+  next.addEventListener('click', ()=>{ tvKioskWeekShift+=1; renderTvKiosk(); });
+  const logout=document.createElement('button');
+  logout.id='tvKioskLogout';
+  logout.type='button';
+  logout.className='btn btn-outline tv-kiosk-logout';
+  logout.textContent='Odjava';
+  logout.addEventListener('click', ()=>{ tvKioskLogout(); });
+  actions.appendChild(prev);
+  actions.appendChild(today);
+  actions.appendChild(next);
+  actions.appendChild(logout);
+  bar.appendChild(brand);
+  bar.appendChild(actions);
+  const board=document.createElement('div');
+  board.id='tvKioskBoard';
+  board.className='tv-kiosk-board';
+  root.appendChild(bar);
+  root.appendChild(board);
+  root.setAttribute('data-ready','1');
+  return root;
+}
+function tvKioskItem(item){
+  const card=document.createElement('article');
+  card.className='tv-kiosk-item';
+  const project=document.createElement('h3');
+  project.className='tv-kiosk-project';
+  project.textContent=tvKioskProjectName(item && item.projectId);
+  card.appendChild(project);
+  const objectName=tvKioskObjectName(item && item.projectId, item && item.objectId);
+  if(objectName){
+    const object=document.createElement('p');
+    object.className='tv-kiosk-object';
+    object.textContent=objectName;
+    card.appendChild(object);
+  }
+  const teamName=tvKioskTeamName(item && item.teamId);
+  if(teamName){
+    const team=document.createElement('p');
+    team.className='tv-kiosk-team';
+    team.textContent=teamName;
+    card.appendChild(team);
+  }
+  const people=document.createElement('p');
+  people.className='tv-kiosk-people';
+  const names=(item && Array.isArray(item.people) ? item.people : []).map(tvKioskPersonName);
+  people.textContent=names.length ? names.join(', ') : '—';
+  card.appendChild(people);
+  const timeText=item && (item.time || (item.timeFrom && item.timeTo ? item.timeFrom+'–'+item.timeTo : ''));
+  if(timeText){
+    const time=document.createElement('p');
+    time.className='tv-kiosk-time';
+    time.textContent=String(timeText);
+    card.appendChild(time);
+  }
+  if(item && item.note){
+    const note=document.createElement('p');
+    note.className='tv-kiosk-note';
+    note.textContent=String(item.note);
+    card.appendChild(note);
+  }
+  if(item && item.status){
+    const status=document.createElement('p');
+    status.className='tv-kiosk-status';
+    status.textContent=String(item.status);
+    card.appendChild(status);
+  }
+  return card;
+}
+function paintTvKioskBoard(days, daysMap){
+  const board=document.getElementById('tvKioskBoard');
+  if(!board) return;
+  board.textContent='';
+  const todayKey=tvKioskDayKey(new Date());
+  for(const day of days){
+    const key=tvKioskDayKey(day);
+    const section=document.createElement('section');
+    section.className='tv-kiosk-day'+(key===todayKey?' tv-kiosk-today':'');
+    const header=document.createElement('header');
+    const heading=document.createElement('h2');
+    heading.textContent=day.toLocaleDateString('sl-SI',{weekday:'long'});
+    const date=document.createElement('span');
+    date.textContent=day.toLocaleDateString('sl-SI',{day:'numeric', month:'numeric'})+(key===todayKey?' · Danes':'');
+    header.appendChild(heading);
+    header.appendChild(date);
+    section.appendChild(header);
+    const items=Array.isArray(daysMap && daysMap[key]) ? daysMap[key] : [];
+    if(!items.length){
+      const empty=document.createElement('p');
+      empty.className='tv-kiosk-empty';
+      empty.textContent='Ni načrtovanega dela.';
+      section.appendChild(empty);
+    }else{
+      for(const item of items) section.appendChild(tvKioskItem(item));
+    }
+    board.appendChild(section);
+  }
+}
+function tvKioskTick(){
+  const clock=document.getElementById('tvKioskClock');
+  if(!clock) return;
+  const now=new Date();
+  const date=now.toLocaleDateString('sl-SI',{weekday:'long', day:'numeric', month:'long'});
+  const time=now.toLocaleTimeString('sl-SI',{hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  clock.textContent=date+' · '+time;
+}
+async function renderTvKiosk(){
+  ensureTvKioskShell();
+  const version=++tvKioskRenderVersion;
+  const days=tvKioskWeekDays(tvKioskWeekShift);
+  const weekEl=document.getElementById('tvKioskWeek');
+  const rangeEl=document.getElementById('tvKioskRange');
+  if(weekEl) weekEl.textContent=tvKioskWeekShift===0 ? 'Ta teden' : 'Izbran teden';
+  if(rangeEl && days.length){
+    rangeEl.textContent=days[0].toLocaleDateString('sl-SI')+' – '+days[days.length-1].toLocaleDateString('sl-SI');
+  }
+  const board=document.getElementById('tvKioskBoard');
+  if(board){
+    board.textContent='';
+    const loading=document.createElement('p');
+    loading.className='tv-kiosk-empty';
+    loading.textContent='Nalagam plan dela …';
+    board.appendChild(loading);
+  }
+  let daysMap={};
+  try{
+    const months=[...new Set(days.map(day=>tvKioskDayKey(day).slice(0,7)))];
+    const rows=await Promise.all(months.map(month=>fetchJSON('/workplan/month?start='+month+'-01',{toastError:false})));
+    if(version!==tvKioskRenderVersion) return;
+    daysMap=Object.assign({}, ...rows.map(row=>row && row.days || {}));
+  }catch(e){
+    if(version!==tvKioskRenderVersion) return;
+    if(board){
+      board.textContent='';
+      const err=document.createElement('p');
+      err.className='tv-kiosk-empty';
+      err.textContent='Plana ni mogoče naložiti.';
+      board.appendChild(err);
+    }
+    return;
+  }
+  paintTvKioskBoard(days, daysMap);
+  const refreshed=document.getElementById('tvKioskRefresh');
+  if(refreshed) refreshed.textContent='Zadnja osvežitev: '+new Date().toLocaleTimeString('sl-SI',{hour:'2-digit', minute:'2-digit'});
+}
+async function refreshTvKiosk(){
+  if(!isTvKioskUser(me) || !accessToken) return;
+  try{
+    usersDir=await fetchJSON('/users',{toastError:false});
+    window.planningTeams=await fetchJSON('/teams',{toastError:false});
+    projects=await fetchJSON('/projects',{toastError:false});
+    window.usersDir=usersDir;
+    window.projects=projects;
+  }catch(e){}
+  await renderTvKiosk();
+}
+async function enterTvKiosk(){
+  document.body.classList.add('tv-kiosk-active');
+  const root=ensureTvKioskShell();
+  root.classList.remove('hidden');
+  root.hidden=false;
+  document.getElementById('tabsNav')?.classList.add('hidden');
+  document.getElementById('authCard')?.classList.add('hidden');
+  document.getElementById('appFooter')?.classList.add('hidden');
+  if(document.querySelector) document.querySelector('#appRoot > header')?.classList.add('hidden');
+  tvKioskTick();
+  clearTvKioskTimers();
+  tvKioskClock=setInterval(tvKioskTick, 1000);
+  tvKioskTimer=setInterval(()=>{ refreshTvKiosk(); }, 300000);
+  await refreshTvKiosk();
+}
+async function tvKioskLogout(){
+  clearTvKioskTimers();
+  const button=document.getElementById('tvKioskLogout');
+  if(button) button.disabled=true;
+  try{ await fetchJSON('/auth/logout',{method:'POST', toastError:false}); }catch(e){}
+  localStorage.removeItem('finance_token');
+  try{ window.google?.accounts?.id?.disableAutoSelect?.(); }catch(e){}
+  localStorage.removeItem('jwt');
+  localStorage.removeItem('me');
+  accessToken=null;
+  me=null;
+  showLoggedOut();
 }
 
 /* ===== Projekti (selecti) ===== */
@@ -3053,6 +3377,7 @@ function renderMyHoursInit(){
 }
 
 async function renderMyHours(){
+  if(isTvKioskUser(me)) return;
   const fromISO = document.getElementById('mhFrom').value;
   const toISO   = document.getElementById('mhTo').value;
   const pid     = document.getElementById('mhProject').value || '';
@@ -3128,6 +3453,7 @@ async function admReset2fa(email){
 function admEditUser(email){
   const u=usersDir[email]||{};
   document.getElementById('roleTV').checked=(u.roles||[]).includes('TV');
+  document.getElementById('roleTvZaslon').checked=(u.roles||[]).some(role=>String(role).trim().toLowerCase()==='tv zaslon');
   document.getElementById('admUserEmail').value=email;
   document.getElementById('admUserName').value=u.name||'';
   document.getElementById('roleOwner').checked   =(u.roles||[]).includes('Owner');
@@ -3146,6 +3472,7 @@ document.getElementById('admAddUser')?.addEventListener('click', HTSaveGuard.wra
 
   const roles=[];
   if(document.getElementById('roleTV').checked)roles.push('TV');
+  if(document.getElementById('roleTvZaslon').checked)roles.push('TV zaslon');
   if(document.getElementById('roleOwner').checked) roles.push('Owner');
   if(document.getElementById('roleCEO').checked) roles.push('CEO');
   if(document.getElementById('roleManager').checked) roles.push('vodja');
@@ -3158,7 +3485,7 @@ document.getElementById('admAddUser')?.addEventListener('click', HTSaveGuard.wra
   await fetchJSON('/users/'+encodeURIComponent(email), { method:'PATCH', body:{ name, roles } });
   await adminReload();
   document.getElementById('admUserEmail').value=''; document.getElementById('admUserName').value='';
-  ['roleOwner','roleCEO','roleManager','roleEmployee','roleStudent','roleContractor','roleAccountant','roleTV'].forEach(id=>document.getElementById(id).checked=false);
+  ['roleOwner','roleCEO','roleManager','roleEmployee','roleStudent','roleContractor','roleAccountant','roleTV','roleTvZaslon'].forEach(id=>document.getElementById(id).checked=false);
 },'ops:add-user'));
 async function admDelUser(email){
   if(!isOwnerOrCeo()) return alert('Samo Owner/CEO');
@@ -3906,6 +4233,7 @@ function fillObjectSelect(selectId, projectId, selected=''){
 }
   
 async function renderTimeEntries(){
+  if(isTvKioskUser(me)) return;
   const ul=document.getElementById('todayEntries');
   const today=new Date(); const start=new Date(today.getFullYear(),today.getMonth(),today.getDate()).getTime(); const end=start+86400000;
   const q = new URLSearchParams({ from:start, to:end }).toString();
@@ -7039,7 +7367,7 @@ function openMaterialFromAlert(){
 }
 
 async function refreshAuthKpis(){
-  if(!accessToken) return;
+  if(!accessToken || isTvKioskUser(me)) return;
   refreshMissingJournalAlert();
 
   // uporabi filter 'Moje ure' (če obstaja); drugače 5->5
@@ -7169,6 +7497,7 @@ async function setLeaveStatus(id,status){
 
 /* ===== Leaves badge (pending) ===== */
 async function refreshLeavesBadge(){
+  if(isTvKioskUser(me)) return;
   const btn = document.getElementById('tabBtnLeaves');
   const badge = document.getElementById('leavesTabBadge');
   if(!btn || !badge || !accessToken) return;
