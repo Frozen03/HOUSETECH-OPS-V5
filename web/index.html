@@ -932,18 +932,15 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
           <input id="teamPlanTo" type="date" autocomplete="off">
         </div>
         <div>
-          <label for="teamPlanMode">Shranjevanje</label>
+          <label for="teamPlanMode">Način načrtovanja</label>
           <select id="teamPlanMode">
-            <option value="merge">Združi z obstoječim</option>
-            <option value="replace-range">Nadomesti v obdobju</option>
+            <option value="merge">Dopolni obstoječi razpored</option>
+            <option value="replace-range">Ustvari nov razpored</option>
           </select>
         </div>
       </div>
-      <p class="team-plan-hint">Združi doda predlog k obstoječemu planu. Nadomesti v obdobju zamenja plane med izbranima datumoma. Obdobje je lahko dolgo največ 31 dni.</p>
-      <label class="team-plan-keep">
-        <input id="teamPlanKeep" type="checkbox" checked>
-        <span>Ohrani obstoječi razpored</span>
-      </label>
+      <p class="team-plan-hint" id="teamPlanModeHint">Ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.</p>
+      <p class="team-plan-hint">Obdobje je lahko dolgo največ 31 dni.</p>
       <div>
         <div class="team-plan-projects-head">
           <span>Projekti</span>
@@ -6902,7 +6899,7 @@ function syncTeamPlanActions(){
   if (apply) apply.disabled = !allowed || !hasDraft;
   if (cancel) cancel.disabled = !allowed || !hasDraft;
   if (clear) clear.disabled = !allowed;
-  for (const id of ['teamPlanFrom', 'teamPlanTo', 'teamPlanMode', 'teamPlanKeep']) {
+  for (const id of ['teamPlanFrom', 'teamPlanTo', 'teamPlanMode']) {
     const field = document.getElementById(id);
     if (field) field.disabled = !allowed;
   }
@@ -7110,8 +7107,8 @@ function teamPlanReadRange(){
   if (error) return { ok:false, error };
   return { ok:true, from, to };
 }
-function teamPlanProposeBody(range, keepExisting, projectIds){
-  const body = { from: range.from, to: range.to, keepExisting: keepExisting === true };
+function teamPlanProposeBody(range, mode, projectIds){
+  const body = { from: range.from, to: range.to, mode };
   if (Array.isArray(projectIds) && projectIds.length) body.projectIds = projectIds.slice(0, 100);
   return body;
 }
@@ -7161,15 +7158,19 @@ async function prepareTeamPlan(){
   if (!isOwnerOrCeo() || teamPlanBusy) return;
   const range = teamPlanReadRange();
   if (!range.ok) { teamPlanSetStatus(range.error, true); return; }
+  const mode = document.getElementById('teamPlanMode')?.value || 'merge';
+  if (mode !== 'merge' && mode !== 'replace-range') return;
+  teamPlanDraft = null;
   teamPlanBusy = true;
+  renderTeamPlanDraft();
   syncTeamPlanActions();
   teamPlanSetStatus('Pripravljam predlog …', false);
   try {
     try { await refreshTeamPlanSources(); } catch (e) {}
     fillTeamPlanProjects();
-    const body = teamPlanProposeBody(range, document.getElementById('teamPlanKeep')?.checked === true, selectedTeamPlanProjects());
+    const body = teamPlanProposeBody(range, mode, selectedTeamPlanProjects());
     const data = await fetchJSON('/workplan/team-plan/propose', { method:'POST', body, toastError:false });
-    teamPlanDraft = teamPlanNormalizeDraft(data);
+    teamPlanDraft = { ...teamPlanNormalizeDraft(data), mode };
     renderTeamPlanDraft();
     const count = Object.values(teamPlanDraft.days).reduce((sum, items) => sum + items.length, 0);
     teamPlanSetStatus('Predlog je pripravljen (' + count + '). Preveri opombe in potrdi shranjevanje.', false);
@@ -7182,8 +7183,8 @@ async function prepareTeamPlan(){
 }
 async function applyTeamPlan(){
   if (!isOwnerOrCeo() || teamPlanBusy || !teamPlanDraft) return;
-  const mode = document.getElementById('teamPlanMode')?.value;
-  if (mode !== 'merge' && mode !== 'replace-range') { teamPlanSetStatus('Izberi način shranjevanja.', true); return; }
+  const mode = teamPlanDraft.mode;
+  if (mode !== document.getElementById('teamPlanMode')?.value || (mode !== 'merge' && mode !== 'replace-range')) { teamPlanSetStatus('Pripravi nov predlog za izbrani način načrtovanja.', true); return; }
   const body = teamPlanApplyBody(teamPlanDraft, mode);
   const count = Object.values(body.days).reduce((sum, items) => sum + items.length, 0);
   if (!count && mode === 'merge') { teamPlanSetStatus('Predlog nima vnosov za združevanje.', true); return; }
@@ -7218,6 +7219,14 @@ function cancelTeamPlan(){
   renderTeamPlanDraft();
   teamPlanSetStatus('Predlog je preklican. Plan dela ni spremenjen.', false);
 }
+document.getElementById('teamPlanMode')?.addEventListener('change', () => {
+  const mode = document.getElementById('teamPlanMode')?.value;
+  const hint = document.getElementById('teamPlanModeHint');
+  if (hint) hint.textContent = mode === 'replace-range'
+    ? 'Pripravi nov razpored za celotno izbrano obdobje. Ob potrditvi se obstoječi razpored nadomesti.'
+    : 'Ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.';
+  if (teamPlanDraft) cancelTeamPlan();
+});
 document.getElementById('teamPlanPropose')?.addEventListener('click', () => { prepareTeamPlan(); });
 document.getElementById('teamPlanApply')?.addEventListener('click', () => { applyTeamPlan(); });
 document.getElementById('teamPlanCancel')?.addEventListener('click', () => { cancelTeamPlan(); });

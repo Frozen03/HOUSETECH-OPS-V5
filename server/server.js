@@ -3001,7 +3001,8 @@ app.post("/workplan/team-plan/propose", authRequired, (req, res) => {
       from: range.from,
       to: range.to,
       projectIds: body.projectIds,
-      keepExisting: body.keepExisting
+      keepExisting: body.keepExisting,
+      mode: body.mode
     };
     if (body && Object.prototype.hasOwnProperty.call(body, "crewByProject")) proposal.crewByProject = body.crewByProject;
     res.json(teamPlan.propose(proposal, {

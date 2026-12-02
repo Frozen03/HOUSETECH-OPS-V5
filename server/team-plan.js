@@ -374,7 +374,8 @@ function propose(input, context) {
   const body = input || {};
   const ctx = context || {};
   const { from, to, dates } = assertRange(body.from, body.to);
-  const keepExisting = parseKeep(body.keepExisting);
+  const mode = body.mode === undefined ? null : normalizeMode(body.mode);
+  const keepExisting = mode === null ? parseKeep(body.keepExisting) : mode === 'merge';
   const projects = selectProjects(ctx.projects, body.projectIds);
   const crewOverrides = readCrewOverrides(body.crewByProject, ctx.projects);
   const reviewed = reviewTodos(projects, ctx.todos);
@@ -447,7 +448,7 @@ function propose(input, context) {
       if (!onProject.has(projectId)) onProject.set(projectId, []);
       onProject.get(projectId).push(...people);
       const objectId = typeof raw.objectId === "string" ? raw.objectId : null;
-      entries.push(assignment(teamId, projectId, objectId, people, raw.note, typeof raw.reason === "string" ? raw.reason : "Obstoječi plan."));
+      if (mode !== "merge") entries.push(assignment(teamId, projectId, objectId, people, raw.note, typeof raw.reason === "string" ? raw.reason : "Obstoječi plan."));
     }
 
     for (const project of sortProjects(projects, yesterday, todoSummary)) {
@@ -459,7 +460,7 @@ function propose(input, context) {
       const roles = rolesOf(project);
       const countOk = crew > 0 ? have.length >= crew : have.length > 0;
       if (countOk && covers(have, roles, users)) continue;
-      const linked = teams.filter(team => team.projectIds.includes(projectId) && !busyTeams.has(team.id));
+      const linked = teams.filter(team => team.projectIds.includes(projectId) && (mode === "merge" || !busyTeams.has(team.id)));
       const ranked = linked.map(team => ({ team, available: freeMembers(team, date).filter(email => !have.includes(email)) })).filter(row => row.available.length);
       ranked.sort((a, b) => {
         const aStay = yesterday.get(a.team.id) === projectId ? 1 : 0;
