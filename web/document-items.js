@@ -438,7 +438,11 @@
   const count=groups.reduce((total,group)=>total*(group.options.length+1),1);
   const rowFor=(picks,label)=>{
    const totals=rateTotals(applyConfiguration(prepared, picks));
-   return {label, net:totals.net, vat:totals.vat, gross:totals.gross};
+   const configurationLabel=groups.map(group=>{
+    const choice=Object.prototype.hasOwnProperty.call(picks,group.index)?Number(picks[group.index]):-1;
+    return group.options[choice]?.name||group.label;
+   }).join(' + ');
+   return {label, configurationLabel, net:totals.net, vat:totals.vat, gross:totals.gross};
   };
   if(count>16){
    return {groups, mode:'impacts', note:'Kombinacij je več kot 16. Prikazan je vpliv posamezne možnosti, ne vsota vseh kombinacij.', rows:groups.flatMap(group=>group.options.map((opt,index)=>rowFor({[group.index]:index}, group.options.length===1?group.letter:group.letter+(index+1))))};
