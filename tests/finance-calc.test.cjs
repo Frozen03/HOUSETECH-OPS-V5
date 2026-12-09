@@ -714,6 +714,26 @@ test('FIN-P1e reorders lines inside a sklop, across sklopi, and moves a whole sk
   assert.match(src, /e\.altKey&&\(e\.key==='ArrowUp'\|\|e\.key==='ArrowDown'\)/);
 });
 
+test('FIN-P1e2 line-item header and row share one column set', () => {
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const src = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'web/finance.css'), 'utf8');
+  const head = html.match(/<table class="document-items-table"><thead><tr>([\s\S]*?)<\/tr><\/thead>/);
+  assert.ok(head, 'items header');
+  const th = head[1].match(/<th\b/g).length;
+  const start = src.indexOf('<tr class="document-item-row');
+  const end = src.indexOf('</tr>`;', start);
+  const row = src.slice(start, end);
+  const td = row.match(/<td\b/g).length;
+  assert.equal(td, th, 'header cells and row cells');
+  assert.equal(th, 10);
+  assert.match(src, /colspan="10"/);
+  assert.match(head[1], /Znesek/);
+  assert.doesNotMatch(css, /td:first-child\{width:46%/);
+  assert.doesNotMatch(css, /\.price-missing td\{background:color-mix/);
+  assert.match(css, /\.document-items-table thead tr,\.document-items-table tr\.document-item-row\{display:grid/);
+});
+
 test('FIN-P2a classic PDFs cover every customer type, sklopi, discount, reverse charge and extra pages', async () => {
   const {documentPdf, downloadName} = require('../server/finance-pdf');
   const {PDFParse} = require('pdf-parse');

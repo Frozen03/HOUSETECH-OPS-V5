@@ -121,22 +121,32 @@
   $('itemsBody').innerHTML=rows.map((row,i)=>{
    if(isSection(row)){
     const sub=subs[sectionAt++]||{net:0};
-    return `<tr class="item-section" data-item-index="${i}"><td colspan="8"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></div></td></tr>`;
+    return `<tr class="item-section" data-item-index="${i}"><td colspan="10"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><span class="section-actions"><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></span></div></td></tr>`;
    }
    const missing=row.price==null||row.price==='';
    const suggested=row.priceSuggested&&!row.priceConfirmed;
+   const amount=missing||!Number.isFinite(Number(row.qty))?null:Math.round(Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100)*100)/100;
+   const detail=lineDetail(row);
+   const actions=`<button type="button" class="icon-btn" data-line-up="${i}" aria-label="Premakni postavko navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-line-down="${i}" aria-label="Premakni postavko navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-save-catalog="${i}" title="Shrani ceno v cenik" aria-label="Shrani ceno v cenik"><i class="fa-solid fa-floppy-disk"></i></button><button type="button" class="icon-btn" data-remove-item="${i}" aria-label="Izbriši"><i class="fa-solid fa-trash-can"></i></button>`;
    zap+=1;
    return `<tr class="document-item-row${missing?' price-missing':''}${suggested?' price-suggested':''}" data-item-index="${i}">
+    <td class="col-drag" data-label="Premakni"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni postavko" title="Premakni postavko">⋮⋮</button></td>
     <td class="item-no" data-label="Zap.">${zap}</td>
-    <td class="item-name-cell"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"><textarea data-item-field="description" rows="2" placeholder="Opis" aria-label="Opis">${esc(lineDetail(row))}</textarea></td>
-    <td><input data-item-field="qty" type="number" min="0" step="any" value="${row.qty??''}" aria-label="Količina"></td>
-    <td><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
-    <td><input data-item-field="price" type="number" step="0.0001" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
-    <td><input data-item-field="discount" type="number" min="0" max="100" step="0.01" value="${row.discount??0}" aria-label="Popust"></td>
-    <td><select data-item-field="vat" aria-label="DDV">${[22,9.5,5,0].map(rate=>`<option value="${rate}" ${Number(row.vat)===rate?'selected':''}>${String(rate).replace('.',',')} %</option>`).join('')}</select></td>
-    <td class="item-row-actions" data-label="Dejanja"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni postavko" title="Premakni postavko">⋮⋮</button><button type="button" class="icon-btn" data-line-up="${i}" aria-label="Premakni postavko navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-line-down="${i}" aria-label="Premakni postavko navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-save-catalog="${i}" title="Shrani ceno v cenik" aria-label="Shrani ceno v cenik"><i class="fa-solid fa-floppy-disk"></i></button><button type="button" class="icon-btn" data-remove-item="${i}" aria-label="Izbriši"><i class="fa-solid fa-trash-can"></i></button></td>
+    <td class="item-name-cell" data-label="Postavka"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea></td>
+    <td data-label="Količina"><input data-item-field="qty" type="number" min="0" step="any" value="${row.qty??''}" aria-label="Količina"></td>
+    <td data-label="EM"><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
+    <td data-label="Cena"><input data-item-field="price" type="number" step="0.0001" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
+    <td data-label="Popust %"><input data-item-field="discount" type="number" min="0" max="100" step="0.01" value="${row.discount??0}" aria-label="Popust"></td>
+    <td data-label="DDV"><select data-item-field="vat" aria-label="DDV">${[22,9.5,5,0].map(rate=>`<option value="${rate}" ${Number(row.vat)===rate?'selected':''}>${String(rate).replace('.',',')} %</option>`).join('')}</select></td>
+    <td class="item-amount" data-label="Znesek">${amount==null?'—':money(amount)}</td>
+    <td class="item-row-actions" data-label="Dejanja"><span class="item-actions-wide">${actions}</span><details class="item-actions-menu"><summary class="icon-btn" aria-label="Dejanja">⋯</summary><span class="item-actions-pop">${actions}</span></details></td>
    </tr>`;
-  }).join('')||'<tr><td colspan="8"><div class="items-empty"><b>Dodaj prvo postavko</b><p>Cena brez vnosa ostane prazna.</p><button type="button" class="btn btn-primary" data-add-item>Dodaj postavko</button></div></td></tr>';
+  }).join('')||'<tr class="items-empty-row"><td colspan="10"><div class="items-empty"><b>Dodaj prvo postavko</b><p>Cena brez vnosa ostane prazna.</p><button type="button" class="btn btn-primary" data-add-item>Dodaj postavko</button></div></td></tr>';
+  $('itemsBody').querySelectorAll('textarea.item-opis.has-text').forEach(growOpis);
+ }
+ function growOpis(el){
+  el.style.height='36px';
+  el.style.height=Math.max(36, el.scrollHeight)+'px';
  }
  function pickerEl(){
   let el=document.getElementById('catalogPicker');
@@ -343,7 +353,7 @@
     const row=api.items()[Number(el.closest('[data-item-index]').dataset.itemIndex)];if(!row)return;
     const field=el.dataset.itemField;
     if(field==='name'){const previous=lineName(row);row.name=el.value;row.desc=el.value;if(row.refId&&fold(el.value)!==fold(previous)){row.refKind='manual';row.refId='';}openPicker(el, el.value, 'row', Number(el.closest('[data-item-index]').dataset.itemIndex));}
-    else if(field==='description')row.description=el.value;
+    else if(field==='description'){row.description=el.value;el.classList.toggle('has-text',!!el.value);if(el.value)growOpis(el);else el.style.height='';}
     else if(field==='uom')row.uom=el.value;
     else if(field==='price'){row.price=el.value===''?null:Number(el.value);row.priceSuggested=false;row.priceConfirmed=true;}
     else row[field]=el.value===''?null:Number(el.value);
