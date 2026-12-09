@@ -389,3 +389,22 @@ tr.dragging{opacity:.55}
 .alt-chip{display:inline-flex;align-items:center;gap:.2rem;font-size:.72rem;color:var(--text);border:1px solid var(--border);border-radius:999px;padding:.05rem .4rem;background:var(--panel)}
 .alt-chip button{border:0;background:transparent;color:var(--muted);min-height:0;height:auto;padding:0;cursor:pointer}
 .logo-preview{max-width:152px;max-height:138px}
+.builder-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem;align-items:start}
+.builder-fields input,.builder-fields select{height:42px;min-height:42px;box-sizing:border-box}
+.builder-fields .builder-customer{grid-column:1;grid-row:1}.builder-fields .builder-project{grid-column:2;grid-row:1}.builder-fields .builder-property{grid-column:3;grid-row:1}.builder-fields .builder-person{grid-column:4;grid-row:1}
+.builder-fields .builder-docdate{grid-column:1;grid-row:2}.builder-fields .builder-service{grid-column:2;grid-row:2}.builder-fields .builder-days{grid-column:3;grid-row:2}.builder-fields .builder-due{grid-column:4;grid-row:2}
+.builder-fields .builder-advance{grid-column:1;grid-row:3}.builder-fields .builder-reference{grid-column:2;grid-row:3}
+.builder-fields .field>span:first-child{min-height:1.2rem;display:flex;align-items:center}
+.builder-fields .label-row{justify-content:space-between;gap:.5rem;width:100%}
+.builder-fields .range-link{border:0;background:transparent;color:var(--primary);font:inherit;font-size:.75rem;font-weight:700;padding:0;min-height:0;height:auto;line-height:1;cursor:pointer}
+.builder-fields .input-group{display:flex;align-items:stretch;min-width:0}
+.builder-fields .input-group select{flex:1;min-width:0;border-top-right-radius:0;border-bottom-right-radius:0}
+.builder-fields .input-add{flex:0 0 42px;width:42px;min-width:42px;height:auto;min-height:42px;padding:0;border-radius:0 var(--radius-md) var(--radius-md) 0}
+.builder-fields .project-note{min-height:1.15rem;margin:.25rem 0 0;color:var(--muted);font-size:.75rem;font-weight:650;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.builder-fields .date-pair{display:flex;align-items:center;gap:.35rem;min-width:0}
+.builder-fields .date-pair>input{flex:1;min-width:0}
+.builder-fields .date-sep{display:inline-flex;align-items:center;gap:.35rem;flex:1;min-width:0;color:var(--muted)}
+.builder-fields .date-sep input{flex:1;min-width:0}
+.builder-fields .is-idle{visibility:hidden}
+@media(max-width:1100px){.builder-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.builder-fields>.field{grid-column:auto;grid-row:auto}}
+@media(max-width:680px){.builder-fields{grid-template-columns:1fr}}

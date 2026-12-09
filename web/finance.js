@@ -409,6 +409,7 @@
     const rangeOn=formDoc.serviceRangeOn===true;
     $("#serviceToField")?.classList.toggle("hidden", !rangeOn);
     if($("#serviceRangeToggle")) $("#serviceRangeToggle").textContent=rangeOn?"Skrij razpon":"+ Razpon";
+    $("#advancePercentField")?.classList.toggle("is-idle", !["offer","proforma","advance"].includes(normalizeType($("#docType").value)));
     $("#issuePlace").value = formDoc.issuePlace || "";
     $("#payMethod").value = "TRR";
     $("#customerSelect").value = formDoc.customer?.id || "";
@@ -937,6 +938,7 @@
       switchView(b.dataset.view);
     }));
     ["docType","builderPersonSelect","docStatus","docNo","docDate","dueDate","serviceDate","serviceFrom","serviceTo","issuePlace","payMethod","customerSelect","projectSelect","referenceDoc","vatMode","notes","propertyAddress","paymentDays","advancePercent"].forEach(id => $("#"+id)?.addEventListener("input", () => {
+      if(id==="serviceDate"&&$("#serviceFrom")) $("#serviceFrom").value=$("#serviceDate").value;
       if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if(id==="customerSelect"||id==="docType"){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||id==="docDate")&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=addDays($("#docDate").value, days); }
       if(id==="vatMode" && ["reverse","zero","exempt"].includes($("#vatMode").value)) state.items.forEach(i=>i.vat=0);
       const next=collectForm();
@@ -1102,8 +1104,7 @@
     const host=$('#projectChain'); if(!host) return;
     const projectId=$('#projectSelect')?.value||'';
     const related=projectId?state.docs.filter(d=>String(d.projectId)===String(projectId)&&d.id!==(formDoc.id||editingDocId)):[];
-    host.innerHTML=related.length?`<p class="muted">Povezani dokumenti projekta</p>`+related.map(d=>`<div class="list-row"><div><b>${esc(docTypeLabel(d.type))}</b> ${esc(d.no||'Osnutek')}<small>${esc(d.status||'')}</small></div><div class="row-actions"><button type="button" class="btn" data-chain="advance" data-doc="${esc(d.id)}">Avans</button>${normalizeType(d.type)==='offer'?`<button type="button" class="btn" data-chain="proforma" data-doc="${esc(d.id)}">Predračun</button>`:''}<button type="button" class="btn" data-chain="invoice" data-doc="${esc(d.id)}">Pretvori v račun</button><button type="button" class="btn" data-chain="credit" data-doc="${esc(d.id)}">Dobropis</button></div></div>`).join(''):'<p class="muted">Na izbranem projektu še ni povezanih dokumentov.</p>';
-    host.querySelectorAll('[data-chain]').forEach(b=>b.onclick=()=>chainDocument(b.dataset.doc,b.dataset.chain));
+    host.textContent=related.length?related.map(d=>docTypeLabel(d.type)+' '+(d.no||'Osnutek')).join(', '):'';
   }
   // Phase 2 can fill #offerOptions with equipment choices. Totals stay derived from the selected lines.
   function chainDocument(id, kind){

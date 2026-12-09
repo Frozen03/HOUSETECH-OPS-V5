@@ -601,7 +601,7 @@ test('FIN-P1b documents submenu, on-demand preview, and catalog review clearing'
   const v5 = fs.readFileSync(path.join(root, 'web/v5.js'), 'utf8');
   for (const type of ['offer','proforma','advance','invoice','credit','settlement']) assert.match(html, new RegExp('data-doc-type="'+type+'"'));
   assert.match(html, /id="serviceRangeToggle"/);
-  assert.match(html, /aria-label="Dodaj stranko">\+/);
+  assert.match(html, /aria-label="Nova stranka">\+/);
   assert.equal(html.includes('Obdobje od'), false);
   assert.match(html, /id="issueChecks"/);
   assert.match(html, /Potrdi vse predloge/);
@@ -783,6 +783,24 @@ test('FIN-P2a classic PDFs cover every customer type, sklopi, discount, reverse 
   assert.equal(downloadName({type:'invoice', no:'001/2026', customer:{name:'Novak'}}), 'Racun_001-2026_Novak.pdf');
   const internal = documentPdf({type:'internal', no:'I001/2026', date:'2026-05-09', customer, totals, settingsSnapshot:settings, items:[line(1)]}, font, null);
   assert.ok(internal.getNumberOfPages() >= 1);
+});
+
+test('FIN-P1f document header keeps one stable grid', () => {
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'web/finance.css'), 'utf8');
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  assert.match(html, /class="builder-fields"/);
+  assert.match(html, /class="input-group"><select id="customerSelect"><\/select><button type="button" id="quickCustomerBtn"[^>]*title="Nova stranka"/);
+  const project = html.slice(html.indexOf('builder-project'), html.indexOf('builder-property'));
+  assert.match(project, /id="projectChain" class="project-note"/);
+  const service = html.slice(html.indexOf('builder-service'), html.indexOf('builder-days'));
+  assert.match(service, /id="serviceDate"/);
+  assert.match(service, /id="serviceTo"/);
+  assert.match(service, /id="serviceFrom" type="hidden"/);
+  assert.match(css, /\.builder-fields\{display:grid;grid-template-columns:repeat\(4/);
+  assert.match(css, /@media\(max-width:1100px\)\{\.builder-fields\{grid-template-columns:repeat\(2/);
+  assert.match(css, /@media\(max-width:680px\)\{\.builder-fields\{grid-template-columns:1fr/);
+  assert.equal(finance.includes('$("#serviceFrom").value=$("#serviceDate").value'), true);
 });
 
 test('FIN-P2b fits the logo and prices equipment swaps once per VAT rate', async () => {
