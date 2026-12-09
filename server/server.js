@@ -3213,8 +3213,10 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
     if(old && old.status && String(old.status).toLowerCase()!=='osnutek'){
       if(String(d.status||'').toLowerCase()==='osnutek')return res.status(400).json({error:'Izdanega dokumenta ni dovoljeno vrniti v osnutek.'});
       if(d.external!==true&&old.external!==true&&String(d.no??'')!==String(old.no??''))return res.status(400).json({error:'Številke izdanega dokumenta ni dovoljeno spreminjati.'});
-      const status=d.status,paidDate=d.paidDate;Object.assign(d,structuredClone(old),{status,paidDate:paidDate??old.paidDate});
-      d.items=old.items;d.totals=old.totals;d.settingsSnapshot=old.settingsSnapshot;d.priceSnapshot=old.priceSnapshot;d.sourceKey=old.sourceKey;d.advanceDocIds=old.advanceDocIds;d.taxManualReview=old.taxManualReview;d.taxProfile=old.taxProfile;d.ddvClause=old.ddvClause;
+      if(['invoice','credit'].includes(normalizeFinDocType(old.type))){
+        const status=d.status,paidDate=d.paidDate;Object.assign(d,structuredClone(old),{status,paidDate:paidDate??old.paidDate});
+        d.items=old.items;d.totals=old.totals;d.settingsSnapshot=old.settingsSnapshot;d.priceSnapshot=old.priceSnapshot;d.sourceKey=old.sourceKey;d.advanceDocIds=old.advanceDocIds;d.taxManualReview=old.taxManualReview;d.taxProfile=old.taxProfile;d.ddvClause=old.ddvClause;
+      } else d.no=old.no;
     } else if(String(d.status||'').toLowerCase()!=='osnutek'){
       const tax=require('./v5-core').evaluateTax((d.items||[]).filter(i=>!i.advanceDeduction).map(i=>({...i,taxCategory:i.taxCategory|| (i.refKind==='material'?'goods':i.refKind==='service'?'service':undefined)})),d.taxProfile||{});
       if(tax.some(i=>i.tax.vat==null)){
