@@ -3213,12 +3213,26 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
     if(old && old.status && String(old.status).toLowerCase()!=='osnutek'){
       if(String(d.status||'').toLowerCase()==='osnutek')return res.status(400).json({error:'Izdanega dokumenta ni dovoljeno vrniti v osnutek.'});
       if(d.external!==true&&old.external!==true&&String(d.no??'')!==String(old.no??''))return res.status(400).json({error:'Številke izdanega dokumenta ni dovoljeno spreminjati.'});
-      if(['invoice','credit'].includes(normalizeFinDocType(old.type))){
+      if(['invoice','credit','advance'].includes(normalizeFinDocType(old.type))){
         const status=d.status,paidDate=d.paidDate;Object.assign(d,structuredClone(old),{status,paidDate:paidDate??old.paidDate});
         d.items=old.items;d.totals=old.totals;d.settingsSnapshot=old.settingsSnapshot;d.priceSnapshot=old.priceSnapshot;d.sourceKey=old.sourceKey;d.advanceDocIds=old.advanceDocIds;d.taxManualReview=old.taxManualReview;d.taxProfile=old.taxProfile;d.ddvClause=old.ddvClause;
       } else d.no=old.no;
     } else if(String(d.status||'').toLowerCase()!=='osnutek'){
-      const tax=require('./v5-core').evaluateTax((d.items||[]).filter(i=>!i.advanceDeduction).map(i=>({...i,taxCategory:i.taxCategory|| (i.refKind==='material'?'goods':i.refKind==='service'?'service':undefined)})),d.taxProfile||{});
+      const linkedAdvance=d.type==='advance'&&!!d.referenceDocId;
+      if(d.type==='advance'&&d.external!==true){
+        const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+        const localToday=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana'}).format(new Date());
+        if(!validDate(d.paidDate)||!validDate(d.date)||d.paidDate>d.date||d.paidDate>localToday)return res.status(400).json({error:'Avansni račun zahteva dejanski datum prejetega plačila, najpozneje na datum izdaje.'});
+        d.dueDate='';d.serviceDate='';d.serviceRange={from:'',to:''};d.status='Plačano';
+        if(linkedAdvance){
+          const source=incoming.find(x=>x.id===d.referenceDocId&&['offer','proforma'].includes(x.type));
+          if(!source||source.customer?.id!==d.customer?.id||String(source.projectId||'')!==String(d.projectId||'')||/^(osnutek|storn|preklic)/i.test(source.status||''))return res.status(400).json({error:'Izberi veljavno izdano podlago iste stranke in projekta.'});
+          const previous=incoming.filter(x=>x.id!==d.id&&x.type==='advance'&&x.referenceDocId===source.id&&!/^(osnutek|storn|preklic)/i.test(x.status||'')&&!freshIssue.has(x.id));
+          try{d.items=require('../web/finance-calc').advanceItems(source,Number(d.advanceAmount),d.advanceAmountMode,previous);}catch(e){return res.status(400).json({error:e.message});}
+          d.vatMode=source.vatMode||'standard';d.taxProfile=source.taxProfile||{};d.propertyAddress=source.propertyAddress||'';
+        }
+      }
+      const tax=linkedAdvance?d.items:require('./v5-core').evaluateTax((d.items||[]).filter(i=>!i.advanceDeduction).map(i=>({...i,taxCategory:i.taxCategory|| (i.refKind==='material'?'goods':i.refKind==='service'?'service':undefined)})),d.taxProfile||{});
       if(tax.some(i=>i.tax.vat==null)){
         if(d.taxManualConfirmed!==true||String(d.taxManualReason||'').trim().length<20)return res.status(400).json({error:'Pred izdajo preveri DDV profil. Za poseben primer izberi stopnje ter izrecno potrdi ročno odločitev z obrazložitvijo.'});
         for(const item of tax.filter(i=>i.tax.vat==null)){if(![0,5,9.5,22].includes(Number(item.vat)))return res.status(400).json({error:'Neveljavna ročno potrjena stopnja DDV.'});item.tax={vat:Number(item.vat),mode:'manual-reviewed',reason:String(d.taxManualReason).trim()};}
