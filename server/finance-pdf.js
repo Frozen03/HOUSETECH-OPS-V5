@@ -205,7 +205,7 @@ function classicRows(record, sign){
   const items=record.items||[];
   let title='', bucket=[], started=false;
   const flush=()=>{
-    if(title) body.push([{content:title, colSpan:7, styles:{fontStyle:'bold', halign:'left', fillColor:[217,217,217], textColor:[0,0,0]}}]);
+    if(title) body.push([{content:title, colSpan:7, styles:{fontStyle:'bold', halign:'left', fillColor:[205,224,237], textColor:[20,55,77]}}]);
     let beforeSum=0;
     bucket.forEach(item=>{
       const name=item.name||item.desc||item.title||'';
@@ -216,7 +216,7 @@ function classicRows(record, sign){
       beforeSum+=before;
       body.push([name, detail&&detail!==name?detail:'', slNumber(qty), item.uom||'', eurClassic(price), Number(item.discount)?pctClassic(item.discount):'', eurClassic(before)]);
     });
-    if(title) body.push([{content:'Vsota sklopa', colSpan:6, styles:{fontStyle:'bold', halign:'left', fillColor:[217,217,217], textColor:[0,0,0]}}, {content:eurClassic(beforeSum), styles:{halign:'right', fontStyle:'bold', fillColor:[217,217,217], textColor:[0,0,0]}}]);
+    if(title) body.push([{content:'Vsota sklopa', colSpan:6, styles:{fontStyle:'bold', halign:'left', fillColor:[205,224,237], textColor:[20,55,77]}}, {content:eurClassic(beforeSum), styles:{halign:'right', fontStyle:'bold', fillColor:[205,224,237], textColor:[20,55,77]}}]);
     bucket=[];
   };
   for(const item of items){
@@ -330,12 +330,6 @@ async function classicDocumentPdf(record, fallbackFont){
   const swapQuotes=configurationQuotes(record.items||[]);
   const hasSwaps=swapQuotes.groups.length>0;
   let startY=classicHeader(doc, record, settings, fontName);
-  if(hasSwaps){
-    useClassicFont(doc, fontName, 'bold');
-    doc.setFontSize(9);doc.setTextColor(0,0,0);
-    doc.text('1. Osnovna konfiguracija', 16.6, startY);
-    startY+=4;
-  }
   const grey=[217,217,217];
   autoTable(doc,{
     startY, margin:{top:14,bottom:16,left:16.6,right:13.5}, tableWidth:179.9, showHead:'everyPage',
@@ -348,7 +342,7 @@ async function classicDocumentPdf(record, fallbackFont){
       if(data.section==='head'){data.cell.styles.fillColor=[255,255,255];return;}
       if(data.section!=='body') return;
       const span=data.cell.colSpan||1;
-      if(span>1){data.cell.styles.fillColor=grey;data.cell.styles.fontStyle='bold';data.cell.styles.halign='left';return;}
+      if(span>1||data.row.raw?.[0]?.colSpan>1){data.cell.styles.fillColor=[205,224,237];data.cell.styles.fontStyle='bold';data.cell.styles.halign='left';return;}
       const zebra=data.row.index%2===0;
       data.cell.styles.fillColor=(zebra||data.column.index===6)?grey:[255,255,255];
     },
@@ -357,6 +351,7 @@ async function classicDocumentPdf(record, fallbackFont){
       if(data.section==='head'){pdf.rect(data.cell.x, data.cell.y, data.cell.width, data.cell.height);return;}
       if(data.section!=='body') return;
       pdf.line(data.cell.x, data.cell.y, data.cell.x, data.cell.y+data.cell.height);
+      pdf.setDrawColor(135,151,162);pdf.setLineWidth(0.10);pdf.line(data.cell.x,data.cell.y+data.cell.height,data.cell.x+data.cell.width,data.cell.y+data.cell.height);pdf.setDrawColor(0);
       if(data.column.index+(data.cell.colSpan||1)>=7) pdf.line(data.cell.x+data.cell.width, data.cell.y, data.cell.x+data.cell.width, data.cell.y+data.cell.height);
     }
   });
@@ -382,8 +377,40 @@ async function classicDocumentPdf(record, fallbackFont){
   const upn=await paymentQr(record, payable);
   rows.push({label:'SKUPAJ ZA PLAČILO', value:eurClassic(payable), fill:true, bold:true, labelBold:true});
   let y=drawTotals(doc, fontName, doc.lastAutoTable.finalY, rows)+8;
+  if(hasSwaps){
+    y+=2;
+    if(y>250){doc.addPage();y=16;}
+    useClassicFont(doc, fontName, 'bold');doc.setFontSize(9);doc.setTextColor(0,0,0);
+    doc.setTextColor(20,52,71);doc.text('2. Možnosti zamenjave opreme', 16.6, y);
+    const swapBody=[];
+    swapQuotes.groups.forEach(group=>group.options.forEach(opt=>swapBody.push([group.label, opt.name, opt.description||'', eurClassic(opt.price), eurClassic(opt.surcharge)])));
+    autoTable(doc,{
+      startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
+      head:[['Zamenja','Alternativna oprema','Opis','Cena neto','Doplačilo neto']],
+      body:swapBody,
+      styles:{font:fontName,fontStyle:'normal',fontSize:7,textColor:[0,0,0],lineWidth:0,lineColor:[20,52,71],valign:'middle',cellPadding:1.6},
+      headStyles:{fillColor:[20,52,71],textColor:[255,255,255],fontStyle:'bold'},
+      alternateRowStyles:{fillColor:[233,239,243]},tableLineColor:[20,52,71],tableLineWidth:0.12,
+      columnStyles:{3:{halign:'right'},4:{halign:'right'}}
+    });
+    y=doc.lastAutoTable.finalY+6;
+    if(y>250){doc.addPage();y=16;}
+    useClassicFont(doc, fontName, 'bold');doc.setFontSize(9);
+    doc.setTextColor(20,52,71);doc.text('3. Končni zneski glede na izbiro', 16.6, y);
+    autoTable(doc,{
+      startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
+      head:[['Izbira','Neto','DDV','Z DDV']],
+      body:swapQuotes.rows.map(row=>[row.label, eurClassic(row.net), eurClassic(row.vat), eurClassic(row.gross)]),
+      styles:{font:fontName,fontStyle:'normal',fontSize:7,textColor:[0,0,0],lineWidth:0,lineColor:[20,52,71],valign:'middle',cellPadding:1.6},
+      headStyles:{fillColor:[20,52,71],textColor:[255,255,255],fontStyle:'bold'},
+      alternateRowStyles:{fillColor:[233,239,243]},tableLineColor:[20,52,71],tableLineWidth:0.12,
+      columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'}}
+    });
+    y=doc.lastAutoTable.finalY+6;
+    if(swapQuotes.note) y=writeWrapped(doc, fontName, swapQuotes.note, 16.6, y, 175, 'normal')+3;
+  }
   const map={iban:settings.iban||'', email:settings.email||'', days:String(settings.paymentDays||record.paymentDays||8), latePercent:String(pdfSetting(settings,'pdfLatePercent')), rate:String((vatRows[0]&&vatRows[0].rate)||settings.defaultVat||22), web:settings.website||''};
-  y=writeWrapped(doc, fontName, 'Nakazilo na TRR: '+(settings.iban||'')+' .', 17.2, y, 145, 'normal');
+  y=writeWrapped(doc, fontName, 'Nakazilo na TRR: '+(settings.iban||'')+' .', 17.2, y, upn.qr?132:175, 'normal');
   let qrBottom=y;
   if(upn.qr){
     if(y>230){doc.addPage();y=16;}
@@ -402,7 +429,8 @@ async function classicDocumentPdf(record, fallbackFont){
   let clause=pdfSetting(settings,'pdfVatStandard');
   if(reverse) clause=pdfSetting(settings,'pdfVatReverse');
   else if(vatRows.some(row=>Number(row.rate)&&Number(row.rate)<22)) clause=fillTemplate(pdfSetting(settings,'pdfVatReduced'), map);
-  y=writeWrapped(doc, fontName, clause, 17.2, y+1, 145, 'bold')+1;
+  y=writeWrapped(doc, fontName, clause, 17.2, y+1, upn.qr?132:175, 'bold')+1;
+  y=Math.max(y,qrBottom+4);
   const type=record.type||'invoice';
   if(type==='offer'||type==='proforma') y=writeWrapped(doc, fontName, pdfSetting(settings,'pdfEstimateNote'), 17.2, y, 175, 'bold')+1;
   if(type==='offer'||type==='proforma'||type==='advance') y=writeWrapped(doc, fontName, fillTemplate(pdfSetting(settings,'pdfReservationNote'), map), 17.2, y, 175, 'bold')+1;
@@ -415,35 +443,6 @@ async function classicDocumentPdf(record, fallbackFont){
   if(y>280){doc.addPage();y=20;}
   useClassicFont(doc, fontName, 'bold');doc.setFontSize(7);
   doc.text(String(pdfSetting(settings,'footer')), 105, y, {align:'center'});
-  if(hasSwaps){
-    y+=8;
-    if(y>250){doc.addPage();y=16;}
-    useClassicFont(doc, fontName, 'bold');doc.setFontSize(9);doc.setTextColor(0,0,0);
-    doc.text('2. Možnosti zamenjave opreme', 16.6, y);
-    const swapBody=[];
-    swapQuotes.groups.forEach(group=>group.options.forEach(opt=>swapBody.push([group.label, opt.name, opt.description||'', eurClassic(opt.price), eurClassic(opt.surcharge)])));
-    autoTable(doc,{
-      startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
-      head:[['Zamenja','Alternativna oprema','Opis','Cena neto','Doplačilo neto']],
-      body:swapBody,
-      styles:{font:fontName,fontStyle:'normal',fontSize:7,textColor:[0,0,0],lineWidth:0.1,lineColor:[0,0,0],valign:'middle'},
-      headStyles:{fillColor:[217,217,217],textColor:[0,0,0],fontStyle:'bold'},
-      columnStyles:{3:{halign:'right'},4:{halign:'right'}}
-    });
-    y=doc.lastAutoTable.finalY+6;
-    if(y>250){doc.addPage();y=16;}
-    useClassicFont(doc, fontName, 'bold');doc.setFontSize(9);
-    doc.text('3. Končni zneski glede na izbiro', 16.6, y);
-    autoTable(doc,{
-      startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
-      head:[['Izbira','Neto','DDV','Z DDV']],
-      body:swapQuotes.rows.map(row=>[row.label, eurClassic(row.net), eurClassic(row.vat), eurClassic(row.gross)]),
-      styles:{font:fontName,fontStyle:'normal',fontSize:7,textColor:[0,0,0],lineWidth:0.1,lineColor:[0,0,0],valign:'middle'},
-      headStyles:{fillColor:[217,217,217],textColor:[0,0,0],fontStyle:'bold'},
-      columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'}}
-    });
-    if(swapQuotes.note) writeWrapped(doc, fontName, swapQuotes.note, 16.6, doc.lastAutoTable.finalY+4, 175, 'normal');
-  }
   const pages=doc.getNumberOfPages();
   for(let page=1;page<=pages;page++){
     doc.setPage(page);useClassicFont(doc, fontName, 'normal');doc.setFontSize(7);doc.setTextColor(0,0,0);
