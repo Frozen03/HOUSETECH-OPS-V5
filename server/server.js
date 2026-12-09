@@ -3078,6 +3078,7 @@ const saveFinServices = () => writeJSON(FIN.services, finServices);
 const saveFinMaterialPrices = () => writeJSON(FIN.materialPrices, finMaterialPrices);
 const saveFinDocs = () => writeJSON(FIN.docs, finDocs);
 const financePdfLib=require('./finance-pdf');const financePdf=financePdfLib.create({dataDir:DATA_DIR,webDir:WEB_DIR,drive:driveArchive});
+const upnQr=require('./upn-qr');
 async function archiveFinancePdf(kind,record){try{return await financePdf.prepare(kind,record);}catch(e){record.pdfArchive={status:'error',error:e.message};return null;}}
 const saveFinSettings = () => writeJSON(FIN.settings, finSettings);
 const saveFinTransactions = () => writeJSON(FIN.transactions, finTransactions);
@@ -3288,6 +3289,38 @@ app.post('/finance/catalog/price-tier',authRequired,financeAccess,(req,res)=>{
   }
   saveCatalog();
   res.json({item});
+});
+app.get('/finance/docs/:id/upn-qr.svg', authRequired, financeAccess, async (req, res) => {
+  try {
+    const doc = (finDocs || []).find(item => String(item.id) === String(req.params.id));
+    if (!doc) return res.status(404).json({error:'NOT_FOUND'});
+    if (finDocDraft(doc)) return res.status(400).json({error:'DRAFT'});
+    const reference = upnQr.si00Reference(doc);
+    if (!reference) return res.status(400).json({error:'DRAFT'});
+    const iban = String((finSettings && finSettings.iban) || '').replace(/[\s\u0000-\u001F\u007F]/g, '');
+    if (!iban) return res.status(400).json({error:'MISSING_IBAN'});
+    const totals = doc.totals || {};
+    const reverse = doc.vatMode === 'reverse' || Number(totals.reverseChargeVat) > 0 || (Array.isArray(totals.vatBreakdown) && totals.vatBreakdown.some(row => row && row.reverseCharge));
+    const customer = doc.customer || {};
+    const qr = await upnQr.buildUpnQr({
+      amount: Number(reverse ? totals.net : totals.gross),
+      payerName: customer.name,
+      payerAddress: customer.address,
+      payerCity: customer.post || customer.city,
+      payeeIban: finSettings.iban,
+      payeeName: finSettings.companyName,
+      payeeAddress: finSettings.address,
+      payeeCity: finSettings.post || finSettings.city,
+      reference,
+      purposeCode: finSettings.purposeCode || 'OTHR',
+      purpose: 'Placilo racuna ' + String(doc.no || ''),
+      dueDate: doc.dueDate || ''
+    });
+    res.set({'Content-Type':'image/svg+xml', 'X-Content-Type-Options':'nosniff', 'Cache-Control':'no-store'});
+    res.send(qr.svg);
+  } catch (error) {
+    res.status(400).json({error: error.code || 'UPN_QR'});
+  }
 });
 app.get('/finance/docs/:id/pdf',authRequired,financeAccess,async(req,res)=>{try{const d=finDocs.find(d=>d.id===req.params.id);if(!d)return res.sendStatus(404);const result=await financePdf.prepare('document',d);saveFinDocs();res.type('application/pdf').set('Content-Disposition',financePdfLib.contentDisposition(financePdfLib.downloadName(d))).sendFile(result.file);}catch(e){res.status(400).json({error:e.message});}});
 app.post('/finance/pdf/archive-existing',authRequired,financeAccess,async(req,res)=>{
