@@ -393,6 +393,7 @@
     $('#builderAdvances').innerHTML=state.docs.filter(d=>d.type==='advance'&&['plačano','paid','poravnano'].includes(String(d.status||'').toLowerCase())&&d.customer?.id===formDoc.customer?.id&&d.projectId===formDoc.projectId).map(d=>`<option value="${esc(d.id)}" ${(formDoc.advanceDocIds||[]).includes(d.id)?'selected':''}>${esc(d.no||'Avans')} · ${money(d.totals?.gross)}</option>`).join('');
     $('#builderTaxReason').value=formDoc.taxManualReason||'';$('#builderTaxManual').checked=formDoc.taxManualConfirmed===true;
     const tax=formDoc.taxProfile||{};
+    $('[name="builderSupplyType"]').forEach(el=>el.checked=el.value===(tax.supplyType||''));
     $('#builderIssuer').value=tax.issuerStatus||state.settings.vatIssuerStatus||'';
     $('#builderRecipient').value=tax.recipientStatus||formDoc.customer?.vatStatus||'unverified';$('#builderCountry').value=tax.country||'SI';
     $('#builderReverse').checked=tax.construction76a===true;$('#builderHousing').checked=tax.housingReducedConfirmed===true;
@@ -461,7 +462,7 @@
       taxManualConfirmed:$('#builderTaxManual').checked,taxManualReason:$('#builderTaxReason').value,
       advanceDocIds:[...$('#builderAdvances').selectedOptions].map(o=>o.value),
       sourceKey:formDoc.sourceKey,sourcePziId:formDoc.sourcePziId,vatConfirmed:formDoc.vatConfirmed===true,advancesConfirmed:formDoc.advancesConfirmed===true,
-      taxProfile:{issuerStatus:$('#builderIssuer').value,recipientStatus:$('#builderRecipient').value,country:$('#builderCountry').value,construction76a:$('#builderReverse').checked,housingReducedConfirmed:$('#builderHousing').checked},
+      taxProfile:{supplyType:$('[name="builderSupplyType"]:checked')?.value||'',issuerStatus:$('#builderIssuer').value,recipientStatus:$('#builderRecipient').value,country:$('#builderCountry').value,construction76a:$('#builderReverse').checked,housingReducedConfirmed:$('#builderHousing').checked},
       createdAt:formDoc.createdAt??formDoc.ts??(editingDocId?(Date.parse(formDoc.date||'')||Date.now()):Date.now()),
       totals, sourceJobIds:formDoc.sourceJobIds||[], settingsSnapshot: state.settings, ts: formDoc.ts || Date.now(), updatedAt: Date.now()
     };
@@ -950,6 +951,10 @@
       if(b.dataset.docType){state.docsFocus=b.dataset.docType; state.newDocType=["all","settlement"].includes(b.dataset.docType)?"":b.dataset.docType;}
       switchView(b.dataset.view);
     }));
+    const taxControls=["builderIssuer","builderRecipient","builderCountry","builderReverse","builderHousing","builderTaxReason","builderTaxManual"];
+    const captureTax=()=>{formDoc=collectForm();formDoc.vatConfirmed=false;renderIssueChecks();scheduleDraft();};
+    taxControls.forEach(id=>$("#"+id)?.addEventListener("input",captureTax));
+    $('[name="builderSupplyType"]').forEach(el=>el.addEventListener("change",captureTax));
     ["docType","builderPersonSelect","docStatus","docNo","docDate","dueDate","advancePaidDate","serviceDate","serviceFrom","serviceTo","issuePlace","payMethod","customerSelect","projectSelect","referenceDoc","vatMode","notes","propertyAddress","paymentDays","advancePercent"].forEach(id => $("#"+id)?.addEventListener("input", () => {
       if(id==="serviceDate"&&$("#serviceFrom")) $("#serviceFrom").value=$("#serviceDate").value;
       if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if((id==="customerSelect"||id==="docType")&&!(formDoc.type==="advance"&&formDoc.referenceDocId&&id==="customerSelect")){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||id==="docDate")&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=addDays($("#docDate").value, days); }
@@ -1161,7 +1166,7 @@
       items=items.map(i=>({...i,id:uid()}));
       if(type==='advance' && Number.isFinite(percent) && percent>0) items=items.map(i=>({...i, qty:Number(i.qty)*percent/100}));
       if(type==='invoice' && normalizeType(source.type)==='advance') items.push({id:uid(), desc:'Odšteti avans '+(source.no||''), qty:1, uom:'kos', price:-(Number(source.totals?.net)||0), discount:0, vat:source.items?.[0]?.vat??22, advanceDeduction:true});
-      formDoc={...emptyDoc(), type, status:'Osnutek', no:'', customer:source.customer||{}, projectId:source.projectId||'', project:source.project||'', propertyAddress:source.propertyAddress||'', referenceDocId:source.id, sourceDocumentNo:source.no||'', advanceDocIds:selectedAdvance?[selectedAdvance.id]:[], taxProfile:source.taxProfile||{}, vatMode:source.vatMode||'standard', payMethod:'TRR', advancePercent:source.advancePercent||''};
+      formDoc={...emptyDoc(), type, status:'Osnutek', no:'', customer:source.customer||{}, projectId:source.projectId||'', project:source.project||'', propertyAddress:source.propertyAddress||'', referenceDocId:source.id, sourceDocumentNo:source.no||'', advanceDocIds:selectedAdvance?[selectedAdvance.id]:[], taxProfile:{...(selectedAdvance?.taxProfile||{}),...(source.taxProfile||{})}, taxManualConfirmed:source.taxManualConfirmed===true, taxManualReason:source.taxManualReason||'', vatMode:source.vatMode||'standard', payMethod:'TRR', advancePercent:source.advancePercent||''};
       if(selectedAdvance){const prepared=await fetchJSON('/finance/v5/advance-preview',{method:'POST',body:{...formDoc,items}});items=prepared.items;formDoc.advancesConfirmed=false;}
       state.items=items;
       switchView('builder');
