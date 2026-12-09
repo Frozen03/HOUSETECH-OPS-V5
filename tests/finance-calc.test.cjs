@@ -689,3 +689,27 @@ test('FIN-P1d section subtotals match the document and old lines stay postavke',
   assert.match(css, /\.sidebar-collapsed \.nav-flyout\{display:none/);
   assert.match(css, /color-mix\(in srgb,var\(--danger\)/);
 });
+
+test('FIN-P1e reorders lines inside a sklop, across sklopi, and moves a whole sklop', () => {
+  const rows = require('../web/document-items');
+  const sec = (name) => ({type:'section', name, desc:name});
+  const line = (desc) => ({desc, name:desc, qty:1, price:10, discount:0, vat:22});
+  const start = [line('top'), sec('Elektro'), line('kabel'), line('doza'), sec('Luci'), line('led')];
+  const within = rows.moveLine(start, 3, -1);
+  assert.deepEqual(within.map(row => row.desc || row.name), ['top', 'Elektro', 'doza', 'kabel', 'Luci', 'led']);
+  const across = rows.moveLine(start, 5, -1);
+  assert.deepEqual(across.map(row => row.desc || row.name), ['top', 'Elektro', 'kabel', 'doza', 'led', 'Luci']);
+  assert.deepEqual(rows.sectionGroups(across).map(group => group.lines.map(row => row.desc)), [['top'], ['kabel', 'doza', 'led'], []]);
+  const intoOpen = rows.moveLine([sec('Elektro'), line('kabel')], 1, -1);
+  assert.deepEqual(intoOpen.map(row => row.desc || row.name), ['kabel', 'Elektro']);
+  assert.deepEqual(rows.sectionGroups(intoOpen)[0].lines.map(row => row.desc), ['kabel']);
+  const block = rows.moveSectionBlock(start, 4, -1);
+  assert.deepEqual(block.map(row => row.desc || row.name), ['top', 'Luci', 'led', 'Elektro', 'kabel', 'doza']);
+  const dropped = rows.placeEntry(start, 5, 2);
+  assert.deepEqual(dropped.map(row => row.desc || row.name), ['top', 'Elektro', 'led', 'kabel', 'doza', 'Luci']);
+  assert.deepEqual(rows.sectionSubtotals(dropped).map(group => group.net), [10, 30, 0]);
+  const src = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  assert.match(src, /data-line-up/);
+  assert.match(src, /data-drag-handle/);
+  assert.match(src, /e\.altKey&&\(e\.key==='ArrowUp'\|\|e\.key==='ArrowDown'\)/);
+});

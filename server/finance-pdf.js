@@ -6,14 +6,16 @@ const safe=s=>String(s||'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,100);
 function pdfLineNet(i){const net=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100)/100;return Number.isFinite(net)?net:0;}
 function pdfBody(d,sign,eur){
   const body=[], items=d.items||[];
-  let title='', bucket=[], started=false;
+  let title='', bucket=[], started=false, zap=0;
   const flush=()=>{
     if(title) body.push([{content:title, colSpan:7, styles:{fontStyle:'bold', fillColor:[238,243,248], textColor:[15,23,42]}}]);
     bucket.forEach(i=>{
-      const name=i.name||i.desc||i.title||'';
+      zap+=1;
+      const titleText=i.name||i.desc||i.title||'';
+      const name=zap+'. '+titleText;
       const extra=typeof i.description==='string'?i.description:(i.detail||'');
       body.push([name, i.qty, i.uom, eur(i.price), i.discount?i.discount+' %':'', (i.vat??'')+' %', eur(sign*pdfLineNet(i))]);
-      if(extra && extra!==name) body.push([{content:extra, styles:{textColor:[100,116,139], fontSize:7}},'','','','','','']);
+      if(extra && extra!==titleText) body.push([{content:extra, styles:{textColor:[100,116,139], fontSize:7}},'','','','','','']);
     });
     if(title) body.push([{content:'Vsota sklopa', colSpan:6, styles:{fontSize:8, textColor:[71,85,105]}}, eur(sign*bucket.reduce((sum,i)=>sum+pdfLineNet(i),0))]);
     bucket=[];

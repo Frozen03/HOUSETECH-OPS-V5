@@ -1145,15 +1145,17 @@
     const groups=HTDocumentItems.sectionGroups(state.items);
     const subs=HTDocumentItems.sectionSubtotals(state.items);
     const html=[];
+    let zap=0;
     groups.forEach((group,index)=>{
       if(group.name) html.push(`<tr class="sheet-section"><td colspan="5"><b>${esc(group.name)}</b></td></tr>`);
       group.lines.forEach(row=>{
+        zap+=1;
         const name=row.name||row.desc||'';
         const detail=typeof row.description==='string'?row.description:(row.detail||'');
         const missing=row.price==null||row.price==='';
         const priceN=missing?null:Number(row.price);
         const before=priceN==null||!Number.isFinite(priceN)?null:toNum(row.qty)*priceN;
-        html.push(`<tr class="${missing?'price-missing':''}"><td>${esc(name)}${detail&&detail!==name?`<div class="sheet-detail">${esc(detail)}</div>`:''}</td><td>${qty(row.qty)}</td><td>${esc(row.uom||'')}</td><td>${missing?'Cena manjka':money(row.price)}</td><td>${before==null?'—':money(sign*before)}</td></tr>`);
+        html.push(`<tr class="${missing?'price-missing':''}"><td><span class="sheet-no">${zap}.</span> ${esc(name)}${detail&&detail!==name?`<div class="sheet-detail">${esc(detail)}</div>`:''}</td><td>${qty(row.qty)}</td><td>${esc(row.uom||'')}</td><td>${missing?'Cena manjka':money(row.price)}</td><td>${before==null?'—':money(sign*before)}</td></tr>`);
       });
       if(group.name) html.push(`<tr class="sheet-subtotal"><td colspan="4">Vsota sklopa</td><td>${money(sign*(subs[index]?.net||0))}</td></tr>`);
     });

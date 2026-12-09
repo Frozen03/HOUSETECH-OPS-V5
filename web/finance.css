@@ -320,7 +320,16 @@ body.dark-mode{color-scheme:dark}
 .docs-filters select{width:auto;min-height:36px;padding:.35rem .6rem;border-radius:999px;background:var(--panel);color:var(--text)}
 .docs-empty{text-align:center;padding:2rem 1rem}
 .docs-empty b{display:block;margin-bottom:.8rem}
-.section-row{display:flex;align-items:center;gap:.45rem}
+.drag-handle{display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;padding:0 .2rem;border:0;background:transparent;color:var(--muted);cursor:grab;font:inherit;letter-spacing:-.12em}
+.drag-handle:active{cursor:grabbing}
+.item-no{width:2.4rem;color:var(--muted);font-weight:800;text-align:center}
+.item-row-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.15rem}
+.item-row-actions .icon-btn,.section-row .icon-btn{min-width:36px;min-height:36px}
+tr.drop-target{outline:2px solid var(--primary);outline-offset:-2px}
+tr.dragging{opacity:.55}
+.sheet-no{color:var(--muted);font-weight:800;margin-right:.25rem}
+.section-row{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+@media(max-width:760px){.item-row-actions .icon-btn,.section-row .icon-btn,.drag-handle{min-width:44px;min-height:44px}.document-items-table .item-no{grid-column:1}.document-items-table .item-name-cell{grid-column:1/-1}}
 .section-row input{flex:1;font-weight:800}
 .section-sum{color:var(--muted);white-space:nowrap;font-size:.82rem}
 .item-section td{background:var(--panel);color:var(--text)}

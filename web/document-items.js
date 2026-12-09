@@ -68,30 +68,75 @@
  function sectionSubtotals(items){
   return sectionGroups(items).map(group=>({name:group.name, net:Math.round(group.lines.reduce((sum,row)=>sum+lineNet(row),0)*100)/100}));
  }
+ function blockEnd(items, index){
+  let end=index+1;
+  while(end<items.length&&!isSection(items[end])) end++;
+  return end;
+ }
+ function moveLine(items, index, dir){
+  const next=(items||[]).slice();
+  const to=index+dir;
+  if(index<0||to<0||to>=next.length||isSection(next[index])) return next;
+  const [row]=next.splice(index,1);
+  next.splice(to,0,row);
+  return next;
+ }
+ function moveSectionBlock(items, index, dir){
+  const list=items||[];
+  if(!isSection(list[index])) return list.slice();
+  const end=blockEnd(list, index);
+  const block=list.slice(index, end);
+  if(dir<0){
+   let prev=index-1;
+   while(prev>=0&&!isSection(list[prev])) prev--;
+   if(prev<0) return list.slice();
+   return list.slice(0, prev).concat(block, list.slice(prev, index), list.slice(end));
+  }
+  if(end>=list.length||!isSection(list[end])) return list.slice();
+  const nextEnd=blockEnd(list, end);
+  return list.slice(0, index).concat(list.slice(end, nextEnd), block, list.slice(nextEnd));
+ }
+ function placeEntry(items, fromIndex, toIndex){
+  const list=items||[];
+  if(fromIndex<0||fromIndex>=list.length) return list.slice();
+  const moving=isSection(list[fromIndex]);
+  const start=fromIndex;
+  const end=moving?blockEnd(list, fromIndex):fromIndex+1;
+  if(toIndex>=start&&toIndex<=end) return list.slice();
+  const block=list.slice(start, end);
+  const rest=list.slice(0, start).concat(list.slice(end));
+  let insertAt=toIndex>start?toIndex-(end-start):toIndex;
+  if(insertAt<0) insertAt=0;
+  if(insertAt>rest.length) insertAt=rest.length;
+  rest.splice(insertAt, 0, ...block);
+  return rest;
+ }
  function blank(){return {id:crypto.randomUUID(),refKind:'manual',refId:'',name:'',desc:'',description:'',detail:'',qty:1,uom:'kos',price:null,discount:0,vat:api.defaultVat(),taxCategory:''};}
  function render(){
   const rows=api.items();
   const lineCount=rows.filter(row=>!isSection(row)).length;
   const subs=sectionSubtotals(rows).filter(group=>group.name);
-  let sectionAt=0;
+  let sectionAt=0, zap=0;
   $('itemsCount').textContent=lineCount?lineCount+' '+(lineCount===1?'postavka':'postavk'):'';
   $('itemsBody').innerHTML=rows.map((row,i)=>{
    if(isSection(row)){
     const sub=subs[sectionAt++]||{net:0};
-    return `<tr class="item-section" data-item-index="${i}"><td colspan="7"><div class="section-row"><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></div></td></tr>`;
+    return `<tr class="item-section" data-item-index="${i}"><td colspan="8"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></div></td></tr>`;
    }
    const missing=row.price==null||row.price==='';
    const suggested=row.priceSuggested&&!row.priceConfirmed;
+   zap+=1;
    return `<tr class="document-item-row${missing?' price-missing':''}${suggested?' price-suggested':''}" data-item-index="${i}">
-    <td><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"><textarea data-item-field="description" rows="2" placeholder="Opis" aria-label="Opis">${esc(lineDetail(row))}</textarea></td>
+    <td class="item-no" data-label="Zap.">${zap}</td>
+    <td class="item-name-cell"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"><textarea data-item-field="description" rows="2" placeholder="Opis" aria-label="Opis">${esc(lineDetail(row))}</textarea></td>
     <td><input data-item-field="qty" type="number" min="0" step="any" value="${row.qty??''}" aria-label="Količina"></td>
     <td><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
     <td><input data-item-field="price" type="number" step="0.0001" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
     <td><input data-item-field="discount" type="number" min="0" max="100" step="0.01" value="${row.discount??0}" aria-label="Popust"></td>
     <td><select data-item-field="vat" aria-label="DDV">${[22,9.5,5,0].map(rate=>`<option value="${rate}" ${Number(row.vat)===rate?'selected':''}>${String(rate).replace('.',',')} %</option>`).join('')}</select></td>
-    <td><button type="button" class="icon-btn" data-save-catalog="${i}" title="Shrani ceno v cenik" aria-label="Shrani ceno v cenik"><i class="fa-solid fa-floppy-disk"></i></button><button type="button" class="icon-btn" data-remove-item="${i}" aria-label="Izbriši"><i class="fa-solid fa-trash-can"></i></button></td>
+    <td class="item-row-actions" data-label="Dejanja"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni postavko" title="Premakni postavko">⋮⋮</button><button type="button" class="icon-btn" data-line-up="${i}" aria-label="Premakni postavko navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-line-down="${i}" aria-label="Premakni postavko navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-save-catalog="${i}" title="Shrani ceno v cenik" aria-label="Shrani ceno v cenik"><i class="fa-solid fa-floppy-disk"></i></button><button type="button" class="icon-btn" data-remove-item="${i}" aria-label="Izbriši"><i class="fa-solid fa-trash-can"></i></button></td>
    </tr>`;
-  }).join('')||'<tr><td colspan="7"><div class="items-empty"><b>Dodaj prvo postavko</b><p>Cena brez vnosa ostane prazna.</p><button type="button" class="btn btn-primary" data-add-item>Dodaj postavko</button></div></td></tr>';
+  }).join('')||'<tr><td colspan="8"><div class="items-empty"><b>Dodaj prvo postavko</b><p>Cena brez vnosa ostane prazna.</p><button type="button" class="btn btn-primary" data-add-item>Dodaj postavko</button></div></td></tr>';
  }
  function pickerEl(){
   let el=document.getElementById('catalogPicker');
@@ -266,32 +311,27 @@
   picker.active=(picker.active+step+count)%count;
   paintPicker();
  }
- function moveSection(index, dir){
+ function sameOrder(left, right){return left.length===right.length&&left.every((row,index)=>row===right[index]);}
+ function commitOrder(next, focusRow){
   const items=api.items();
-  const groups=[];
-  let current=null;
-  items.forEach(row=>{
-   if(isSection(row)){current={header:row, lines:[]};groups.push(current);}
-   else if(current) current.lines.push(row);
-   else groups.push({loose:true, lines:[row]});
-  });
-  const from=groups.findIndex(group=>group.header&&items.indexOf(group.header)===index);
-  const to=from+dir;
-  if(from<0||to<0||to>=groups.length||!groups[to].header) return;
-  const swap=groups[from]; groups[from]=groups[to]; groups[to]=swap;
-  const next=[];
-  groups.forEach(group=>{if(group.header) next.push(group.header); next.push(...group.lines);});
+  if(sameOrder(items, next)) return;
+  const focusIndex=focusRow?next.indexOf(focusRow):-1;
   items.splice(0, items.length, ...next);
   api.changed();
+  if(focusIndex<0) return;
+  requestAnimationFrame(()=>{document.querySelector(`#itemsBody tr[data-item-index="${focusIndex}"] [data-drag-handle]`)?.focus();});
  }
- const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,
+ let dragFrom=null;
+ const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,
   init(config){api=config;
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('addSectionBtn')?.addEventListener('click',()=>{const section={id:crypto.randomUUID(),type:'section',name:'Sklop',desc:'Sklop'};api.items().push(section);api.changed();});
    $('itemsBody').onclick=e=>{
     if(e.target.closest('[data-add-item]')){api.items().push(blank());api.changed();return;}
-    const up=e.target.closest('[data-section-up]');if(up){moveSection(Number(up.dataset.sectionUp),-1);return;}
-    const down=e.target.closest('[data-section-down]');if(down){moveSection(Number(down.dataset.sectionDown),1);return;}
+    const up=e.target.closest('[data-section-up]');if(up){const index=Number(up.dataset.sectionUp);const row=api.items()[index];commitOrder(moveSectionBlock(api.items(), index, -1), row);return;}
+    const down=e.target.closest('[data-section-down]');if(down){const index=Number(down.dataset.sectionDown);const row=api.items()[index];commitOrder(moveSectionBlock(api.items(), index, 1), row);return;}
+    const lineUp=e.target.closest('[data-line-up]');if(lineUp){const index=Number(lineUp.dataset.lineUp);const row=api.items()[index];commitOrder(moveLine(api.items(), index, -1), row);return;}
+    const lineDown=e.target.closest('[data-line-down]');if(lineDown){const index=Number(lineDown.dataset.lineDown);const row=api.items()[index];commitOrder(moveLine(api.items(), index, 1), row);return;}
     const drop=e.target.closest('[data-section-remove]');if(drop){api.items().splice(Number(drop.dataset.sectionRemove),1);api.changed();return;}
     const save=e.target.closest('[data-save-catalog]');if(save){api.saveTier?.(api.items()[Number(save.dataset.saveCatalog)]);return;}
     const remove=e.target.closest('[data-remove-item]');if(remove){api.items().splice(Number(remove.dataset.removeItem),1);api.changed();return;}
@@ -310,7 +350,47 @@
     el.closest('tr')?.classList.toggle('price-missing',row.price==null||row.price==='');
     api.changed({rerender:false});
    };
+   $('itemsBody').addEventListener('dragstart',e=>{
+    const handle=e.target.closest('[data-drag-handle]');
+    if(!handle){e.preventDefault();return;}
+    dragFrom=Number(handle.closest('tr')?.dataset.itemIndex);
+    e.dataTransfer.effectAllowed='move';
+    e.dataTransfer.setData('text/plain', String(dragFrom));
+    handle.closest('tr')?.classList.add('dragging');
+   });
+   $('itemsBody').addEventListener('dragover',e=>{
+    const tr=e.target.closest('tr[data-item-index]');
+    if(!tr||dragFrom==null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect='move';
+    $('itemsBody').querySelectorAll('.drop-target').forEach(row=>row.classList.remove('drop-target'));
+    tr.classList.add('drop-target');
+   });
+   $('itemsBody').addEventListener('drop',e=>{
+    const tr=e.target.closest('tr[data-item-index]');
+    $('itemsBody').querySelectorAll('.drop-target,.dragging').forEach(row=>row.classList.remove('drop-target','dragging'));
+    if(!tr||dragFrom==null) return;
+    e.preventDefault();
+    const fromRow=api.items()[dragFrom];
+    const rect=tr.getBoundingClientRect();
+    let to=Number(tr.dataset.itemIndex)+(e.clientY>rect.top+rect.height/2?1:0);
+    commitOrder(placeEntry(api.items(), dragFrom, to), fromRow);
+    dragFrom=null;
+   });
+   $('itemsBody').addEventListener('dragend',()=>{dragFrom=null;$('itemsBody').querySelectorAll('.drop-target,.dragging').forEach(row=>row.classList.remove('drop-target','dragging'));});
    document.addEventListener('keydown',e=>{
+    if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')&&!picker.open){
+     const tr=e.target.closest?.('#itemsBody tr[data-item-index]');
+     if(tr){
+      e.preventDefault();
+      const index=Number(tr.dataset.itemIndex);
+      const dir=e.key==='ArrowUp'?-1:1;
+      const row=api.items()[index];
+      const next=isSection(row)?moveSectionBlock(api.items(), index, dir):moveLine(api.items(), index, dir);
+      commitOrder(next, row);
+      return;
+     }
+    }
     const desc=e.target.closest?.('[data-item-field="name"]');
     const quick=e.target.id==='catalogQuickAdd'?e.target:null;
     const input=desc||quick;
