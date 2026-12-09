@@ -749,7 +749,7 @@ test('FIN-P2a classic PDFs cover every customer type, sklopi, discount, reverse 
     return result.text || '';
   }
   for (const type of ['offer','proforma','advance','invoice','credit']) {
-    const doc = documentPdf({type, no:'001/2026', date:'2026-05-09', dueDate:'2026-06-09', serviceDate:'2026-05-02', customer, totals, settingsSnapshot:settings, items:[line(1)]});
+    const doc = await documentPdf({type, no:'001/2026', date:'2026-05-09', dueDate:'2026-06-09', serviceDate:'2026-05-02', customer, totals, settingsSnapshot:settings, items:[line(1)]});
     assert.ok(doc.getNumberOfPages() >= 1, type);
     const text = await textOf(doc);
     assert.match(text, /POSTAVKA/, type);
@@ -758,30 +758,30 @@ test('FIN-P2a classic PDFs cover every customer type, sklopi, discount, reverse 
     assert.match(text, /ZAHVALJUJEMO SE VAM ZA SODELOVANJE/, type);
     assert.equal(text.includes('Page '), false, type);
   }
-  const grouped = documentPdf({type:'invoice', no:'002/2026', date:'2026-05-09', serviceDate:'2026-05-01', serviceRange:{from:'2026-05-01', to:'2026-05-08'}, customer, totals, settingsSnapshot:settings, items:[{type:'section', name:'Elektroinštalacije'}, line(1), line(2)]});
+  const grouped = await documentPdf({type:'invoice', status:'Izdano', no:'002/2026', date:'2026-05-09', dueDate:'2026-06-09', serviceDate:'2026-05-01', serviceRange:{from:'2026-05-01', to:'2026-05-08'}, customer, totals, settingsSnapshot:{...settings, iban:'SI59191000000000000'}, items:[{type:'section', name:'Elektroinštalacije'}, line(1), line(2)]});
   const groupedText = await textOf(grouped);
   assert.match(groupedText, /Elektroinštalacije/);
   assert.match(groupedText, /Vsota sklopa/);
   assert.match(groupedText, /ŠT\. RAČUNA: 002\/2026/);
   assert.match(groupedText, /UPN QR/);
-  assert.match(groupedText, /SI00 0022026/);
-  const discounted = documentPdf({type:'invoice', no:'003/2026', date:'2026-05-09', customer, totals:{net:18, vat:3.96, gross:21.96, vatBreakdown:[{rate:22, net:18, vat:3.96}]}, settingsSnapshot:settings, items:[{name:'Kabel', desc:'Kabel', qty:2, price:10, discount:10, vat:22, uom:'m'}]});
+  assert.match(groupedText, /SI00 2-2026/);
+  const discounted = await documentPdf({type:'invoice', no:'003/2026', date:'2026-05-09', customer, totals:{net:18, vat:3.96, gross:21.96, vatBreakdown:[{rate:22, net:18, vat:3.96}]}, settingsSnapshot:settings, items:[{name:'Kabel', desc:'Kabel', qty:2, price:10, discount:10, vat:22, uom:'m'}]});
   const discountText = await textOf(discounted);
   assert.match(discountText, /POPUST/);
   assert.match(discountText, /20,00 €/);
   assert.match(discountText, /18,00 €/);
-  const reverse = documentPdf({type:'invoice', no:'004/2026', date:'2026-05-09', vatMode:'reverse', customer, totals:{net:100, vat:0, gross:100, reverseChargeVat:22, vatBreakdown:[{rate:22, net:100, vat:0, reverseCharge:true, informativeVat:22}]}, settingsSnapshot:settings, items:[line(1)]});
+  const reverse = await documentPdf({type:'invoice', no:'004/2026', date:'2026-05-09', vatMode:'reverse', customer, totals:{net:100, vat:0, gross:100, reverseChargeVat:22, vatBreakdown:[{rate:22, net:100, vat:0, reverseCharge:true, informativeVat:22}]}, settingsSnapshot:settings, items:[line(1)]});
   const reverseText = await textOf(reverse);
   assert.match(reverseText, /76\.a/);
   assert.match(reverseText, /SKUPAJ ZA PLAČILO/);
   assert.match(reverseText, /100,00 €/);
-  const many = documentPdf({type:'proforma', no:'005/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items:Array.from({length:55}, (_,i)=>line(i+1))});
+  const many = await documentPdf({type:'proforma', no:'005/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items:Array.from({length:55}, (_,i)=>line(i+1))});
   assert.ok(many.getNumberOfPages() > 1);
   const manyText = await textOf(many);
   assert.match(manyText, /Stran 2 \/ /);
   assert.equal(manyText.includes('Page '), false);
   assert.equal(downloadName({type:'invoice', no:'001/2026', customer:{name:'Novak'}}), 'Racun_001-2026_Novak.pdf');
-  const internal = documentPdf({type:'internal', no:'I001/2026', date:'2026-05-09', customer, totals, settingsSnapshot:settings, items:[line(1)]}, font, null);
+  const internal = await documentPdf({type:'internal', no:'I001/2026', date:'2026-05-09', customer, totals, settingsSnapshot:settings, items:[line(1)]}, font, null);
   assert.ok(internal.getNumberOfPages() >= 1);
 });
 
@@ -884,26 +884,26 @@ test('FIN-P2b fits the logo and prices equipment swaps once per VAT rate', async
     if(parser.destroy) await parser.destroy();
     return result.text || '';
   }
-  const swapped = await textOf(documentPdf({type:'offer', no:'O001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals:baseTotals, settingsSnapshot:{...settings, logoDataUrl:png(40, 10)}, items:offer}));
+  const swapped = await textOf(await documentPdf({type:'offer', no:'O001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals:baseTotals, settingsSnapshot:{...settings, logoDataUrl:png(40, 10)}, items:offer}));
   assert.match(swapped, /1\. Osnovna konfiguracija/);
   assert.match(swapped, /2\. Možnosti zamenjave opreme/);
   assert.match(swapped, /3\. Končni zneski glede na izbiro/);
   assert.match(swapped, /Kabel XL/);
   assert.match(swapped, /Doplačilo/);
   assert.match(swapped, /A \+ B/);
-  assert.match(swapped, /UPN QR/);
-  const plain = await textOf(documentPdf({type:'invoice', no:'001/2026', date:'2026-05-09', customer, totals:{net:100, vat:22, gross:122, vatBreakdown:[{rate:22, net:100, vat:22}]}, settingsSnapshot:settings, items:[{name:'Kabel', qty:1, price:100, discount:0, vat:22, uom:'kos'}]}));
+  assert.equal(swapped.includes('UPN QR'), false);
+  const plain = await textOf(await documentPdf({type:'invoice', no:'001/2026', date:'2026-05-09', customer, totals:{net:100, vat:22, gross:122, vatBreakdown:[{rate:22, net:100, vat:22}]}, settingsSnapshot:settings, items:[{name:'Kabel', qty:1, price:100, discount:0, vat:22, uom:'kos'}]}));
   assert.equal(plain.includes('Osnovna konfiguracija'), false);
   assert.equal(plain.includes('Možnosti zamenjave'), false);
-  function imageBox(dataUrl){
-    const doc = documentPdf({type:'invoice', no:'009/2026', date:'2026-05-09', customer, totals:{net:1, vat:0.22, gross:1.22, vatBreakdown:[{rate:22, net:1, vat:0.22}]}, settingsSnapshot:{...settings, logoDataUrl:dataUrl}, items:[{name:'X', qty:1, price:1, vat:22}]});
+  async function imageBox(dataUrl){
+    const doc = await documentPdf({type:'invoice', no:'009/2026', date:'2026-05-09', customer, totals:{net:1, vat:0.22, gross:1.22, vatBreakdown:[{rate:22, net:1, vat:0.22}]}, settingsSnapshot:{...settings, logoDataUrl:dataUrl}, items:[{name:'X', qty:1, price:1, vat:22}]});
     const page = String(doc.internal.pages[1] || '');
     const match = page.match(/q,([0-9.]+) 0 0 ([0-9.]+) /);
     assert.ok(match, 'logo draw size');
     return {width:Number(match[1]), height:Number(match[2])};
   }
-  const wide = imageBox(png(80, 20));
-  const tall = imageBox(png(20, 80));
+  const wide = await imageBox(png(80, 20));
+  const tall = await imageBox(png(20, 80));
   const boxW = 20.2 * 72 / 25.4, boxH = 18.4 * 72 / 25.4;
   assert.ok(Math.abs(wide.width / wide.height - 4) < 0.05, JSON.stringify(wide));
   assert.ok(Math.abs(tall.width / tall.height - 0.25) < 0.05, JSON.stringify(tall));
@@ -922,4 +922,36 @@ test('FIN-P2b fits the logo and prices equipment swaps once per VAT rate', async
   const qr = pdf.slice(pdf.indexOf('function drawUpnQr'), pdf.indexOf('function classicDocumentPdf'));
   assert.match(qr, /function upnMatrix/);
   assert.doesNotMatch(qr, /fitLogoPixels|Osnovna konfiguracija/);
+});
+
+test('FIN-P2c draws the real UPN QR on an issued invoice and skips a draft and a credit note', async () => {
+  const {documentPdf} = require('../server/finance-pdf');
+  const {PDFParse} = require('pdf-parse');
+  const customer = {name:'Kupec', address:'Cesta 2', post:'2000 Maribor'};
+  const settings = {companyName:'Hiša', address:'Ulica 1', post:'1000 Kraj', companyVat:'SI1', iban:'SI59191000000000000'};
+  const totals = {net:100, vat:22, gross:122, vatBreakdown:[{rate:22, net:100, vat:22}]};
+  const items = [{name:'Kabel', qty:1, price:100, discount:0, vat:22, uom:'kos'}];
+  const qrSize = 42 * 72 / 25.4;
+  function squares(doc){
+    const page = [1,2].map(n => String(doc.internal.pages[n] || '')).join('');
+    return [...page.matchAll(/q,([0-9.]+) 0 0 ([0-9.]+) /g)].map(m => [Number(m[1]), Number(m[2])]);
+  }
+  const hasQr = doc => squares(doc).some(([w,h]) => Math.abs(w-h)<0.2 && Math.abs(w-qrSize)<1.5);
+  async function textOf(doc){
+    const parser = new PDFParse({data:Buffer.from(doc.output('arraybuffer'))});
+    const result = await parser.getText();
+    if(parser.destroy) await parser.destroy();
+    return result.text || '';
+  }
+  const issued = await documentPdf({type:'invoice', status:'Izdano', no:'001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items});
+  const issuedText = await textOf(issued);
+  assert.equal(hasQr(issued), true, JSON.stringify(squares(issued)));
+  assert.match(issuedText, /UPN QR/);
+  assert.match(issuedText, /SI00 1-2026/);
+  const draft = await documentPdf({type:'invoice', status:'Osnutek', no:'001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items});
+  assert.equal(hasQr(draft), false);
+  assert.equal((await textOf(draft)).includes('UPN QR'), false);
+  const credit = await documentPdf({type:'credit', status:'Izdano', no:'D001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items});
+  assert.equal(hasQr(credit), false);
+  assert.equal((await textOf(credit)).includes('UPN QR'), false);
 });
