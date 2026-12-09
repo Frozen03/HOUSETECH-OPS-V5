@@ -1,7 +1,38 @@
-(function(){
+(function(root){
  const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const number=v=>v===''||v==null?null:Number(v),money=v=>new Intl.NumberFormat('sl-SI',{style:'currency',currency:'EUR'}).format(v),qty=v=>new Intl.NumberFormat('sl-SI',{maximumFractionDigits:4}).format(v);
  let api,draft,index,originalItems;
+ const picker={open:false,input:null,mode:'row',active:0,hits:[],query:'',rowIndex:-1};
+ function foldChar(ch){return String(ch||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+ function fold(value){return [...String(value||'')].map(foldChar).join('');}
+ function searchCatalog(catalog, query){
+  const q=fold(query).trim();
+  const words=q.split(/[^a-z0-9]+/).filter(Boolean);
+  if(!words.length) return [];
+  const hits=[];
+  for(const item of catalog||[]){
+   const name=fold(item.desc||item.label||'');
+   const category=fold(item.category||'');
+   const unit=fold(item.uom||'');
+   const hay=name+' '+category+' '+unit;
+   if(!words.every(word=>hay.includes(word))) continue;
+   const tokens=hay.split(/[^a-z0-9]+/).filter(Boolean);
+   let band=1;
+   if(name===q) band=4;
+   else if(q && name.startsWith(q)) band=3;
+   else if(words.every(word=>tokens.some(token=>token.startsWith(word)))) band=2;
+   hits.push({item, band, words});
+  }
+  hits.sort((a,b)=>{
+   if(b.band!==a.band) return b.band-a.band;
+   const ar=a.item.usage?.lastRank??1e9, br=b.item.usage?.lastRank??1e9;
+   if(ar!==br) return ar-br;
+   const ac=Number(a.item.usage?.count)||0, bc=Number(b.item.usage?.count)||0;
+   if(bc!==ac) return bc-ac;
+   return fold(a.item.desc||'').localeCompare(fold(b.item.desc||''),'sl');
+  });
+  return hits;
+ }
  function values(){return {...draft,desc:$('itemName').value.trim(),detail:$('itemDescription').value.trim(),workCategory:$('itemCategory').value.trim(),uom:$('itemUnit').value.trim(),qty:number($('itemQuantity').value),price:number($('itemPrice').value),discount:number($('itemDiscount').value)??0,vat:number($('itemVat').value),taxCategory:$('itemTaxCategory').value};}
  function totals(){
   const row=values(),valid=row.price!=null&&Number.isFinite(row.price),discounted=valid?row.price*(1-row.discount/100):null;
@@ -20,14 +51,13 @@
  }
  function blank(){return {id:crypto.randomUUID(),refKind:'manual',refId:'',desc:'',detail:'',qty:1,uom:'kos',price:null,discount:0,vat:api.defaultVat(),taxCategory:''};}
  function render(){
-  const rows=api.items(),options=api.catalog();
+  const rows=api.items();
   $('itemsCount').textContent=rows.length?rows.length+' '+(rows.length===1?'postavka':'postavk'):'';
   $('itemsBody').innerHTML=rows.map((row,i)=>{
    const missing=row.price==null||row.price==='';
-   const catalog=options.map((option,n)=>`<option value="${n}" ${option.kind===row.refKind&&String(option.id)===String(row.refId)?'selected':''}>${esc(option.label)}</option>`).join('');
    const suggested=row.priceSuggested&&!row.priceConfirmed;
    return `<tr class="document-item-row${missing?' price-missing':''}${suggested?' price-suggested':''}" data-item-index="${i}">
-    <td><select data-item-field="catalog" aria-label="Cenik"><option value="">Iz cenika</option>${catalog}</select><input data-item-field="desc" value="${esc(row.desc||'')}" placeholder="Opis"></td>
+    <td><input data-item-field="desc" value="${esc(row.desc||'')}" placeholder="Opis" aria-label="Opis" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"></td>
     <td><input data-item-field="qty" type="number" min="0" step="any" value="${row.qty??''}" aria-label="Količina"></td>
     <td><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
     <td><input data-item-field="price" type="number" step="0.0001" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
@@ -37,7 +67,176 @@
    </tr>`;
   }).join('')||'<tr><td colspan="7"><div class="items-empty"><b>Dodaj prvo postavko</b><p>Cena brez vnosa ostane prazna.</p><button type="button" class="btn btn-primary" data-add-item>Dodaj postavko</button></div></td></tr>';
  }
- window.HTDocumentItems={render,open,
+ function pickerEl(){
+  let el=document.getElementById('catalogPicker');
+  if(el) return el;
+  el=document.createElement('div');
+  el.id='catalogPicker';
+  el.className='catalog-picker hidden';
+  el.setAttribute('role','listbox');
+  document.body.appendChild(el);
+  el.addEventListener('mousedown',e=>{
+   const button=e.target.closest('button');
+   if(!button) return;
+   e.preventDefault();
+   choose(Number(button.dataset.index));
+  });
+  return el;
+ }
+ function closePicker(){
+  picker.open=false;picker.input=null;picker.hits=[];
+  const el=document.getElementById('catalogPicker');
+  if(el){el.classList.add('hidden');el.replaceChildren();}
+ }
+ function highlightInto(parent, text, words){
+  const pieces=[...String(text||'')].map(ch=>({ch, flat:foldChar(ch)}));
+  const flat=pieces.map(p=>p.flat).join('');
+  const start=[];
+  let cursor=0;
+  pieces.forEach(p=>{start.push(cursor);cursor+=p.flat.length;});
+  const marks=pieces.map(()=>false);
+  for(const word of words){
+   let from=0;
+   while(word){
+    const at=flat.indexOf(word, from);
+    if(at<0) break;
+    const end=at+word.length;
+    pieces.forEach((p,n)=>{const a=start[n], b=a+p.flat.length;if(b>at&&a<end)marks[n]=true;});
+    from=at+word.length;
+   }
+  }
+  const source=pieces.map(p=>p.ch);
+  let buf='', marked=false;
+  const flush=()=>{
+   if(!buf) return;
+   if(marked){const mark=document.createElement('mark');mark.className='catalog-match';mark.textContent=buf;parent.appendChild(mark);}
+   else parent.appendChild(document.createTextNode(buf));
+   buf='';
+  };
+  source.forEach((ch,n)=>{
+   if(marks[n]!==marked){flush();marked=marks[n];}
+   buf+=ch;
+  });
+  flush();
+ }
+ function priceText(option, qty){
+  const pick=api.tierPrice?api.tierPrice(option, qty):{price:option.price??null};
+  const price=pick?.price;
+  return price==null||price===''||!Number.isFinite(Number(price))?'brez cene':money(price);
+ }
+ function paintPicker(){
+  const el=pickerEl();
+  el.replaceChildren();
+  const words=fold(picker.query).split(/[^a-z0-9]+/).filter(Boolean);
+  const rows=picker.hits.slice(0,12);
+  if(!rows.length){
+   const button=document.createElement('button');
+   button.type='button';
+   button.dataset.index='0';
+   button.className=picker.active===0?'active':'';
+   button.setAttribute('role','option');
+   button.textContent='+ Dodaj "'+picker.query.trim()+'" v cenik';
+   el.appendChild(button);
+  }else rows.forEach((hit,n)=>{
+   const button=document.createElement('button');
+   button.type='button';
+   button.dataset.index=String(n);
+   button.className=n===picker.active?'active':'';
+   button.setAttribute('role','option');
+   const name=document.createElement('span');
+   highlightInto(name, hit.item.desc||hit.item.label||'', words);
+   const badge=document.createElement('span');
+   badge.className='catalog-kind';
+   badge.textContent=hit.item.kind==='material'?'Material':'Storitev';
+   const meta=document.createElement('small');
+   const qtyValue=picker.mode==='row'?api.items()[picker.rowIndex]?.qty:1;
+   meta.textContent=(hit.item.uom||'kos')+' · '+priceText(hit.item, qtyValue);
+   button.append(name, badge, meta);
+   if(hit.item.category){const cat=document.createElement('small');cat.className='catalog-cat';cat.textContent=hit.item.category;button.appendChild(cat);}
+   el.appendChild(button);
+  });
+  el.classList.remove('hidden');
+  const active=el.querySelector('button.active');
+  active?.scrollIntoView({block:'nearest'});
+ }
+ function placePicker(input){
+  const el=pickerEl();
+  const rect=input.getBoundingClientRect();
+  const below=window.innerHeight-rect.bottom;
+  el.style.left=Math.max(8, rect.left)+'px';
+  el.style.width=Math.max(rect.width, 280)+'px';
+  if(below<200 && rect.top>below){el.style.top='auto';el.style.bottom=(window.innerHeight-rect.top+4)+'px';}
+  else{el.style.bottom='auto';el.style.top=(rect.bottom+4)+'px';}
+ }
+ function openPicker(input, query, mode, rowIndex){
+  const text=String(query||'');
+  if(!text.trim()){closePicker();return;}
+  picker.open=true;picker.input=input;picker.mode=mode;picker.rowIndex=rowIndex;picker.query=text;
+  picker.hits=searchCatalog(api.catalog(), text);
+  picker.active=0;
+  input.setAttribute('aria-expanded','true');
+  placePicker(input);
+  paintPicker();
+ }
+ function focusField(rowIndex, field){
+  requestAnimationFrame(()=>{
+   const el=document.querySelector(`tr[data-item-index="${rowIndex}"] [data-item-field="${field}"]`);
+   el?.focus();
+   if(field==='qty' && el) el.select?.();
+  });
+ }
+ function applyOption(row, option){
+  const pick=api.tierPrice?api.tierPrice(option, row.qty):{price:option.price??null, suggested:true};
+  row.refKind=option.kind||'manual';
+  row.refId=option.id||'';
+  row.desc=option.desc||option.label||'';
+  row.uom=option.uom||row.uom||'kos';
+  row.price=pick.price==null||pick.price===''?null:Number(pick.price);
+  row.priceSuggested=row.price!=null;
+  row.priceConfirmed=false;
+  row.vat=api.zeroVat?.()?0:(option.vat??row.vat);
+  row.category=option.category||'';
+ }
+ function choose(choice){
+  const query=picker.query.trim();
+  const mode=picker.mode;
+  const rowIndex=picker.rowIndex;
+  const hit=picker.hits[choice];
+  const input=picker.input;
+  closePicker();
+  if(input) input.setAttribute('aria-expanded','false');
+  if(!hit){
+   if(!query) return;
+   let row, index;
+   if(mode==='row'){row=api.items()[rowIndex];index=rowIndex;if(row){row.desc=query;row.refKind='manual';row.refId='';}}
+   else{row=blank();row.desc=query;api.items().push(row);index=api.items().length-1;const quick=$('catalogQuickAdd');if(quick) quick.value='';}
+   if(!row) return;
+   api.changed();
+   api.saveTier?.(row);
+   focusField(index, row.price==null?'price':'qty');
+   return;
+  }
+  if(mode==='add'){
+   const row=blank();
+   applyOption(row, hit.item);
+   api.items().push(row);
+   const quick=$('catalogQuickAdd');if(quick) quick.value='';
+   api.changed();
+   focusField(api.items().length-1, 'qty');
+   return;
+  }
+  const row=api.items()[rowIndex];
+  if(!row) return;
+  applyOption(row, hit.item);
+  api.changed();
+  focusField(rowIndex, 'qty');
+ }
+ function movePicker(step){
+  const count=picker.hits.length?Math.min(picker.hits.length,12):1;
+  picker.active=(picker.active+step+count)%count;
+  paintPicker();
+ }
+ const exported={render,open,searchCatalog,
   init(config){api=config;
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('itemsBody').onclick=e=>{
@@ -49,18 +248,26 @@
     const el=e.target.closest('[data-item-field]');if(!el)return;
     const row=api.items()[Number(el.closest('[data-item-index]').dataset.itemIndex)];if(!row)return;
     const field=el.dataset.itemField;
-    if(field==='catalog'){
-     const option=el.value===''?null:api.catalog()[Number(el.value)];
-     if(!option){row.refKind='manual';row.refId='';}
-     else{const pick=api.tierPrice?api.tierPrice(option,row.qty):{price:option.price,suggested:false};row.refKind=option.kind;row.refId=option.id;row.desc=option.desc||'';row.uom=option.uom||row.uom;row.price=pick.price==null?null:pick.price;row.priceSuggested=!!pick.suggested;row.priceConfirmed=!pick.suggested;row.vat=option.vat??row.vat;}
-     api.changed();return;
-    }
-    if(field==='desc'||field==='uom')row[field]=el.value;
+    if(field==='desc'){const previous=row.desc;row.desc=el.value;if(row.refId&&fold(el.value)!==fold(previous)){row.refKind='manual';row.refId='';}openPicker(el, el.value, 'row', Number(el.closest('[data-item-index]').dataset.itemIndex));}
+    else if(field==='uom')row.uom=el.value;
     else if(field==='price'){row.price=el.value===''?null:Number(el.value);row.priceSuggested=false;row.priceConfirmed=true;}
     else row[field]=el.value===''?null:Number(el.value);
     el.closest('tr')?.classList.toggle('price-missing',row.price==null||row.price==='');
     api.changed({rerender:false});
    };
+   document.addEventListener('keydown',e=>{
+    const desc=e.target.closest?.('[data-item-field="desc"]');
+    const quick=e.target.id==='catalogQuickAdd'?e.target:null;
+    const input=desc||quick;
+    if(!input||input!==picker.input||!picker.open) return;
+    if(e.key==='ArrowDown'){e.preventDefault();movePicker(1);}
+    else if(e.key==='ArrowUp'){e.preventDefault();movePicker(-1);}
+    else if(e.key==='Enter'){e.preventDefault();choose(picker.active);}
+    else if(e.key==='Escape'){e.preventDefault();closePicker();input.setAttribute('aria-expanded','false');}
+   });
+   $('catalogQuickAdd')?.addEventListener('input',e=>openPicker(e.target, e.target.value, 'add', -1));
+   document.addEventListener('mousedown',e=>{if(!picker.open)return;if(e.target.closest('#catalogPicker')||e.target===picker.input)return;closePicker();});
+   window.addEventListener('scroll',()=>{if(picker.open&&picker.input)placePicker(picker.input);},true);
    $('itemEditorClose').onclick=$('itemEditorCancel').onclick=()=>$('itemEditor').close();
    $('itemEditorForm').oninput=totals;
    $('itemCatalog').onchange=()=>{
@@ -77,4 +284,6 @@
    };
   }
  };
-})();
+ root.HTDocumentItems=exported;
+ if(typeof module==='object'&&module.exports) module.exports=exported;
+})(typeof window!=='undefined'?window:globalThis);

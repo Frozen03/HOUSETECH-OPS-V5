@@ -294,10 +294,23 @@
 
   function listedPrice(){for(const value of arguments){if(value==null||value==="")continue;const n=Number(String(value).replace(",","."));if(Number.isFinite(n))return n;}return null;}
   function materialPrice(m){ return listedPrice(m.price, state.materialPrices?.byId?.[m.id]); }
+  function catalogUsageIndex(){
+    const map=new Map();
+    const docs=state.docs.slice().sort((a,b)=>String(b.date||b.updatedAt||'').localeCompare(String(a.date||a.updatedAt||'')));
+    docs.forEach((doc,rank)=>{(doc.items||[]).forEach(item=>{
+      if(!item?.refId) return;
+      const key=String(item.refKind||'')+'|'+String(item.refId);
+      const cur=map.get(key)||{count:0,lastRank:1e9};
+      cur.count+=1; if(rank<cur.lastRank) cur.lastRank=rank; map.set(key,cur);
+    });});
+    return map;
+  }
   function priceOptions(){
-    if(Array.isArray(state.catalog?.items))return state.catalog.items.map(c=>({kind:c.kind==='MATERIAL'?'material':'service',id:c.materialId||c.serviceId||c.id,label:`[${c.kind==='MATERIAL'?'M':'S'}] ${c.name}`,desc:c.name,uom:c.uom||'kos',price:listedPrice(c.activePrice),vat:toNum(c.vat??state.settings.defaultVat??22),priceTiers:Array.isArray(c.priceTiers)?c.priceTiers:[],catalogId:c.id})).sort((a,b)=>a.label.localeCompare(b.label));
-    const services = state.services.map(s => ({ kind:"service", id:s.id, label:`[S] ${s.name}`, desc:s.name, uom:s.uom || "h", price:listedPrice(s.price), vat:toNum(s.vat ?? state.settings.defaultVat ?? 22) }));
-    const materials = state.materials.map(m => ({ kind:"material", id:m.id, label:`[M] ${m.name}`, desc:m.name, uom:m.uom || "kos", price:materialPrice(m), vat:toNum(state.settings.defaultVat || 22) }));
+    const usage=catalogUsageIndex();
+    const use=(kind,id)=>usage.get(kind+'|'+String(id))||{count:0,lastRank:1e9};
+    if(Array.isArray(state.catalog?.items))return state.catalog.items.map(c=>{const kind=c.kind==='MATERIAL'?'material':'service',id=c.materialId||c.serviceId||c.id;return {kind,id,label:`[${c.kind==='MATERIAL'?'M':'S'}] ${c.name}`,desc:c.name,category:c.category||'',uom:c.uom||'kos',price:listedPrice(c.activePrice),vat:toNum(c.vat??state.settings.defaultVat??22),priceTiers:Array.isArray(c.priceTiers)?c.priceTiers:[],catalogId:c.id,usage:use(kind,id)};}).sort((a,b)=>a.label.localeCompare(b.label));
+    const services = state.services.map(s => ({ kind:"service", id:s.id, label:`[S] ${s.name}`, desc:s.name, category:s.category||'', uom:s.uom || "h", price:listedPrice(s.price), vat:toNum(s.vat ?? state.settings.defaultVat ?? 22), usage:use('service',s.id) }));
+    const materials = state.materials.map(m => ({ kind:"material", id:m.id, label:`[M] ${m.name}`, desc:m.name, category:m.category||'', uom:m.uom || "kos", price:materialPrice(m), vat:toNum(state.settings.defaultVat || 22), usage:use('material',m.id) }));
     return [...services, ...materials].sort((a,b)=>a.label.localeCompare(b.label));
   }
   function siVatId(value){return /^SI\d{8}$/i.test(String(value||'').replace(/\s/g,''));}

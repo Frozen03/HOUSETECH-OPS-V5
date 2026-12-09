@@ -622,3 +622,33 @@ test('FIN-P1b documents submenu, on-demand preview, and catalog review clearing'
   assert.match(v5, /Vsi predlogi so objavljeni/);
   assert.equal(v5.includes('if(!catalogRows.length&&space.referenceReview'), false);
 });
+
+test('FIN-P1c catalog search ignores diacritics and word order and drops the row select', () => {
+  const items = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const {searchCatalog} = require('../web/document-items.js');
+  const catalog = [
+    {desc:'Kabel NYY', category:'Elektro', uom:'m', kind:'material', usage:{count:1, lastRank:4}},
+    {desc:'Črna doža', category:'Material', uom:'kos', kind:'material', usage:{count:2, lastRank:3}},
+    {desc:'Kabel', category:'Elektro', uom:'m', kind:'material', usage:{count:1, lastRank:2}},
+    {desc:'Kabel kanal', category:'Elektro', uom:'m', kind:'material', usage:{count:9, lastRank:1}},
+    {desc:'Pokabel', category:'Elektro', uom:'kos', kind:'material', usage:{count:20, lastRank:0}}
+  ];
+  assert.deepEqual(searchCatalog(catalog, 'crna doza').map(hit => hit.item.desc), ['Črna doža']);
+  assert.deepEqual(searchCatalog(catalog, 'nyy kabel').map(hit => hit.item.desc), ['Kabel NYY']);
+  assert.deepEqual(searchCatalog(catalog, 'elektro vijak'), []);
+  assert.deepEqual(searchCatalog([{desc:'Vijak', category:'Elektro', uom:'kos'}], 'kos elektro').map(hit => hit.item.desc), ['Vijak']);
+  assert.deepEqual(searchCatalog(catalog, 'kabel').map(hit => hit.item.desc), ['Kabel', 'Kabel kanal', 'Kabel NYY', 'Pokabel']);
+  const recent = [
+    {desc:'Kabelska', category:'', uom:'m', usage:{count:1, lastRank:0}},
+    {desc:'Kabelna', category:'', uom:'m', usage:{count:30, lastRank:5}}
+  ];
+  assert.deepEqual(searchCatalog(recent, 'kabel').map(hit => hit.item.desc), ['Kabelska', 'Kabelna']);
+  assert.equal(items.includes('data-item-field="catalog"'), false);
+  assert.equal(items.includes('Iz cenika'), false);
+  assert.match(items, /searchCatalog/);
+  assert.match(items, /textContent/);
+  assert.match(items, /Dodaj "/);
+  assert.match(html, /id="catalogQuickAdd"/);
+  assert.match(html, /\+ Postavka iz cenika/);
+});
