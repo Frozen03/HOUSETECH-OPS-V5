@@ -532,7 +532,7 @@ test('FIN-F2 preview layout, missing prices, and Finance visibility', () => {
   const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
   const index = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8');
   const v5 = fs.readFileSync(path.join(root, 'web/v5.js'), 'utf8');
-  const labels = ['Vsota (pred popustom)', 'Popust', 'Osnova s popustom', 'DDV ', 'Skupaj za plačilo', 'Obrnjena davčna obveznost', 'zakonske zamudne obresti', 'SI00', 'UPN QR'];
+  const labels = ['Vsota (pred popustom)', 'Popust', 'Osnova s popustom', 'DDV ', 'Skupaj za plačilo', 'Obrnjena davčna obveznost', 'zakonske zamudne obresti'];
   let at = -1;
   for (const label of labels) {
     const next = finance.indexOf(label, at + 1);
@@ -549,7 +549,10 @@ test('FIN-F2 preview layout, missing prices, and Finance visibility', () => {
   assert.equal(finance.includes('!vat.startsWith("SI")'), false);
   assert.equal(v5.includes('/locations/search'), false);
   assert.equal(finance.includes('/finance/ai/catalog-from-samples'), false);
-  assert.match(html, /id="liveDocPreview"/);
+  assert.equal(html.includes('id="liveDocPreview"'), false);
+  assert.match(html, /id="pdfPreviewDialog"/);
+  assert.equal(finance.includes('SI00'), false);
+  assert.equal(finance.includes('UPN QR'), false);
   assert.match(html, /<option>TRR<\/option>/);
   assert.equal(html.includes('>Gotovina<'), false);
   const financeLine = index.split(/\n/).find(line => line.includes('btnFinance.classList.toggle'));
@@ -568,7 +571,8 @@ test('FIN-P0 shell drops Plan ekip and OneDrive and uses the Evidenca palette', 
   assert.equal(html.includes('Uvoz iz OneDrive'), false);
   assert.match(html, /id="authGate"/);
   assert.match(html, /id="twofaGate"/);
-  for (const label of ['Dokumenti','Pregled','Prejeti računi','Banka','Obračuni in cenik','Stranke','Nastavitve']) assert.match(html, new RegExp('>'+label+'<'));
+  for (const label of ['Dokumenti','Pregled','Prejeti računi','Banka','Cenik','Stranke','Nastavitve']) assert.match(html, new RegExp('>'+label+'<'));
+  assert.equal(html.includes('Obračuni in cenik'), false);
   assert.match(css, /--bg:#F4F7FB/);
   assert.match(css, /--panel:#EEF3F8/);
   assert.match(css, /--border:#D6DEE8/);
@@ -585,4 +589,36 @@ test('FIN-P1 items are inline and the project chain includes proforma', () => {
   assert.match(finance, /Pretvori v račun/);
   assert.match(html, /id="projectChain"/);
   assert.match(html, /id="offerOptions"/);
+});
+
+test('FIN-P1b documents submenu, on-demand preview, and catalog review clearing', () => {
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  const items = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const pdf = fs.readFileSync(path.join(root, 'server/finance-pdf.js'), 'utf8');
+  const server = fs.readFileSync(path.join(root, 'server/server.js'), 'utf8');
+  const routes = fs.readFileSync(path.join(root, 'server/v5-routes.js'), 'utf8');
+  const v5 = fs.readFileSync(path.join(root, 'web/v5.js'), 'utf8');
+  for (const type of ['offer','proforma','advance','invoice','credit','settlement']) assert.match(html, new RegExp('data-doc-type="'+type+'"'));
+  assert.match(html, /id="serviceRangeToggle"/);
+  assert.match(html, /aria-label="Dodaj stranko">\+/);
+  assert.equal(html.includes('Obdobje od'), false);
+  assert.match(html, /id="issueChecks"/);
+  assert.match(html, /Potrdi vse predloge/);
+  assert.match(html, /data-settings-tab="rules"/);
+  assert.match(html, /data-catalog-tab="recipes"/);
+  assert.match(html, /data-catalog-tab="reference"/);
+  assert.match(items, /data-save-catalog/);
+  assert.match(items, /Shrani ceno v cenik/);
+  assert.match(finance, /Nepotrjen predlog/);
+  assert.match(finance, /\/finance\/catalog\/price-tier/);
+  assert.equal(pdf.includes('NI IZDAN'), false);
+  assert.equal(pdf.includes(' - OSNUTEK'), false);
+  assert.match(pdf, /function downloadName/);
+  assert.match(pdf, /function contentDisposition/);
+  assert.match(server, /financePdfLib.contentDisposition\(financePdfLib.downloadName/);
+  assert.match(server, /\/finance\/catalog\/price-tier/);
+  assert.match(routes, /referenceReview:space.referenceReview/);
+  assert.match(v5, /Vsi predlogi so objavljeni/);
+  assert.equal(v5.includes('if(!catalogRows.length&&space.referenceReview'), false);
 });

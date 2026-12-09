@@ -726,7 +726,7 @@ test('PLAN-2 Plan ekip controls render proposal text and project schedule fields
   const tabEnd=html.indexOf('id="planModal"', tabStart);
   assert.ok(tabStart>=0 && tabEnd>tabStart);
   const tab=html.slice(tabStart, tabEnd);
-  for(const marker of ['id="plan-team-wrap"','id="teamPlanFrom"','id="teamPlanTo"','id="teamPlanMode"','id="teamPlanKeep"','id="teamPlanProjects"','id="teamPlanPropose"','id="teamPlanApply"','id="teamPlanCancel"','id="teamPlanDraft"','Ohrani obstoječi razpored','Združi z obstoječim','Nadomesti v obdobju','value="merge"','value="replace-range"','Pripravi predlog','Potrdi in shrani v Plan dela','Prekliči predlog','/workplan/team-plan/propose','/workplan/team-plan/apply']){
+  for(const marker of ['id="plan-team-wrap"','id="teamPlanFrom"','id="teamPlanTo"','id="teamPlanMode"','id="teamPlanProjects"','id="teamPlanPropose"','id="teamPlanApply"','id="teamPlanCancel"','id="teamPlanDraft"','Dopolni obstoječi razpored','Ustvari nov razpored','value="merge"','value="replace-range"','Pripravi predlog','Potrdi in shrani v Plan dela','Prekliči predlog','/workplan/team-plan/propose','/workplan/team-plan/apply']){
     assert.ok(tab.includes(marker), marker);
   }
   const blockStart=html.indexOf('/* PLAN-2 */');
@@ -841,7 +841,6 @@ test('PLAN-2 Plan ekip controls render proposal text and project schedule fields
   sandbox.planningTeams=[{id:'t1', name:payload}];
   nodes.teamPlanFrom.value='2026-12-07';
   nodes.teamPlanTo.value='2026-12-11';
-  nodes.teamPlanKeep.checked=true;
   nodes.teamPlanMode.value='merge';
   sandbox.fetchJSON=async(url, options)=>{
     calls.push({url, body:options && options.body, method:options && options.method});
@@ -856,7 +855,7 @@ test('PLAN-2 Plan ekip controls render proposal text and project schedule fields
   const proposed=calls.find(call=>call.url==='/workplan/team-plan/propose');
   assert.ok(proposed);
   assert.equal(proposed.method, 'POST');
-  assert.deepEqual(plain(proposed.body), {from:'2026-12-07', to:'2026-12-11', keepExisting:true});
+  assert.deepEqual(plain(proposed.body), {from:'2026-12-07', to:'2026-12-11', mode:'merge'});
   sandbox.teamPlanDraft={
     from:'2026-12-07',
     to:'2026-12-07',
@@ -896,7 +895,7 @@ test('PLAN-2 Plan ekip controls render proposal text and project schedule fields
   assert.equal(sandbox.teamPlanDraft.days['2026-12-07'], undefined);
   calls.length=0;
   toasts.length=0;
-  sandbox.teamPlanDraft={from:'2026-12-07', to:'2026-12-07', days:{'2026-12-07':[{projectId:'p1', people:['ada@example.test'], note:'opomba', reason:'razlog'}]}, warnings:[], unassigned:[]};
+  sandbox.teamPlanDraft={from:'2026-12-07', to:'2026-12-07', mode:'merge', days:{'2026-12-07':[{projectId:'p1', people:['ada@example.test'], note:'opomba', reason:'razlog'}]}, warnings:[], unassigned:[]};
   await sandbox.applyTeamPlan();
   const saved=calls.find(call=>call.url==='/workplan/team-plan/apply');
   assert.ok(saved);

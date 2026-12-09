@@ -103,3 +103,45 @@ test('duplicate official numbers are rejected and OBR uses max plus one across g
  assert.equal(created.status, 201, JSON.stringify(body));
  assert.equal(body.number, `OBR-${year}-0004`);
 });
+
+test('a new calendar year restarts every document series at 001', {timeout:90000}, async t=>{
+ const {put}=await boot(t);
+ const types=['invoice','advance','proforma','offer','credit','internal'];
+ const prefix={invoice:'',advance:'A',proforma:'P',offer:'O',credit:'D',internal:'I'};
+ let body=[];
+ for(const year of [2026,2027]){
+  for(const type of types){
+   const id=type+'-'+year;
+   const res=await put([...body, doc(id,{type,status:'Izdano',date:year+'-02-02',no:'X'})]);
+   assert.equal(res.status,200,JSON.stringify(res.data));
+   assert.equal(res.data.find(d=>d.id===id).no, prefix[type]+'001/'+year);
+   body=res.data;
+  }
+ }
+});
+test('published reference rows leave the pending catalog review', {timeout:90000}, async t=>{
+ const {base,headers}=await boot(t);
+ const before=await (await fetch(base+'/finance/v5/workspace',{headers})).json();
+ const row=(before.referenceReview||[])[0];
+ assert.ok(row&&row.id, 'seed review is loaded');
+ const published=await fetch(base+'/finance/v5/catalog/apply',{method:'POST',headers,body:JSON.stringify({confirmed:true,items:[{...row,selected:true}]})});
+ const body=await published.json();
+ assert.equal(published.status,200,JSON.stringify(body));
+ assert.equal(body.referenceReview.some(item=>item.id===row.id), false);
+ const after=await (await fetch(base+'/finance/v5/workspace',{headers})).json();
+ assert.equal(after.referenceReview.some(item=>item.id===row.id), false);
+ assert.ok(after.referenceReview.length<body.referenceReview.length+1);
+});
+test('pdf download name uses type, number, and customer', {timeout:90000}, async t=>{
+ const {base,headers,put}=await boot(t);
+ const issued=await put([doc('pdf1',{status:'Izdano',no:'X',date:'2026-03-03',customer:{name:'Novak'}})]);
+ assert.equal(issued.status,200,JSON.stringify(issued.data));
+ const res=await fetch(base+'/finance/docs/pdf1/pdf',{headers:{Authorization:headers.Authorization}});
+ const disposition=res.headers.get('content-disposition')||'';
+ assert.equal(res.status,200,disposition);
+ assert.match(disposition, /filename="Racun_001-2026_Novak\.pdf"/);
+ assert.match(disposition, /filename\*=UTF-8''Racun_001-2026_Novak\.pdf/);
+ const bytes=Buffer.from(await res.arrayBuffer());
+ assert.equal(bytes.subarray(0,4).toString(),'%PDF');
+ assert.equal(bytes.includes(Buffer.from('OSNUTEK')), false);
+});

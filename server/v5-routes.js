@@ -77,7 +77,7 @@ module.exports=function installV5(app,c){
  router.post('/catalog/apply',wrap(async(req,res)=>{
   if(req.body.confirmed!==true)throw new Error('Potrdi pregled cenika.');
   const items=req.body.items||[];for(const row of items){if(row.selected!==true)continue;if(!row.name?.trim()||typeof row.uom!=='string'||!row.uom.trim()||row.proposedPrice==null||row.proposedPrice===''||!['MATERIAL','STORITVE','DELO','PREVOZ','MERITVE','PROGRAMIRANJE','OSTALO'].includes(row.kind)||!Number.isFinite(Number(row.proposedPrice))||Number(row.proposedPrice)<0)throw new Error('Neveljavna postavka cenika.');}
-  const result=c.applyCatalog(items.filter(i=>i.selected===true),req.user.email);space.referenceReview=(space.referenceReview||[]).filter(row=>!items.some(i=>i.selected===true&&i.id===row.id));save();res.json(result);
+  const selected=items.filter(i=>i.selected===true);const result=c.applyCatalog(selected,req.user.email);const gone=new Set(selected.map(i=>i.id).filter(Boolean));space.referenceReview=(space.referenceReview||[]).filter(row=>{if(row.id&&gone.has(row.id))return false;return !selected.some(i=>!i.id&&i.name===row.name&&i.uom===row.uom&&String(i.sourceRow)===String(row.sourceRow));});save();res.json({...result,referenceReview:space.referenceReview});
  }));
  router.post('/interpret',c.upload.single('image'),wrap(async(req,res)=>{
   const text=String(req.body.text||'').slice(0,120000),catalog=context().catalog;

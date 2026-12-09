@@ -3077,7 +3077,7 @@ const saveFinCustomers = () => writeJSON(FIN.customers, finCustomers);
 const saveFinServices = () => writeJSON(FIN.services, finServices);
 const saveFinMaterialPrices = () => writeJSON(FIN.materialPrices, finMaterialPrices);
 const saveFinDocs = () => writeJSON(FIN.docs, finDocs);
-const financePdf=require('./finance-pdf').create({dataDir:DATA_DIR,webDir:WEB_DIR,drive:driveArchive});
+const financePdfLib=require('./finance-pdf');const financePdf=financePdfLib.create({dataDir:DATA_DIR,webDir:WEB_DIR,drive:driveArchive});
 async function archiveFinancePdf(kind,record){try{return await financePdf.prepare(kind,record);}catch(e){record.pdfArchive={status:'error',error:e.message};return null;}}
 const saveFinSettings = () => writeJSON(FIN.settings, finSettings);
 const saveFinTransactions = () => writeJSON(FIN.transactions, finTransactions);
@@ -3273,7 +3273,23 @@ app.get("/finance/next-number", authRequired, financeAccess, (req,res)=>{
 
 app.get('/finance/accounts',authRequired,financeAccess,(req,res)=>res.json(bankAccounts.summary(finAccounts,finTransactions)));
 app.post('/finance/accounts',authRequired,financeAccess,(req,res)=>{try{const raw=req.body||{},row=bankAccounts.normalize(raw);if(!row.name)throw new Error('Vpiši naziv računa.');if(raw.id&&!finAccounts.some(a=>a.id===raw.id))throw new Error('Račun ne obstaja.');if(row.linkedAccountId){const parent=finAccounts.find(a=>a.id===row.linkedAccountId);if(!parent||parent.id===row.id||parent.linkedAccountId||parent.currency!==row.currency||row.kind!=='card')throw new Error('Kartico poveži z veljavnim glavnim računom iste valute.');}const next=structuredClone(finAccounts),index=next.findIndex(a=>a.id===row.id),old=next[index];row.snapshots=old?.snapshots||[];if(raw.closingBalance!==undefined&&raw.closingBalance!==null&&raw.closingBalance!==''){const value=imports.money(raw.closingBalance);if(!Number.isFinite(value)||!require('./journal-date').validDate(raw.balanceDate))throw new Error('Vpiši veljavno stanje in datum.');row.snapshots=row.snapshots.filter(s=>s.date!==raw.balanceDate);row.snapshots.push({date:raw.balanceDate,amount:value,source:'ročno'});}if(index>=0)next[index]=row;else next.push(row);writeJSON(FIN.accounts,next);finAccounts=next;res.json(bankAccounts.summary(finAccounts,finTransactions));}catch(e){res.status(400).json({error:e.message});}});
-app.get('/finance/docs/:id/pdf',authRequired,financeAccess,async(req,res)=>{try{const d=finDocs.find(d=>d.id===req.params.id);if(!d)return res.sendStatus(404);const result=await financePdf.prepare('document',d);saveFinDocs();res.type('application/pdf').set('Content-Disposition','inline; filename="document.pdf"').sendFile(result.file);}catch(e){res.status(400).json({error:e.message});}});
+app.post('/finance/catalog/price-tier',authRequired,financeAccess,(req,res)=>{
+  const body=req.body||{}, price=Number(body.price);
+  if(!Number.isFinite(price)||price<0) return res.status(400).json({error:'Neveljavna cena.'});
+  const qty=Number(body.qty), tier={price, qty:Number.isFinite(qty)&&qty>0?qty:1, date:String(body.date||'').slice(0,10), docNo:String(body.docNo||''), at:Date.now(), source:'manual-tier'};
+  let item=centralCatalog.items.find(c=>c.id===body.catalogId)||centralCatalog.items.find(c=>String(c.name||'').trim().toLowerCase()===String(body.name||'').trim().toLowerCase()&&String(c.uom||'')===String(body.uom||'kos'));
+  if(!item){
+    item={id:crypto.randomUUID(), name:String(body.name||'Postavka').trim()||'Postavka', uom:body.uom||'kos', kind:body.kind==='material'?'MATERIAL':'STORITVE', category:body.kind==='material'?'MATERIAL':'STORITVE', activePrice:price, priceHistory:[tier], priceTiers:[tier], vat:22, createdAt:Date.now()};
+    centralCatalog.items.push(item);
+  }else{
+    item.priceTiers||=[]; item.priceHistory||=[];
+    item.priceTiers.push(tier); item.priceHistory.push(tier);
+    if(item.activePrice==null||item.activePrice==='') item.activePrice=price;
+  }
+  saveCatalog();
+  res.json({item});
+});
+app.get('/finance/docs/:id/pdf',authRequired,financeAccess,async(req,res)=>{try{const d=finDocs.find(d=>d.id===req.params.id);if(!d)return res.sendStatus(404);const result=await financePdf.prepare('document',d);saveFinDocs();res.type('application/pdf').set('Content-Disposition',financePdfLib.contentDisposition(financePdfLib.downloadName(d))).sendFile(result.file);}catch(e){res.status(400).json({error:e.message});}});
 app.post('/finance/pdf/archive-existing',authRequired,financeAccess,async(req,res)=>{
  if(!driveArchive.status().configured)return res.status(400).json({error:'Najprej poveži OneDrive.'});
  const validTypes=['invoice','offer','proforma','advance','credit','internal'];if(req.body.types!==undefined&&(!Array.isArray(req.body.types)||req.body.types.some(t=>!validTypes.includes(t))))return res.status(400).json({error:'Neveljavne vrste PDF.'});

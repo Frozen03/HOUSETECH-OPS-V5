@@ -25,14 +25,15 @@
   $('itemsBody').innerHTML=rows.map((row,i)=>{
    const missing=row.price==null||row.price==='';
    const catalog=options.map((option,n)=>`<option value="${n}" ${option.kind===row.refKind&&String(option.id)===String(row.refId)?'selected':''}>${esc(option.label)}</option>`).join('');
-   return `<tr class="document-item-row${missing?' price-missing':''}" data-item-index="${i}">
+   const suggested=row.priceSuggested&&!row.priceConfirmed;
+   return `<tr class="document-item-row${missing?' price-missing':''}${suggested?' price-suggested':''}" data-item-index="${i}">
     <td><select data-item-field="catalog" aria-label="Cenik"><option value="">Iz cenika</option>${catalog}</select><input data-item-field="desc" value="${esc(row.desc||'')}" placeholder="Opis"></td>
     <td><input data-item-field="qty" type="number" min="0" step="any" value="${row.qty??''}" aria-label="Količina"></td>
     <td><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
     <td><input data-item-field="price" type="number" step="0.0001" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
     <td><input data-item-field="discount" type="number" min="0" max="100" step="0.01" value="${row.discount??0}" aria-label="Popust"></td>
     <td><select data-item-field="vat" aria-label="DDV">${[22,9.5,5,0].map(rate=>`<option value="${rate}" ${Number(row.vat)===rate?'selected':''}>${String(rate).replace('.',',')} %</option>`).join('')}</select></td>
-    <td><button type="button" class="icon-btn" data-remove-item="${i}" aria-label="Izbriši"><i class="fa-solid fa-trash-can"></i></button></td>
+    <td><button type="button" class="icon-btn" data-save-catalog="${i}" title="Shrani ceno v cenik" aria-label="Shrani ceno v cenik"><i class="fa-solid fa-floppy-disk"></i></button><button type="button" class="icon-btn" data-remove-item="${i}" aria-label="Izbriši"><i class="fa-solid fa-trash-can"></i></button></td>
    </tr>`;
   }).join('')||'<tr><td colspan="7"><div class="items-empty"><b>Dodaj prvo postavko</b><p>Cena brez vnosa ostane prazna.</p><button type="button" class="btn btn-primary" data-add-item>Dodaj postavko</button></div></td></tr>';
  }
@@ -41,6 +42,7 @@
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('itemsBody').onclick=e=>{
     if(e.target.closest('[data-add-item]')){api.items().push(blank());api.changed();return;}
+    const save=e.target.closest('[data-save-catalog]');if(save){api.saveTier?.(api.items()[Number(save.dataset.saveCatalog)]);return;}
     const remove=e.target.closest('[data-remove-item]');if(remove){api.items().splice(Number(remove.dataset.removeItem),1);api.changed();return;}
    };
    $('itemsBody').oninput=e=>{
@@ -50,11 +52,11 @@
     if(field==='catalog'){
      const option=el.value===''?null:api.catalog()[Number(el.value)];
      if(!option){row.refKind='manual';row.refId='';}
-     else{row.refKind=option.kind;row.refId=option.id;row.desc=option.desc||'';row.uom=option.uom||row.uom;row.price=option.price==null?null:option.price;row.vat=option.vat??row.vat;}
+     else{const pick=api.tierPrice?api.tierPrice(option,row.qty):{price:option.price,suggested:false};row.refKind=option.kind;row.refId=option.id;row.desc=option.desc||'';row.uom=option.uom||row.uom;row.price=pick.price==null?null:pick.price;row.priceSuggested=!!pick.suggested;row.priceConfirmed=!pick.suggested;row.vat=option.vat??row.vat;}
      api.changed();return;
     }
     if(field==='desc'||field==='uom')row[field]=el.value;
-    else if(field==='price')row.price=el.value===''?null:Number(el.value);
+    else if(field==='price'){row.price=el.value===''?null:Number(el.value);row.priceSuggested=false;row.priceConfirmed=true;}
     else row[field]=el.value===''?null:Number(el.value);
     el.closest('tr')?.classList.toggle('price-missing',row.price==null||row.price==='');
     api.changed({rerender:false});

@@ -7,7 +7,7 @@
  function renderLists(){
   window.HTDocumentWorkflow?.setPzi(space.pzi||[]);
   materialReview=space.materialReview||null;renderMaterialReview();
-  if(!catalogRows.length&&space.referenceReview?.length){catalogRows=space.referenceReview;renderCatalog();}
+  catalogRows=Array.isArray(space.referenceReview)?space.referenceReview.slice():[];renderCatalog();
   const recipeMain=$('v5RecipeMain').value,recipePart=$('v5RecipePart').value;
   $('v5RecipeMain').innerHTML='<option value="">Izberi artikel</option>'+space.catalog.map(c=>`<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.uom)})</option>`).join('');
   $('v5RecipePart').innerHTML=$('v5RecipeMain').innerHTML;
@@ -25,7 +25,7 @@
    $('v5MaterialRows').onchange=e=>{const id=e.target.dataset.materialProposal;if(id)materialReview.proposals.find(r=>r.id===id).selected=e.target.checked;$('v5MaterialConfirmed').checked=false;};
    $('v5ApplyMaterials').onclick=busy(async()=>{if(!$('v5MaterialConfirmed').checked)throw new Error('Potrdi pregled nazivov, enot, zaloge in izbrane cene.');const selectedIds=(materialReview?.proposals||[]).filter(r=>r.selected).map(r=>r.id);const r=await call('/materials/apply',{reviewId:materialReview?.id,selectedIds,confirmed:true});api.toast('Usklajenih predlogov: '+r.published);await api.reload();});
    $('v5SelectReferenceCatalog').onclick=()=>{catalogRows.forEach(r=>r.selected=r.sourceType==='reference-list'&&!r.needsReview);renderCatalog();};
-   $('v5ApplyCatalog').onclick=busy(async()=>{if(!$('v5CatalogConfirmed').checked)throw new Error('Potrdi pregled predlaganih cen.');const result=await call('/catalog/apply',{items:catalogRows,confirmed:true});api.toast('Posodobljenih postavk: '+result.published);await api.reload();});
+   $('v5ApplyCatalog').onclick=busy(async()=>{if(!$('v5CatalogConfirmed').checked)throw new Error('Potrdi pregled predlaganih cen.');const result=await call('/catalog/apply',{items:catalogRows,confirmed:true});catalogRows=Array.isArray(result.referenceReview)?result.referenceReview.slice():[];renderCatalog();api.toast(catalogRows.length?('Posodobljenih postavk: '+result.published):'Vsi predlogi so objavljeni');await api.reload();});
    $('v5CatalogRows').oninput=e=>{const tr=e.target.closest('[data-catalog]');if(!tr)return;const row=catalogRows[Number(tr.dataset.catalog)];if(e.target.dataset.ck==='selected')row.selected=e.target.checked;else if(e.target.dataset.ck==='proposedPrice')row.proposedPrice=e.target.value===''?null:Number(e.target.value);};
    $('v5RecipeAdd').onclick=()=>{const catalogId=$('v5RecipePart').value,perUnit=Number($('v5RecipeQty').value);if(!catalogId||perUnit<=0)return api.toast('Izberi artikel in količino.',true);recipeParts.push({catalogId,perUnit});$('v5RecipeParts').textContent=recipeParts.map(p=>(space.catalog.find(c=>c.id===p.catalogId)?.name||'')+' × '+p.perUnit).join(' · ');};
    $('v5SaveRecipe').onclick=busy(async()=>{await call('/recipes',{catalogId:$('v5RecipeMain').value,parts:recipeParts,confirmed:$('v5RecipeConfirmed').checked});recipeParts=[];$('v5RecipeParts').textContent='';await refresh();api.toast('Sestava potrjena.');});
@@ -44,5 +44,5 @@
   $('v5MaterialConfirmed').checked=false;
   $('v5MaterialRows').innerHTML=(materialReview?.proposals||[]).map(r=>`<tr><td><input type="checkbox" data-material-proposal="${esc(r.id)}" ${r.selected?'checked':''}></td><td>${r.variants.map(v=>`<div>${esc(v.name)}${v.qty==null?'':' · zaloga '+esc(v.qty)}${v.price==null?'':' · '+money(v.price)}</div>`).join('')}</td><td><b>${esc(r.name)}</b><small>${esc(r.category)} · ${esc(r.uom)}</small><small>${esc(r.reason)}</small></td><td>${esc(r.qty)} ${esc(r.uom)}</td><td>${r.price==null?'Cena ni določena':money(r.price)}<small>Obstoječa cena; brez ugibanja</small></td></tr>`).join('')||'<tr><td colspan="5">Pripravi pregled trenutne baze. Pred objavo preveri tehnične oznake in cene.</td></tr>';
  }
- function renderCatalog(){$('v5CatalogRows').innerHTML=catalogRows.map((r,n)=>`<tr data-catalog="${n}"><td><input type="checkbox" data-ck="selected" ${r.selected?'checked':''}></td><td>${esc(r.name)}<small>${esc(r.kind)} · ${esc(r.uom)}</small></td><td><input type="number" min="0" step="0.0001" data-ck="proposedPrice" value="${r.proposedPrice??''}"></td><td>${esc(r.sourceFile)} / ${esc(r.sourceSheet||'PDF')}<small>${esc(r.note)}</small></td></tr>`).join('');}
+ function renderCatalog(){const body=catalogRows.length?catalogRows.map((r,n)=>`<tr data-catalog="${n}"><td><input type="checkbox" data-ck="selected" ${r.selected?'checked':''}></td><td>${esc(r.name)}<small>${esc(r.kind)} · ${esc(r.uom)}</small></td><td><input type="number" min="0" step="0.0001" data-ck="proposedPrice" value="${r.proposedPrice??''}"></td><td>${esc(r.sourceFile)} / ${esc(r.sourceSheet||'PDF')}<small>${esc(r.note)}</small></td></tr>`).join(''):'<tr><td colspan="4">Vsi predlogi so objavljeni.</td></tr>';$('v5CatalogRows').innerHTML=body;}
 })();
