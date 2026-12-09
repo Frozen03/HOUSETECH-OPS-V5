@@ -220,7 +220,7 @@
       aiLanguage:"sl",
       aiLearning:"confirm",
       aiInstructions:"Uporabljaj slovenski jezik. Upoštevaj HOUSETECH cenik in pretekle potrjene popravke. Cen, DDV režima in pravnih klavzul ne spreminjaj brez potrditve uporabnika.",
-      learnedRules:[], matchTolerance:0.05, vatBusinessType:"general",
+      learnedRules:[], matchTolerance:0.05, vatBusinessType:"general", worklistAddons:{material:true, travel:true}, worklistMemory:[],
       payroll:{ members:{} }
     };
   }
@@ -424,6 +424,7 @@
     $$(".service-field").forEach(el => el.classList.toggle("hidden", !["invoice","credit"].includes(normalizeType($("#docType").value))));
     renderItems();
     renderIssueChecks();
+    $('#worklistPanel')?.classList.toggle('hidden', !['offer','proforma'].includes(normalizeType($('#docType').value)));
     window.HTDocumentWorkflow?.render(formDoc);
     renderProjectChain();
   }
@@ -489,6 +490,7 @@
   }
   async function saveDocument({ issue=false } = {}){
     showDocumentErrors=true;
+    const memory=[...(state.settings.worklistMemory||[])];let learned=false;state.items.forEach(row=>{if(!row||!row.generatedPhrase||(row.name||row.desc)===row.generatedName)return;const next={phrase:row.generatedPhrase,slot:row.generatedSlot||'',name:row.name||row.desc||'',uom:row.uom||'',catalogId:row.refId||'',price:row.price??null};const at=memory.findIndex(item=>item.phrase===next.phrase&&item.slot===next.slot);if(at>=0)memory[at]=next;else memory.push(next);learned=true;});if(learned){state.settings.worklistMemory=memory.slice(-200);fetchJSON('/finance/settings',{method:'PUT',body:state.settings}).then(saved=>{state.settings={...defaultSettings(),...saved};}).catch(()=>{});}
     let d = collectForm();
     if(issue && d.status === "Osnutek") d.status = "Izdano";
     if(issue || officialStatus(d.status)) d = await ensureNumberIfNeeded(d);
@@ -781,6 +783,8 @@
     $("#setWarnDueDays").value = toNum(state.settings.warnDueDays ?? 3);
     $("#setWarnUnbilledHours").value = toNum(state.settings.warnUnbilledHours ?? 8);
     $("#setWarnPriceDeviation").value = toNum(state.settings.warnPriceDeviation ?? 25);
+    if($("#setWorklistMaterial"))$("#setWorklistMaterial").checked=state.settings.worklistAddons?.material!==false;
+    if($("#setWorklistTravel"))$("#setWorklistTravel").checked=state.settings.worklistAddons?.travel!==false;
     $("#setAiLanguage").value = state.settings.aiLanguage || "sl";
     $("#setAiLearning").value = state.settings.aiLearning || "confirm";
     $("#setAiInstructions").value = state.settings.aiInstructions || ""; $("#setMatchTolerance").value=toNum(state.settings.matchTolerance ?? 0.05); $("#setVatBusinessType").value=state.settings.vatBusinessType||"general";
@@ -800,7 +804,9 @@
       pdfVatReduced:$("#setPdfVatReduced")?.value||"", pdfVatReverse:$("#setPdfVatReverse")?.value||"",
       hourlyRate:toNum($("#setHourlyRate").value), warnDueDays:toNum($("#setWarnDueDays").value),
       warnUnbilledHours:toNum($("#setWarnUnbilledHours").value), warnPriceDeviation:toNum($("#setWarnPriceDeviation").value),
-      aiLanguage:$("#setAiLanguage").value, aiLearning:$("#setAiLearning").value, aiInstructions:$("#setAiInstructions").value, matchTolerance:toNum($("#setMatchTolerance").value), vatBusinessType:$("#setVatBusinessType").value
+      aiLanguage:$("#setAiLanguage").value, aiLearning:$("#setAiLearning").value, aiInstructions:$("#setAiInstructions").value, matchTolerance:toNum($("#setMatchTolerance").value), vatBusinessType:$("#setVatBusinessType").value,
+      worklistAddons:{material:$("#setWorklistMaterial")?$("#setWorklistMaterial").checked:state.settings.worklistAddons?.material!==false, travel:$("#setWorklistTravel")?$("#setWorklistTravel").checked:state.settings.worklistAddons?.travel!==false},
+      worklistMemory:state.settings.worklistMemory||[]
     };
   }
   async function saveSettings(){
@@ -952,7 +958,30 @@
     $("#newDocBtn").onclick = resetBuilder;
     $("#saveDraftBtn").onclick = ()=>saveDocument({ issue:false });
     $("#issueDocBtn").onclick = ()=>saveDocument({ issue:true });
-    $("#previewDocBtn").onclick = ()=>openPreview(); $("#pdfPreviewClose")?.addEventListener("click", ()=>$("#pdfPreviewDialog")?.close()); $("#serviceRangeToggle")?.addEventListener("click", ()=>{formDoc.serviceRangeOn=formDoc.serviceRangeOn!==true; if(!formDoc.serviceRangeOn)formDoc.serviceRange={...(formDoc.serviceRange||{}),to:""}; renderBuilder(); scheduleDraft();}); $("#confirmAllSuggestions")?.addEventListener("click", ()=>{state.items.forEach(row=>{if(row.priceSuggested)row.priceConfirmed=true;}); formDoc.vatConfirmed=true; formDoc.advancesConfirmed=true; renderIssueChecks();}); document.querySelectorAll("[data-settings-tab]").forEach(b=>b.addEventListener("click", ()=>showSettingsTab(b.dataset.settingsTab))); document.querySelectorAll("[data-catalog-tab]").forEach(b=>b.addEventListener("click", ()=>showCatalogTab(b.dataset.catalogTab))); showSettingsTab("company"); showCatalogTab("stock");
+    $("#previewDocBtn").onclick = ()=>openPreview(); $("#pdfPreviewClose")?.addEventListener("click", ()=>$("#pdfPreviewDialog")?.close()); $("#serviceRangeToggle")?.addEventListener("click", ()=>{formDoc.serviceRangeOn=formDoc.serviceRangeOn!==true; if(!formDoc.serviceRangeOn)formDoc.serviceRange={...(formDoc.serviceRange||{}),to:""}; renderBuilder(); scheduleDraft();}); $("#confirmAllSuggestions")?.addEventListener("click", ()=>{state.items.forEach(row=>{if(row.priceSuggested||row.generated)row.priceConfirmed=true;}); formDoc.vatConfirmed=true; formDoc.advancesConfirmed=true; renderIssueChecks();});
+    let worklistDraft=null;
+    $('#worklistPrepare')?.addEventListener('click', async()=>{
+      const text=$('#worklistText')?.value||'';
+      if(!text.trim()) return toast('Vpiši, kaj je treba narediti.', true);
+      let recipes=[];
+      try{recipes=(await fetchJSON('/finance/v5/workspace')).recipes||[];}catch(e){recipes=[];}
+      const result=window.HTWorklist.prepare(text,{rules:{addons:{material:$('#setWorklistMaterial')?$('#setWorklistMaterial').checked:state.settings.worklistAddons?.material!==false,travel:$('#setWorklistTravel')?$('#setWorklistTravel').checked:state.settings.worklistAddons?.travel!==false}},catalog:priceOptions(),recipes,memory:state.settings.worklistMemory||[],search:window.HTDocumentItems.searchCatalog});
+      worklistDraft=result;
+      const host=$('#worklistPreview');
+      host.classList.remove('hidden');
+      host.innerHTML=`<p><b>Predmet:</b> ${esc(result.subject||'—')}</p>`+result.groups.map(group=>`<div class="worklist-group">${group.source?`<p>Iz: ${esc(group.source)}</p>`:''}<ul>${group.lines.map(row=>`<li>${esc(row.name)} · ${esc(String(row.qty))} ${esc(row.uom)} · ${row.price==null?'brez cene':esc(money(row.price))} · ${row.confidence<70?'prenizka zanesljivost':'nepotrjen predlog'}</li>`).join('')}</ul></div>`).join('')+'<div class="row-actions"><button type="button" class="btn btn-primary" id="worklistAdd">Dodaj v dokument</button><button type="button" class="btn" id="worklistCancel">Prekliči</button></div>';
+      $('#worklistCancel').onclick=()=>{worklistDraft=null;host.classList.add('hidden');host.innerHTML='';};
+      $('#worklistAdd').onclick=()=>{
+        if(!worklistDraft) return;
+        if(state.items.some(row=>row.type!=='section'&&String(row.desc||row.name||'').trim())&&!confirm('Dodam pripravljene postavke k obstoječim?')) return;
+        const vat=['reverse','zero','exempt'].includes($('#vatMode').value)?0:(state.settings.defaultVat??22);
+        state.items.push(...worklistDraft.lines.map(row=>({id:uid(),refKind:row.refKind||'manual',refId:row.refId||'',name:row.name,desc:row.name,description:'',qty:row.qty,uom:row.uom,price:row.price,discount:0,vat,generated:true,generatedPhrase:row.generatedPhrase,generatedSlot:row.generatedSlot,generatedName:row.generatedName,confidence:row.confidence,priceSuggested:true,priceConfirmed:false})));
+        if(worklistDraft.subject&&$('#notes')&&!$('#notes').value.trim()) $('#notes').value=worklistDraft.subject;
+        worklistDraft=null;host.classList.add('hidden');host.innerHTML='';
+        renderItems();scheduleDraft();
+        toast('Postavke so dodane. Preglej predloge pred izdajo.');
+      };
+    }); document.querySelectorAll("[data-settings-tab]").forEach(b=>b.addEventListener("click", ()=>showSettingsTab(b.dataset.settingsTab))); document.querySelectorAll("[data-catalog-tab]").forEach(b=>b.addEventListener("click", ()=>showCatalogTab(b.dataset.catalogTab))); showSettingsTab("company"); showCatalogTab("stock");
     $("#quickCustomerBtn").onclick = ()=>openCustomerModal();
     $("#addCustomerBtn").onclick = ()=>openCustomerModal();
     $("#addServiceBtn").onclick = ()=>openServiceModal();
@@ -1162,9 +1191,10 @@
   }
   function issueSections(){
     const lines=state.items.filter(i=>i.type!=='section');
-    const missing=lines.filter(i=>i.price==null||i.price===""||!Number.isFinite(Number(i.price))||!(Number(i.qty)>0));
-    const suggested=lines.filter(i=>i.priceSuggested&&!i.priceConfirmed);
-    const itemScore=!lines.length||missing.length?40:suggested.length?80:100;
+    const low=lines.filter(i=>i.generated&&Number(i.confidence)<70&&!i.priceConfirmed);
+    const missing=lines.filter(i=>!(Number(i.qty)>0)||((!i.generated||i.confidence==null)&&(i.price==null||i.price===""||!Number.isFinite(Number(i.price)))));
+    const suggested=lines.filter(i=>!i.priceConfirmed&&!low.includes(i)&&(i.priceSuggested||(i.generated&&Number(i.confidence)>=70)));
+    const itemScore=!lines.length||missing.length||low.length?40:suggested.length?80:100;
     const issuer=$("#builderIssuer")?.value||state.settings.vatIssuerStatus;
     const vatScore=!issuer?45:formDoc.vatConfirmed?100:80;
     const selected=(formDoc.advanceDocIds||[]).length;
@@ -1176,7 +1206,7 @@
     ];
   }
   function confirmCheck(id){
-    if(id==="items") state.items.forEach(row=>{if(row.priceSuggested)row.priceConfirmed=true;});
+    if(id==="items") state.items.forEach(row=>{if(row.priceSuggested||row.generated)row.priceConfirmed=true;});
     if(id==="vat") formDoc.vatConfirmed=true;
     if(id==="advances") formDoc.advancesConfirmed=true;
     renderIssueChecks();

@@ -387,6 +387,12 @@ tr.dragging{opacity:.55}
 .text-btn,.alt-link{border:0;background:transparent;color:var(--primary);font:inherit;font-size:.75rem;font-weight:700;padding:0 .15rem;min-height:0;height:auto;cursor:pointer;white-space:nowrap;display:inline}
 .name-line .alt-link{flex:0 0 auto}
 .lookup-spin{display:inline-block;width:.8rem;height:.8rem;border:2px solid var(--border);border-top-color:var(--primary);border-radius:50%;animation:lookup-spin .7s linear infinite;vertical-align:-.1rem;margin-right:.3rem}
+.worklist-panel{margin:1rem 0;padding:1rem;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--panel)}
+.worklist-preview{margin-top:.8rem}
+.worklist-group{margin:.6rem 0;padding-top:.4rem;border-top:1px solid var(--border)}
+.worklist-group p{margin:.2rem 0;color:var(--muted);font-size:.8rem}
+.check-line{display:flex;align-items:center;gap:.4rem;font-weight:650;color:var(--text)}
+.check-line input{width:1rem;min-height:1rem;height:1rem}
 @keyframes lookup-spin{to{transform:rotate(360deg)}}
 .alt-list{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem}
 .alt-chip{display:inline-flex;align-items:center;gap:.2rem;font-size:.72rem;color:var(--text);border:1px solid var(--border);border-radius:999px;padding:.05rem .4rem;background:var(--panel)}

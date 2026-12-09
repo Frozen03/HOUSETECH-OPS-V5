@@ -117,6 +117,7 @@
 <label class="field"><span>Status</span><select id="docStatus"></select></label><label class="field"><span>Številka</span><input id="docNo" placeholder="Samodejno ob izdaji" readonly><p id="numberPreview" class="muted"></p></label>
 <label class="field"><span>Kraj izdaje</span><input id="issuePlace" placeholder="Kamnik"></label><label class="field"><span>Način plačila</span><select id="payMethod"><option>TRR</option></select></label><label class="field"><span>DDV način</span><select id="vatMode"></select></label>
 </div></details>
+            <section id="worklistPanel" class="worklist-panel hidden"><label class="field"><span>Kaj je treba narediti?</span><textarea id="worklistText" rows="5" placeholder="25kos Tem čatež vtičnice (dobava, montaža)"></textarea></label><button type="button" id="worklistPrepare" class="btn">Pripravi postavke</button><div id="worklistPreview" class="hidden"></div></section>
             <div class="inline-actions"><button type="button" id="importJobsBtn" class="btn hidden"><i class="fa-solid fa-helmet-safety"></i> Uvozi dnevnike</button></div>
 <section class="document-items" aria-labelledby="itemsHeading">
 <div class="items-panel-head"><div><h3 id="itemsHeading">Popis postavk <span id="itemsCount"></span></h3><p>Dodaj delo ali material. Za urejanje klikni postavko.</p></div><div class="row-actions"><button type="button" id="addSectionBtn" class="btn">+ Sklop</button><button type="button" id="addItemBtn" class="btn btn-primary"><i class="fa-solid fa-plus"></i> Dodaj postavko</button></div></div>
@@ -146,7 +147,7 @@
 <label data-settings-group="company" class="field"><span>Opozorilo pri neobračunanih urah</span><input id="setWarnUnbilledHours" type="number" min="0" step="0.5" /></label>
 <label data-settings-group="company" class="field"><span>Opozorilo pri odstopanju cene (%)</span><input id="setWarnPriceDeviation" type="number" min="0" max="100" /></label>
 <label data-settings-group="rules" class="field"><span>AI jezik</span><select id="setAiLanguage"><option value="sl">Slovenščina</option><option value="en">English</option></select></label>
-<label data-settings-group="rules" class="field"><span>Učenje iz popravkov</span><select id="setAiLearning"><option value="confirm">Vprašaj pred shranjevanjem</option><option value="off">Izklopljeno</option></select></label>
+<label data-settings-group="rules" class="field"><span>Učenje iz popravkov</span><select id="setAiLearning"><option value="confirm">Vprašaj pred shranjevanjem</option><option value="off">Izklopljeno</option></select></label><label data-settings-group="rules" class="field"><span>Popis del</span><span class="check-line"><input id="setWorklistMaterial" type="checkbox" checked> Drobni montažni material</span><span class="check-line"><input id="setWorklistTravel" type="checkbox" checked> Prevoz in prihod</span></label>
 <label data-settings-group="tax" class="field"><span>Samodejno povezovanje plačil (toleranca €)</span><input id="setMatchTolerance" type="number" min="0" step="0.01" /></label><label data-settings-group="tax" class="field"><span>Privzeti tip posla za DDV</span><select id="setVatBusinessType"><option value="general">Splošno</option><option value="construction">Gradbena/elektro dela</option><option value="goods">Dobava blaga</option></select></label><label data-settings-group="rules" class="field wide"><span>Navodila za AI / HOUSETECH pravila</span><textarea id="setAiInstructions" rows="5" placeholder="Primer: Pri elektro ponudbah združuj drobni material po sklopih. Cen ne spreminjaj brez potrditve."></textarea></label></div></div><section class="panel hidden" id="aiRulesPanel" data-settings-group="rules"><h2>Potrjena pravila AI <span id="aiRulesCount" class="count-badge"></span></h2><input id="aiRulesSearch" type="search" placeholder="Poišči pravilo …" aria-label="Poišči pravilo AI"><div id="aiRulesList" class="compact-list"></div><button class="btn hidden" id="aiRulesMore">Prikaži več pravil</button></section></section>
     <footer class="finance-page-footer">© HOUSETECH</footer></main>
   </div>
@@ -181,6 +182,6 @@
   <script src="./settlements.js"></script>
   <script src="./save-guard.js"></script><script src="./task-priority.js"></script><script src="./v5.js"></script><script src="./inbound.js"></script>
   <script src="./finance-calc.js"></script>
-  <script src="./document-items.js"></script><script src="./document-workflow.js"></script><script src="./payroll-core.js"></script><script src="./finance.js"></script>
+  <script src="./document-items.js"></script><script src="./worklist.js"></script><script src="./document-workflow.js"></script><script src="./payroll-core.js"></script><script src="./finance.js"></script>
 </body>
 </html>
