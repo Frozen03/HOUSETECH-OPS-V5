@@ -145,3 +145,19 @@ test('pdf download name uses type, number, and customer', {timeout:90000}, async
  assert.equal(bytes.subarray(0,4).toString(),'%PDF');
  assert.equal(bytes.includes(Buffer.from('OSNUTEK')), false);
 });
+test('a manual customer saves when the FURS check is unavailable', {timeout:90000}, async t=>{
+ const {base, headers, data}=await boot(t);
+ const lookup=await fetch(base+'/finance/v5/customers/lookup',{method:'POST', headers, body:JSON.stringify({query:'12'})});
+ const lookupBody=await lookup.json();
+ assert.equal(lookup.status, 400);
+ assert.match(lookupBody.error, /ročno|davčn|4 znake/);
+ const saved=await fetch(base+'/finance/customers',{method:'PUT', headers, body:JSON.stringify([{id:'c1', name:'Ročna stranka', address:'Cesta 1', post:'1000 Ljubljana', vatId:'', country:'SI', vatStatus:'unverified', projectIds:[]}] )});
+ const rows=await saved.json();
+ assert.equal(saved.status, 200, JSON.stringify(rows));
+ assert.equal(rows[0].name, 'Ročna stranka');
+ assert.equal(rows[0].vatStatus, 'unverified');
+ const disk=JSON.parse(fs.readFileSync(path.join(data,'finance_customers.json'),'utf8'));
+ assert.equal(disk.find(row=>row.id==='c1').name, 'Ročna stranka');
+ const projects=await (await fetch(base+'/projects',{headers:{Authorization:headers.Authorization}})).json();
+ assert.ok(Array.isArray(projects));
+});

@@ -1,8 +1,10 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),{EventEmitter}=require('events');
 test('PostgreSQL transaction mirror commits atomically, restores from database and rolls back errors',async t=>{
  const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();let rejectInsert=false;
- class Client{async connect(){}on(){}async end(){}async query(sql,params){
+ const clients=[];let dropOnce=false;
+ class Client{constructor(){this.onError=null;clients.push(this);}async connect(){}on(event,fn){if(event==='error')this.onError=fn;}async end(){}async query(sql,params){
   if(sql.includes('pg_try_advisory_lock'))return {rows:[{locked:true}]};
+  if(dropOnce&&sql.startsWith('INSERT INTO ht_records')){dropOnce=false;const err=new Error('Connection terminated unexpectedly');err.code='ECONNRESET';throw err;}
   if(rejectInsert&&sql.startsWith('INSERT INTO ht_records'))throw new Error('simulated disk failure');
   if(sql.includes('CREATE TABLE')){await db.exec(sql);return {rows:[]};}
   return db.query(sql,params);
@@ -21,4 +23,13 @@ test('PostgreSQL transaction mirror commits atomically, restores from database a
  assert.equal((await db.query("SELECT payload->>'hours' AS h FROM ht_records WHERE collection='jobs.json'")).rows[0].h,'7');
  await storage.close();fs.writeFileSync(file,'[]');await storage.connect(dir,{Client});await storage.finishStartup();
  assert.equal(JSON.parse(fs.readFileSync(file))[0].hours,7);assert.equal(storage.status().connected,true);
+ dropOnce=true;
+ assert.equal((await request([{id:'j',hours:4}])).status,200);
+ assert.equal((await db.query("SELECT payload->>'hours' AS h FROM ht_records WHERE collection='jobs.json'")).rows[0].h,'4');
+ assert.equal(storage.status().ready,true);
+ const current=clients.at(-1);current.onError(Object.assign(new Error('Connection terminated unexpectedly'),{code:'ECONNRESET'}));
+ assert.equal(storage.status().ready,true);assert.equal(storage.status().connected,false);
+ assert.equal((await request([{id:'j',hours:3}])).status,200);
+ assert.equal((await db.query("SELECT payload->>'hours' AS h FROM ht_records WHERE collection='jobs.json'")).rows[0].h,'3');
+ assert.equal(storage.status().connected,true);
 });
