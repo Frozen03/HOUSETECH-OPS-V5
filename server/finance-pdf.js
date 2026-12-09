@@ -330,29 +330,49 @@ async function classicDocumentPdf(record, fallbackFont){
   const swapQuotes=configurationQuotes(record.items||[]);
   const hasSwaps=swapQuotes.groups.length>0;
   let startY=classicHeader(doc, record, settings, fontName);
-  const grey=[217,217,217];
+  const grey=[217,217,217], widths=[36.1,41.3,14.4,12.6,23.5,23.4,28.6];
+  const gridColor=[0,0,0], sectionColor=[205,224,237], sectionRule=[47,79,98];
+  const gridStyles={font:fontName,fontStyle:'normal',fontSize:7,textColor:[0,0,0],lineWidth:0.10,lineColor:[135,151,162],valign:'middle',overflow:'linebreak',cellPadding:1.1};
+  const gridHead={fillColor:[255,255,255],textColor:[0,0,0],fontStyle:'normal',halign:'center',valign:'middle',lineWidth:0.2,lineColor:gridColor};
   autoTable(doc,{
     startY, margin:{top:14,bottom:16,left:16.6,right:13.5}, tableWidth:179.9, showHead:'everyPage',
     head:[['POSTAVKA','OPIS','KOLIČINA','ENOTA','CENA ENOTE (€)','POPUST','ZNESEK\n(brez popusta)']],
     body:classicRows(record, sign),
-    styles:{font:fontName,fontStyle:'normal',fontSize:7,textColor:[0,0,0],lineWidth:0,valign:'middle',overflow:'linebreak',cellPadding:1.1},
-    headStyles:{fillColor:[255,255,255],textColor:[0,0,0],fontStyle:'normal',halign:'center',valign:'middle'},
+    styles:{...gridStyles,lineWidth:0},
+    headStyles:gridHead,
     columnStyles:{0:{cellWidth:36.1,halign:'left'},1:{cellWidth:41.3,halign:'left'},2:{cellWidth:14.4,halign:'right'},3:{cellWidth:12.6,halign:'right'},4:{cellWidth:23.5,halign:'right'},5:{cellWidth:23.4,halign:'right'},6:{cellWidth:28.6,halign:'right'}},
     didParseCell(data){
       if(data.section==='head'){data.cell.styles.fillColor=[255,255,255];return;}
       if(data.section!=='body') return;
       const span=data.cell.colSpan||1;
-      if(span>1||data.row.raw?.[0]?.colSpan>1){data.cell.styles.fillColor=[205,224,237];data.cell.styles.fontStyle='bold';data.cell.styles.halign='left';return;}
+      if(span>1||data.row.raw?.[0]?.colSpan>1){data.cell.styles.fillColor=sectionColor;data.cell.styles.fontStyle='bold';data.cell.styles.halign=data.column.index===6?'right':'left';data.cell.styles.textColor=[20,55,77];return;}
       const zebra=data.row.index%2===0;
       data.cell.styles.fillColor=(zebra||data.column.index===6)?grey:[255,255,255];
     },
     didDrawCell(data){
-      const pdf=data.doc;pdf.setDrawColor(0);pdf.setLineWidth(0.2);
-      if(data.section==='head'){pdf.rect(data.cell.x, data.cell.y, data.cell.width, data.cell.height);return;}
-      if(data.section!=='body') return;
-      pdf.line(data.cell.x, data.cell.y, data.cell.x, data.cell.y+data.cell.height);
-      pdf.setDrawColor(135,151,162);pdf.setLineWidth(0.10);pdf.line(data.cell.x,data.cell.y+data.cell.height,data.cell.x+data.cell.width,data.cell.y+data.cell.height);pdf.setDrawColor(0);
-      if(data.column.index+(data.cell.colSpan||1)>=7) pdf.line(data.cell.x+data.cell.width, data.cell.y, data.cell.x+data.cell.width, data.cell.y+data.cell.height);
+      const pdf=data.doc,c=data.cell;
+      if(data.section==='head')return;
+      if(data.section!=='body')return;
+      const isSection=data.row.raw?.[0]?.colSpan>1;
+      pdf.setDrawColor(...gridColor);pdf.setLineWidth(0.2);
+      pdf.line(c.x,c.y,c.x,c.y+c.height);
+      if(data.column.index+(c.colSpan||1)>=7)pdf.line(c.x+c.width,c.y,c.x+c.width,c.y+c.height);
+      if(isSection){
+        // Blue band: draw only the grid divisions that do not cross its text.
+        // A section title occupies the first column; a subtotal amount occupies the last.
+        let x=c.x;
+        for(let i=data.column.index;i<data.column.index+(c.colSpan||1)-1;i++){
+          x+=widths[i];
+          if(i===data.column.index&&c.text?.length&&pdf.getTextWidth(c.text.join(' '))>widths[i]-3)continue;
+          pdf.line(x,c.y,x,c.y+c.height);
+        }
+        pdf.setDrawColor(...sectionRule);pdf.setLineWidth(0.28);
+        pdf.line(c.x,c.y,c.x+c.width,c.y);
+        pdf.line(c.x,c.y+c.height,c.x+c.width,c.y+c.height);
+      }else{
+        pdf.setDrawColor(135,151,162);pdf.setLineWidth(0.10);
+        pdf.line(c.x,c.y+c.height,c.x+c.width,c.y+c.height);
+      }
     }
   });
   doc.setDrawColor(0);doc.setLineWidth(0.2);
@@ -388,9 +408,9 @@ async function classicDocumentPdf(record, fallbackFont){
       startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
       head:[['Zamenja','Alternativna oprema','Opis','Cena neto','Doplačilo neto']],
       body:swapBody,
-      styles:{font:fontName,fontStyle:'normal',fontSize:7,textColor:[0,0,0],lineWidth:0,lineColor:[20,52,71],valign:'middle',cellPadding:1.6},
-      headStyles:{fillColor:[20,52,71],textColor:[255,255,255],fontStyle:'bold'},
-      alternateRowStyles:{fillColor:[233,239,243]},tableLineColor:[20,52,71],tableLineWidth:0.12,
+      styles:gridStyles,
+      headStyles:gridHead,
+      bodyStyles:{fillColor:[255,255,255]},alternateRowStyles:{fillColor:grey},tableLineColor:gridColor,tableLineWidth:0.2,
       columnStyles:{3:{halign:'right'},4:{halign:'right'}}
     });
     y=doc.lastAutoTable.finalY+6;
@@ -399,12 +419,12 @@ async function classicDocumentPdf(record, fallbackFont){
     doc.setTextColor(20,52,71);doc.text('3. Končni zneski glede na izbiro', 16.6, y);
     autoTable(doc,{
       startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
-      head:[['Izbira','Neto','DDV','Z DDV']],
-      body:swapQuotes.rows.map(row=>[row.label, eurClassic(row.net), eurClassic(row.vat), eurClassic(row.gross)]),
-      styles:{font:fontName,fontStyle:'normal',fontSize:7,textColor:[0,0,0],lineWidth:0,lineColor:[20,52,71],valign:'middle',cellPadding:1.6},
-      headStyles:{fillColor:[20,52,71],textColor:[255,255,255],fontStyle:'bold'},
-      alternateRowStyles:{fillColor:[233,239,243]},tableLineColor:[20,52,71],tableLineWidth:0.12,
-      columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'}}
+      head:[['Konfiguracija','Neto','DDV','Z DDV']],
+      body:swapQuotes.rows.map(row=>[row.configurationLabel||row.label, eurClassic(row.net), eurClassic(row.vat), eurClassic(row.gross)]),
+      styles:gridStyles,
+      headStyles:gridHead,
+      bodyStyles:{fillColor:[255,255,255]},alternateRowStyles:{fillColor:grey},tableLineColor:gridColor,tableLineWidth:0.2,
+      columnStyles:{0:{cellWidth:92},1:{halign:'right'},2:{halign:'right'},3:{halign:'right'}}
     });
     y=doc.lastAutoTable.finalY+6;
     if(swapQuotes.note) y=writeWrapped(doc, fontName, swapQuotes.note, 16.6, y, 175, 'normal')+3;
