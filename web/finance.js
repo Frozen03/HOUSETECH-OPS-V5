@@ -402,6 +402,7 @@
     $("#docNo").value = formDoc.no || "";
     $("#docDate").value = formDoc.date || today();
     $("#dueDate").value = formDoc.dueDate || "";
+    $("#advancePaidDate").value=formDoc.paidDate||"";
     $("#serviceDate").value = formDoc.serviceDate || "";
     $("#serviceFrom").value = formDoc.serviceDate || formDoc.serviceRange?.from || "";
     $("#serviceTo").value = formDoc.serviceRange?.to || "";
@@ -426,6 +427,7 @@
     renderIssueChecks();
     $('#worklistPanel')?.classList.toggle('hidden', !['offer','proforma'].includes(normalizeType($('#docType').value)));
     window.HTDocumentWorkflow?.render(formDoc);
+    $("#vatMode").disabled=formDoc.type==="advance"&&!!formDoc.referenceDocId;
     renderProjectChain();
   }
   function renderItems(options={}){
@@ -449,12 +451,12 @@
     return {
       id: editingDocId || formDoc.id || uid(),
       type, personEmail, preparationQuestions:formDoc.preparationQuestions||[], preparationMode:window.HTDocumentWorkflow.mode(), status: $("#docStatus").value, no: $("#docNo").value.trim(), date: $("#docDate").value || today(),
-      dueDate: $("#dueDate").value || "", serviceDate: $("#serviceDate").value || "",
+      dueDate: type==="advance"?"":($("#dueDate").value || ""), paidDate:type==="advance"?($("#advancePaidDate").value||""):formDoc.paidDate, serviceDate: type==="advance"?"":($("#serviceDate").value || ""),
       serviceRangeOn:formDoc.serviceRangeOn===true, serviceRange:{ from: $("#serviceDate").value || "", to: formDoc.serviceRangeOn===true?($("#serviceTo").value || ""):"" },
       issuePlace: $("#issuePlace").value || "", payMethod: "TRR", propertyAddress:$("#propertyAddress")?.value||"", paymentDays:$("#paymentDays")?.value||"", advancePercent:$("#advancePercent")?.value||"",
       customer: customer.id ? { id:customer.id, name:customer.name, address:customer.address, post:customer.post, vatId:customer.vatId, vatStatus:customer.vatStatus,country:customer.country,vatPayer:!!customer.vatPayer, reverseCharge:!!customer.reverseCharge } : {},
       projectId: project?.id || "", project: project?.name || "",
-      referenceDocId: $("#referenceDoc").value || "", vatMode, ddvClause: resolveDdvClause(vatMode),
+      referenceDocId: type==="advance"?(formDoc.referenceDocId||""):($("#referenceDoc").value || ""), advanceAmount:formDoc.advanceAmount, advanceAmountMode:formDoc.advanceAmountMode, vatMode, ddvClause: resolveDdvClause(vatMode),
       notes: $("#notes").value || "", items: state.items.map(row=>({ ...row, net:recalcItem(row).net })),
       taxManualConfirmed:$('#builderTaxManual').checked,taxManualReason:$('#builderTaxReason').value,
       advanceDocIds:[...$('#builderAdvances').selectedOptions].map(o=>o.value),
@@ -469,7 +471,7 @@
     const missing = [];
     if(!d.type) missing.push("Izberi vrsto dokumenta.");
     if(officialStatus(d.status) && !d.no) missing.push("Za izdajo manjka številka dokumenta.");
-    if(!d.date) missing.push("Manjka datum izdaje."); if(normalizeType(d.type)==="invoice" && !d.serviceDate) missing.push("Na računu manjka datum opravljene storitve."); if(payableDoc(d) && !d.dueDate) missing.push("Manjka rok plačila."); if((d.vatMode==="reverse"||$("#builderReverse")?.checked) && !String(d.propertyAddress||"").trim()) missing.push("Za 76.a člen vpiši naslov nepremičnine.");
+    if(!d.date) missing.push("Manjka datum izdaje."); if(normalizeType(d.type)==="invoice" && !d.serviceDate) missing.push("Na računu manjka datum opravljene storitve."); if(d.type==="advance"&&(!d.paidDate||d.paidDate>d.date||d.paidDate>today())) missing.push("Vnesi datum prejetega plačila, najpozneje na datum izdaje."); if(payableDoc(d) && d.type!=="advance" && !d.dueDate) missing.push("Manjka rok plačila."); if((d.vatMode==="reverse"||$("#builderReverse")?.checked) && !String(d.propertyAddress||"").trim()) missing.push("Za 76.a člen vpiši naslov nepremičnine.");
     if(d.type!=="internal"&&!d.customer?.name) missing.push("Izberi stranko.");
     const lines=d.items.filter(i=>i.type!=='section');
     if(!lines.length) missing.push("Dodaj vsaj eno postavko.");
@@ -492,7 +494,7 @@
     showDocumentErrors=true;
     const memory=[...(state.settings.worklistMemory||[])];let learned=false;state.items.forEach(row=>{if(!row||!row.generatedPhrase||(row.name||row.desc)===row.generatedName)return;const next={phrase:row.generatedPhrase,slot:row.generatedSlot||'',name:row.name||row.desc||'',uom:row.uom||'',catalogId:row.refId||'',price:row.price??null};const at=memory.findIndex(item=>item.phrase===next.phrase&&item.slot===next.slot);if(at>=0)memory[at]=next;else memory.push(next);learned=true;});if(learned){state.settings.worklistMemory=memory.slice(-200);fetchJSON('/finance/settings',{method:'PUT',body:state.settings}).then(saved=>{state.settings={...defaultSettings(),...saved};}).catch(()=>{});}
     let d = collectForm();
-    if(issue && d.status === "Osnutek") d.status = "Izdano";
+    if(issue && d.status === "Osnutek") d.status = d.type==="advance"?"Plačano":"Izdano";
     if(issue || officialStatus(d.status)) d = await ensureNumberIfNeeded(d);
     formDoc = d;
     const errs = validate();
@@ -877,7 +879,7 @@
     });
     $$(".view").forEach(v=>v.classList.toggle("active", v.id === "view-" + view));
     const activeSub=document.querySelector(".nav-sub-btn.active");
-    $("#viewTitle").textContent = (view==="docs" && activeSub ? activeSub.textContent : $(`.nav-btn[data-view="${view}"] span`)?.textContent) || "Finance";
+    $("#viewTitle").textContent = (activeSub ? activeSub.textContent : $(`.nav-btn[data-view="${view}"] span`)?.textContent) || "Finance";
     document.querySelector(".finance-search")?.classList.toggle("hidden", view==="docs");
     $('#financeSidebar').classList.remove('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded','false');
     // Only redraw the active workspace. Navigating no longer rebuilds every table and form.
@@ -945,9 +947,9 @@
       if(b.dataset.docType){state.docsFocus=b.dataset.docType; state.newDocType=["all","settlement"].includes(b.dataset.docType)?"":b.dataset.docType;}
       switchView(b.dataset.view);
     }));
-    ["docType","builderPersonSelect","docStatus","docNo","docDate","dueDate","serviceDate","serviceFrom","serviceTo","issuePlace","payMethod","customerSelect","projectSelect","referenceDoc","vatMode","notes","propertyAddress","paymentDays","advancePercent"].forEach(id => $("#"+id)?.addEventListener("input", () => {
+    ["docType","builderPersonSelect","docStatus","docNo","docDate","dueDate","advancePaidDate","serviceDate","serviceFrom","serviceTo","issuePlace","payMethod","customerSelect","projectSelect","referenceDoc","vatMode","notes","propertyAddress","paymentDays","advancePercent"].forEach(id => $("#"+id)?.addEventListener("input", () => {
       if(id==="serviceDate"&&$("#serviceFrom")) $("#serviceFrom").value=$("#serviceDate").value;
-      if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if(id==="customerSelect"||id==="docType"){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||id==="docDate")&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=addDays($("#docDate").value, days); }
+      if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if((id==="customerSelect"||id==="docType")&&!(formDoc.type==="advance"&&formDoc.referenceDocId&&id==="customerSelect")){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||id==="docDate")&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=addDays($("#docDate").value, days); }
       if(id==="vatMode" && ["reverse","zero","exempt"].includes($("#vatMode").value)) state.items.forEach(i=>i.vat=0);
       const next=collectForm();
       if(id==='docType'&&editingDocId&&state.docs.find(d=>d.id===editingDocId)?.type!==next.type){editingDocId=null;next.id=null;next.no='';next.status='Osnutek';delete next.sourceKey;}
@@ -1145,6 +1147,8 @@
     if(type==='proforma' && normalizeType(source.type)!=='offer') return toast('Predračun pripravim iz ponudbe.', true);
     if(type==='invoice' && !['offer','proforma','advance'].includes(normalizeType(source.type))) return toast('Končni račun pripravim iz ponudbe, predračuna ali avansa.', true);
     if(type==='credit' && normalizeType(source.type)!=='invoice') return toast('Dobropis pripravim iz računa.', true);
+    if(type==='advance'){editingDocId=null;formDoc={...emptyDoc(),type,preparationMode:'auto',referenceDocId:source.id,customer:source.customer||{},projectId:source.projectId||'',vatMode:source.vatMode||'standard',paidDate:'',dueDate:''};state.items=[];switchView('builder');renderBuilder();return;}
+    if(type==='invoice'&&normalizeType(source.type)==='advance'){const original=state.docs.find(d=>d.id===source.referenceDocId);if(!original)return toast('Odpri izvorni predračun in izberi plačani avans.',true);chainDocument(original.id,'invoice');return;}
     const quotes=window.HTDocumentItems.configurationQuotes(source.items||[]);
     const configurable=quotes.groups.length&&(type==='invoice'||type==='proforma')&&['offer','proforma'].includes(normalizeType(source.type));
     const finish=(picks)=>{
