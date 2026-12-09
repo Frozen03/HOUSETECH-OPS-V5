@@ -426,3 +426,7 @@ tr.dragging{opacity:.55}
 #builderSourceNote{margin:10px 0 0;font-size:.85rem} #builderPlanPhotoField .field{margin:10px 0}
 @media(max-width:700px){#builderAdvanceField:not(.hidden){grid-template-columns:repeat(2,minmax(0,1fr))}#builderAdvanceTax{grid-row:auto}}
 @media(max-width:440px){#builderAdvanceField:not(.hidden){grid-template-columns:1fr}}
+
+/* Document creation and configuration dialog */
+#docsSub>summary{position:relative;padding-right:42px} .docs-add-btn{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:28px;height:28px;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;display:grid;place-items:center;cursor:pointer}.docs-add-btn:hover{background:#2563eb;color:#fff;border-color:#2563eb}.sidebar-collapsed .docs-add-btn{display:none}
+.configuration-modal{grid-column:1/-1;width:100%;display:grid;gap:12px}.configuration-modal .field{margin:0;width:100%;min-width:0}.configuration-modal select{width:100%;min-width:0}.configuration-summary{display:grid;gap:6px;padding:12px;border:1px solid currentColor;border-radius:10px;font-size:.95rem}.configuration-summary small{opacity:.75}
