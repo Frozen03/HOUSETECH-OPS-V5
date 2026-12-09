@@ -800,8 +800,28 @@ test('FIN-P1h a comma price updates the line, the sklop and the document total',
   const src = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
   assert.match(src, /addEventListener\('change'/);
   assert.match(src, /addEventListener\('focusout'/);
-  assert.match(src, /section-menu/);
-  assert.doesNotMatch(src, /sectionAlt\.add<b class="section-sum"/);
+});
+
+test('FIN-P1h alternatives belong to lines and a sklop alternative moves to its first line', () => {
+  const rows = require('../web/document-items');
+  const kept = [{type:'section', name:'Elektro', alternatives:[{id:'s', name:'Premium', price:50}]}, {name:'Kabel', desc:'Kabel', qty:1, price:10, vat:22, alternatives:[{id:'l', name:'Kabel XL', price:12}]}];
+  rows.absorbSectionAlternatives(kept);
+  assert.equal(kept[0].alternatives, undefined);
+  assert.deepEqual(kept[1].alternatives.map(alt => alt.name), ['Kabel XL', 'Premium']);
+  const empty = [{type:'section', name:'Prazno', alternatives:[{name:'Nihče', price:1}]}];
+  rows.absorbSectionAlternatives(empty);
+  assert.equal(empty[0].alternatives, undefined);
+  assert.equal(empty.length, 1);
+  assert.equal(rows.choiceGroups([{type:'section', name:'S', alternatives:[{name:'A', price:3}]}]).length, 0);
+  const src = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const section = src.slice(src.indexOf('class="item-section"'), src.indexOf('const missing='));
+  assert.equal(section.includes('data-add-alternative'), false);
+  assert.equal(src.includes('!isSection(row)&&api&&api.allowAlternatives?.()'), true);
+  assert.equal(src.includes('class="text-btn alt-link" data-add-alternative="${index}"'), true);
+  assert.match(src, /if\(!isSection\(api\.items\(\)\[index\]\)\)api\.editAlternative\?\.\(index\)/);
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  assert.match(finance, /if\(!row\|\|row\.type==='section'\)return/);
+  assert.match(finance, /openEntity\("Alternativa"/);
 });
 
 test('FIN-P1f document header keeps one stable grid', () => {
@@ -867,13 +887,15 @@ test('FIN-P2b fits the logo and prices equipment swaps once per VAT rate', async
     {name:'A', qty:1, price:20, discount:0, vat:22},
     {name:'B', qty:1, price:10, discount:0, vat:9.5}
   ];
-  assert.equal(rows.choiceGroups(sectioned)[0].options[0].surcharge, 20);
-  const replaced = rows.applyConfiguration(sectioned, {0:0});
-  assert.equal(replaced.filter(row => row.type !== 'section').length, 1);
+  rows.absorbSectionAlternatives(sectioned);
+  assert.equal(rows.choiceGroups(sectioned)[0].options[0].surcharge, 30);
+  const replaced = rows.applyConfiguration(sectioned, {1:0});
+  assert.equal(replaced.filter(row => row.type !== 'section').length, 2);
   assert.equal(replaced[1].qty, 1);
   assert.equal(replaced[1].price, 50);
   assert.equal(replaced[1].vat, 22);
-  assert.equal(calc.documentTotals(replaced).net, 50);
+  assert.equal(replaced[2].price, 10);
+  assert.equal(calc.documentTotals(replaced).net, 60);
   const many = Array.from({length:5}, (_, index) => ({name:'L'+index, qty:1, price:10, discount:0, vat:22, alternatives:[{name:'X'+index, price:12}, {name:'Y'+index, price:8}]}));
   const impacts = rows.configurationQuotes(many);
   assert.equal(impacts.mode, 'impacts');

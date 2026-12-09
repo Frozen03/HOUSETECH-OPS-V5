@@ -384,11 +384,8 @@ tr.dragging{opacity:.55}
  .document-items-table .col-drag::before,.document-items-table .item-no::before,.document-items-table .item-row-actions::before{display:none}
 }
 .name-line{display:flex;align-items:center;gap:.35rem}.name-line input{flex:1;min-width:0}
-.text-btn,.alt-link{border:0;background:transparent;color:var(--primary);font:inherit;font-size:.75rem;font-weight:700;padding:0 .15rem;min-height:0;height:auto;cursor:pointer;white-space:nowrap;text-decoration:underline}
-.section-menu{display:inline-block;position:relative}
-.section-menu>summary{list-style:none;cursor:pointer;width:32px;height:32px;min-height:32px;display:grid;place-items:center}
-.section-menu>summary::-webkit-details-marker{display:none}
-.section-menu .item-actions-pop{position:absolute;right:0;top:calc(100% + .2rem);z-index:6;display:flex;background:var(--card);border:1px solid var(--border);border-radius:.6rem;padding:.25rem .4rem}
+.text-btn,.alt-link{border:0;background:transparent;color:var(--primary);font:inherit;font-size:.75rem;font-weight:700;padding:0 .15rem;min-height:0;height:auto;cursor:pointer;white-space:nowrap;display:inline}
+.name-line .alt-link{flex:0 0 auto}
 .lookup-spin{display:inline-block;width:.8rem;height:.8rem;border:2px solid var(--border);border-top-color:var(--primary);border-radius:50%;animation:lookup-spin .7s linear infinite;vertical-align:-.1rem;margin-right:.3rem}
 @keyframes lookup-spin{to{transform:rotate(360deg)}}
 .alt-list{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem}

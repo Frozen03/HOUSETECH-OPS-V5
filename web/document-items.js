@@ -127,12 +127,12 @@
   const lineCount=rows.filter(row=>!isSection(row)).length;
   const subs=sectionSubtotals(rows).filter(group=>group.name);
   let sectionAt=0, zap=0;
+  absorbSectionAlternatives(rows);
   $('itemsCount').textContent=lineCount?lineCount+' '+(lineCount===1?'postavka':'postavk'):'';
   $('itemsBody').innerHTML=rows.map((row,i)=>{
    if(isSection(row)){
     const sub=subs[sectionAt++]||{net:0};
-    const sectionAlt=altBits(row, i);
-    return `<tr class="item-section" data-item-index="${i}"><td colspan="10"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><span class="section-actions"><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button>${sectionAlt.add}<button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></span></div>${sectionAlt.chips?`<div class="alt-list">${sectionAlt.chips}</div>`:''}</td></tr>`;
+    return `<tr class="item-section" data-item-index="${i}"><td colspan="10"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><span class="section-actions"><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></span></div></td></tr>`;
    }
    const missing=row.price==null||row.price==='';
    const suggested=row.priceSuggested&&!row.priceConfirmed;
@@ -381,12 +381,24 @@
   }
   return lines;
  }
+ function absorbSectionAlternatives(items){
+  const list=items||[];
+  for(let i=0;i<list.length;i++){
+   const row=list[i];
+   if(!isSection(row)||!Array.isArray(row.alternatives)||!row.alternatives.length) continue;
+   const line=followingLines(list, i)[0];
+   if(line) line.alternatives=[...(Array.isArray(line.alternatives)?line.alternatives:[]), ...row.alternatives.map(alt=>({...alt}))];
+   delete row.alternatives;
+  }
+  return list;
+ }
  function choiceGroups(items){
   const groups=[];
   (items||[]).forEach((row, index)=>{
+   if(isSection(row)) return;
    const options=(Array.isArray(row?.alternatives)?row.alternatives:[]).filter(alt=>alt&&String(alt.name||'').trim());
    if(!options.length) return;
-   const baseLines=row.type==='section'?followingLines(items, index):[row];
+   const baseLines=[row];
    const baseNet=Math.round(baseLines.reduce((sum,item)=>sum+roundedLineNet(item),0)*100)/100;
    groups.push({
     index, kind:row.type==='section'?'section':'line', label:lineName(row)||(row.type==='section'?'Sklop':'Postavka'), baseNet,
@@ -399,33 +411,33 @@
   groups.forEach((group, index)=>{group.letter=String.fromCharCode(65+index);});
   return groups;
  }
+ function copyItems(items){
+  return (items||[]).map(row=>({...row, alternatives:Array.isArray(row.alternatives)?row.alternatives.map(alt=>({...alt})):row.alternatives}));
+ }
  function applyConfiguration(items, picks){
-  const list=(items||[]).map(row=>({...row}));
+  const list=copyItems(items);
+  absorbSectionAlternatives(list);
   const selected=choiceGroups(list).map(group=>{
    const choice=picks&&Object.prototype.hasOwnProperty.call(picks, group.index)?Number(picks[group.index]):-1;
    return {group, choice};
   }).filter(entry=>entry.choice>=0&&entry.group.options[entry.choice]).sort((a,b)=>b.group.index-a.group.index);
   selected.forEach(({group, choice})=>{
    const alt=group.options[choice];
-   if(group.kind==='section'){
-    let end=group.index+1;
-    while(end<list.length&&list[end]?.type!=='section') end++;
-    const sample=list.slice(group.index+1, end).find(Boolean)||{};
-    list.splice(group.index+1, end-group.index-1, {id:sample.id||'', name:alt.name, desc:alt.name, description:alt.description||'', qty:1, uom:sample.uom||'kos', price:alt.price, discount:0, vat:sample.vat??22, tax:sample.tax, reverseCharge:sample.reverseCharge});
-   }else{
-    const row=list[group.index]||{};
-    list[group.index]={...row, name:alt.name, desc:alt.name, description:alt.description||'', qty:1, price:alt.price, discount:0};
-   }
+   const row=list[group.index]||{};
+   if(isSection(row)) return;
+   list[group.index]={...row, name:alt.name, desc:alt.name, description:alt.description||'', qty:1, price:alt.price, discount:0};
   });
   list.forEach(row=>{if(row) delete row.alternatives;});
   return list;
  }
  function configurationQuotes(items){
-  const groups=choiceGroups(items);
+  const prepared=copyItems(items);
+  absorbSectionAlternatives(prepared);
+  const groups=choiceGroups(prepared);
   if(!groups.length) return {groups, mode:'none', rows:[], note:''};
   const count=groups.reduce((total,group)=>total*(group.options.length+1),1);
   const rowFor=(picks,label)=>{
-   const totals=rateTotals(applyConfiguration(items, picks));
+   const totals=rateTotals(applyConfiguration(prepared, picks));
    return {label, net:totals.net, vat:totals.vat, gross:totals.gross};
   };
   if(count>16){
@@ -448,8 +460,7 @@
  function altBits(row, index){
   const alts=Array.isArray(row.alternatives)?row.alternatives:[];
   const chips=alts.map((alt,n)=>`<span class="alt-chip">${esc(alt.name||'Alternativa')} · ${money(Number(alt.price)||0)} <button type="button" data-remove-alternative="${index}" data-alt-index="${n}" aria-label="Odstrani alternativo">×</button></span>`).join('');
-  const offer=!!(api&&api.allowAlternatives?.());
-  const add=offer?(isSection(row)?`<details class="section-menu"><summary class="icon-btn" aria-label="Dejanja sklopa">⋯</summary><span class="item-actions-pop"><button type="button" class="alt-link" data-add-alternative="${index}">+ Alternativa</button></span></details>`:`<button type="button" class="alt-link" data-add-alternative="${index}">+ Alternativa</button>`):'';
+  const add=!isSection(row)&&api&&api.allowAlternatives?.()?`<button type="button" class="text-btn alt-link" data-add-alternative="${index}">+ Alternativa</button>`:'';
   return {chips, add, list:(chips||add)?`<div class="alt-list">${chips}${add}</div>`:''};
  }
  let dragFrom=null;
@@ -474,7 +485,7 @@
   paintAmounts();
   api.changed({rerender:false});
  }
- const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,parseAmount,lineNet,lineAmount,
+ const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,parseAmount,lineNet,lineAmount,absorbSectionAlternatives,
   init(config){api=config;
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('addSectionBtn')?.addEventListener('click',()=>{const section={id:crypto.randomUUID(),type:'section',name:'Sklop',desc:'Sklop'};api.items().push(section);api.changed();});
@@ -487,7 +498,7 @@
     const drop=e.target.closest('[data-section-remove]');if(drop){api.items().splice(Number(drop.dataset.sectionRemove),1);api.changed();return;}
     const save=e.target.closest('[data-save-catalog]');if(save){api.saveTier?.(api.items()[Number(save.dataset.saveCatalog)]);return;}
     const remove=e.target.closest('[data-remove-item]');if(remove){api.items().splice(Number(remove.dataset.removeItem),1);api.changed();return;}
-    const addAlt=e.target.closest('[data-add-alternative]');if(addAlt){api.editAlternative?.(Number(addAlt.dataset.addAlternative));return;}
+    const addAlt=e.target.closest('[data-add-alternative]');if(addAlt){const index=Number(addAlt.dataset.addAlternative);if(!isSection(api.items()[index]))api.editAlternative?.(index);return;}
     const dropAlt=e.target.closest('[data-remove-alternative]');if(dropAlt){const row=api.items()[Number(dropAlt.dataset.removeAlternative)];row?.alternatives?.splice(Number(dropAlt.dataset.altIndex),1);api.changed();return;}
    };
    function onItemEdit(e){
