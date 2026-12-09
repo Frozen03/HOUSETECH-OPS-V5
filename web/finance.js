@@ -308,7 +308,7 @@
   function priceOptions(){
     const usage=catalogUsageIndex();
     const use=(kind,id)=>usage.get(kind+'|'+String(id))||{count:0,lastRank:1e9};
-    if(Array.isArray(state.catalog?.items))return state.catalog.items.map(c=>{const kind=c.kind==='MATERIAL'?'material':'service',id=c.materialId||c.serviceId||c.id;return {kind,id,label:`[${c.kind==='MATERIAL'?'M':'S'}] ${c.name}`,desc:c.name,category:c.category||'',uom:c.uom||'kos',price:listedPrice(c.activePrice),vat:toNum(c.vat??state.settings.defaultVat??22),priceTiers:Array.isArray(c.priceTiers)?c.priceTiers:[],catalogId:c.id,usage:use(kind,id)};}).sort((a,b)=>a.label.localeCompare(b.label));
+    if(Array.isArray(state.catalog?.items))return state.catalog.items.map(c=>{const kind=c.kind==='MATERIAL'?'material':'service',id=c.materialId||c.serviceId||c.id;return {kind,id,label:`[${c.kind==='MATERIAL'?'M':'S'}] ${c.name}`,desc:c.name,category:c.category||'',description:c.description||'',uom:c.uom||'kos',price:listedPrice(c.activePrice),vat:toNum(c.vat??state.settings.defaultVat??22),priceTiers:Array.isArray(c.priceTiers)?c.priceTiers:[],catalogId:c.id,usage:use(kind,id)};}).sort((a,b)=>a.label.localeCompare(b.label));
     const services = state.services.map(s => ({ kind:"service", id:s.id, label:`[S] ${s.name}`, desc:s.name, category:s.category||'', uom:s.uom || "h", price:listedPrice(s.price), vat:toNum(s.vat ?? state.settings.defaultVat ?? 22), usage:use('service',s.id) }));
     const materials = state.materials.map(m => ({ kind:"material", id:m.id, label:`[M] ${m.name}`, desc:m.name, category:m.category||'', uom:m.uom || "kos", price:materialPrice(m), vat:toNum(state.settings.defaultVat || 22), usage:use('material',m.id) }));
     return [...services, ...materials].sort((a,b)=>a.label.localeCompare(b.label));
@@ -457,11 +457,12 @@
     if(officialStatus(d.status) && !d.no) missing.push("Za izdajo manjka številka dokumenta.");
     if(!d.date) missing.push("Manjka datum izdaje."); if(normalizeType(d.type)==="invoice" && !d.serviceDate) missing.push("Na računu manjka datum opravljene storitve."); if(payableDoc(d) && !d.dueDate) missing.push("Manjka rok plačila."); if((d.vatMode==="reverse"||$("#builderReverse")?.checked) && !String(d.propertyAddress||"").trim()) missing.push("Za 76.a člen vpiši naslov nepremičnine.");
     if(d.type!=="internal"&&!d.customer?.name) missing.push("Izberi stranko.");
-    if(!d.items.length) missing.push("Dodaj vsaj eno postavko.");
-    if(d.items.some(i => !String(i.desc||"").trim())) missing.push("Vsaka postavka mora imeti opis.");
-    const unnamed=d.items.filter(i=>i.price==null||i.price===""||!Number.isFinite(Number(i.price))); if(unnamed.length) missing.push("Brez cene: "+unnamed.map(i=>i.desc||"postavka").join(", ")+". Vnesi ceno pred izdajo."); if(d.items.some(i=>Number.isFinite(Number(i.price))&&Number(i.price)<0&&!i.advanceDeduction)) missing.push("Cena ne sme biti negativna.");
-    if(d.items.some(i=>i.vat==null||i.vat==='')) missing.push("Preveri DDV pri vseh postavkah.");
-    if(d.items.some(i => toNum(i.qty)<=0)) missing.push("Količina mora biti večja od 0.");
+    const lines=d.items.filter(i=>i.type!=='section');
+    if(!lines.length) missing.push("Dodaj vsaj eno postavko.");
+    if(lines.some(i => !String(i.name||i.desc||"").trim())) missing.push("Vsaka postavka mora imeti opis.");
+    const unnamed=lines.filter(i=>i.price==null||i.price===""||!Number.isFinite(Number(i.price))); if(unnamed.length) missing.push("Brez cene: "+unnamed.map(i=>i.name||i.desc||"postavka").join(", ")+". Vnesi ceno pred izdajo."); if(lines.some(i=>Number.isFinite(Number(i.price))&&Number(i.price)<0&&!i.advanceDeduction)) missing.push("Cena ne sme biti negativna.");
+    if(lines.some(i=>i.vat==null||i.vat==='')) missing.push("Preveri DDV pri vseh postavkah.");
+    if(lines.some(i => toNum(i.qty)<=0)) missing.push("Količina mora biti večja od 0.");
     if(normalizeType(d.type)==="credit" && !d.referenceDocId) missing.push("Dobropis naj ima vezavo na originalni račun.");
     $("#validationBox").textContent = showDocumentErrors ? missing.join(" ") : "";
     return missing;
@@ -565,14 +566,18 @@
     if(state.docsFocus && state.docsFocus!=="all") list=list.filter(d=>normalizeType(d.type)===state.docsFocus);
     if(ft !== "all") list = list.filter(d => normalizeType(d.type) === ft);
     if(fs !== "all") list = list.filter(d => String(d.status || "") === fs);
-    const customerFilter=$("#docFilterCustomer"), projectFilter=$("#docFilterProject"); if(customerFilter){const selected=customerFilter.value||"all", names=[...new Set(state.docs.map(d=>d.customer?.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"sl")); customerFilter.innerHTML='<option value="all">Vse stranke</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join(""); customerFilter.value=names.includes(selected)?selected:"all"; if(customerFilter.value!=="all") list=list.filter(d=>d.customer?.name===customerFilter.value);} if(projectFilter){const selected=projectFilter.value||"all", names=[...new Set(state.docs.map(d=>d.project).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"sl")); projectFilter.innerHTML='<option value="all">Vsi projekti</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join(""); projectFilter.value=names.includes(selected)?selected:"all"; if(projectFilter.value!=="all") list=list.filter(d=>d.project===projectFilter.value);} const top=($("#financeSearch")?.value||"").trim().toLowerCase(); if(q) list = list.filter(d => [d.no, docTypeLabel(d.type), d.customer?.name, d.project, d.status].some(x => String(x||"").toLowerCase().includes(q))); if(top) list = list.filter(d => [d.no, docTypeLabel(d.type), d.customer?.name, d.project, d.status].some(x => String(x||"").toLowerCase().includes(top)));
+    const customerFilter=$("#docFilterCustomer"), projectFilter=$("#docFilterProject"); if(customerFilter){const selected=customerFilter.value||"all", names=[...new Set(state.docs.map(d=>d.customer?.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"sl")); customerFilter.innerHTML='<option value="all">Vse stranke</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join(""); customerFilter.value=names.includes(selected)?selected:"all"; if(customerFilter.value!=="all") list=list.filter(d=>d.customer?.name===customerFilter.value);} if(projectFilter){const selected=projectFilter.value||"all", names=[...new Set(state.docs.map(d=>d.project).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"sl")); projectFilter.innerHTML='<option value="all">Vsi projekti</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join(""); projectFilter.value=names.includes(selected)?selected:"all"; if(projectFilter.value!=="all") list=list.filter(d=>d.project===projectFilter.value);} if(q) list = list.filter(d => [d.no, docTypeLabel(d.type), d.customer?.name, d.project, d.status].some(x => String(x||"").toLowerCase().includes(q)));
     const created=d=>{const value=d.createdAt??d.ts;const stamp=typeof value==='number'?value:Date.parse(value||d.date||'');return Number.isFinite(stamp)?stamp:0;};
     list.sort((a,b)=>created(b)-created(a));
-    $("#docsBody").innerHTML = list.map(d=>`<tr>
+    $("#docsBody").innerHTML = list.length?list.map(d=>`<tr>
       <td>${esc(d.date)}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span>${d.projectId&&state.docs.some(x=>x.id!==d.id&&String(x.projectId)===String(d.projectId))?`<span class="pill">Veriga projekta</span>`:''}</td><td><b>${esc(d.no || "Osnutek")}</b><small title="${esc(d.pdfArchive?.error||'')}">${d.pdfArchive?.status==='archived'?'PDF shranjen':'PDF lokalno'}</small></td>
       <td>${esc(d.customer?.name || "")}</td><td>${esc(d.project || "")}</td><td>${statusPill(d)}</td><td class="num"><b>${money(signForDoc(d)*toNum(d.totals?.gross))}</b></td>
       <td class="num"><button class="icon-btn" data-edit="${d.id}" title="Uredi"><i class="fa-solid fa-pen"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button><button class="btn" data-chain="advance" data-doc="${d.id}" type="button">Avans</button><button class="btn" data-chain="invoice" data-doc="${d.id}" type="button">Pretvori v račun</button><button class="btn" data-chain="credit" data-doc="${d.id}" type="button">Dobropis</button><button class="icon-btn" data-paid="${d.id}" title="Plačano"><i class="fa-solid fa-check"></i></button></td>
-    </tr>`).join("") || `<tr><td colspan="8" class="muted">Ni dokumentov.</td></tr>`;
+    </tr>`).join(""):`<tr><td colspan="8" class="docs-empty"><b>Ni dokumentov</b><button type="button" class="btn btn-primary" id="docsEmptyNew">+ Nov dokument</button></td></tr>`;
+    $("#docsEmptyNew")?.addEventListener("click",()=>{resetBuilder();switchView("builder");});
+    const filtersOn=["docFilterYear","docFilterType","docFilterStatus","docFilterCustomer","docFilterProject"].some(id=>$("#"+id)&&$("#"+id).value&&$("#"+id).value!=="all");
+    $("#docFiltersClear")?.classList.toggle("hidden", !filtersOn);
+    $("#docSearchClear")?.classList.toggle("hidden", !String($("#docSearch")?.value||"").trim());
     $("#docsBody").querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>editDocument(b.dataset.edit));
     $("#docsBody").querySelectorAll("[data-preview]").forEach(b=>b.onclick=()=>previewDocument(state.docs.find(d=>d.id===b.dataset.preview), "saved"));
     $("#docsBody").querySelectorAll("[data-paid]").forEach(b=>b.onclick=()=>markPaid(b.dataset.paid)); $("#docsBody").querySelectorAll("[data-chain]").forEach(b=>b.onclick=()=>chainDocument(b.dataset.doc, b.dataset.chain));
@@ -832,6 +837,7 @@
     $$(".view").forEach(v=>v.classList.toggle("active", v.id === "view-" + view));
     const activeSub=document.querySelector(".nav-sub-btn.active");
     $("#viewTitle").textContent = (view==="docs" && activeSub ? activeSub.textContent : $(`.nav-btn[data-view="${view}"] span`)?.textContent) || "Finance";
+    document.querySelector(".finance-search")?.classList.toggle("hidden", view==="docs");
     $('#financeSidebar').classList.remove('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded','false');
     // Only redraw the active workspace. Navigating no longer rebuilds every table and form.
     const render={dashboard:renderDashboard,settlements:renderDocs,docs:renderDocs,customers:renderCustomers,catalog:renderCatalog,payments:renderPayments,vat:renderVat,bank:renderBank,received:renderReceived,payroll:renderPayroll};
@@ -915,6 +921,8 @@
     $("#addCustomerBtn").onclick = ()=>openCustomerModal();
     $("#addServiceBtn").onclick = ()=>openServiceModal();
     $("#docSearch").addEventListener("input", renderDocs);
+    $("#docSearchClear")?.addEventListener("click",()=>{$("#docSearch").value="";renderDocs();});
+    $("#docFiltersClear")?.addEventListener("click",()=>{["docFilterYear","docFilterType","docFilterStatus","docFilterCustomer","docFilterProject"].forEach(id=>{if($("#"+id))$("#"+id).value="all";});$("#docSearch").value="";renderDocs();});
     $("#docFilterType").addEventListener("change", renderDocs);$("#docFilterYear").addEventListener("change",renderDocs);
     $("#docFilterStatus").addEventListener("change", renderDocs);
     $("#customerSearch").addEventListener("input", renderCustomers);
@@ -1076,9 +1084,10 @@
     toast("Cena je shranjena v cenik kot količinski razred.");
   }
   function issueSections(){
-    const missing=state.items.filter(i=>i.price==null||i.price===""||!Number.isFinite(Number(i.price))||!(Number(i.qty)>0));
-    const suggested=state.items.filter(i=>i.priceSuggested&&!i.priceConfirmed);
-    const itemScore=!state.items.length||missing.length?40:suggested.length?80:100;
+    const lines=state.items.filter(i=>i.type!=='section');
+    const missing=lines.filter(i=>i.price==null||i.price===""||!Number.isFinite(Number(i.price))||!(Number(i.qty)>0));
+    const suggested=lines.filter(i=>i.priceSuggested&&!i.priceConfirmed);
+    const itemScore=!lines.length||missing.length?40:suggested.length?80:100;
     const issuer=$("#builderIssuer")?.value||state.settings.vatIssuerStatus;
     const vatScore=!issuer?45:formDoc.vatConfirmed?100:80;
     const selected=(formDoc.advanceDocIds||[]).length;
@@ -1132,13 +1141,31 @@
     renderLivePreview();
     dialog.showModal();
   }
+  function previewSheetRows(sign){
+    const groups=HTDocumentItems.sectionGroups(state.items);
+    const subs=HTDocumentItems.sectionSubtotals(state.items);
+    const html=[];
+    groups.forEach((group,index)=>{
+      if(group.name) html.push(`<tr class="sheet-section"><td colspan="5"><b>${esc(group.name)}</b></td></tr>`);
+      group.lines.forEach(row=>{
+        const name=row.name||row.desc||'';
+        const detail=typeof row.description==='string'?row.description:(row.detail||'');
+        const missing=row.price==null||row.price==='';
+        const priceN=missing?null:Number(row.price);
+        const before=priceN==null||!Number.isFinite(priceN)?null:toNum(row.qty)*priceN;
+        html.push(`<tr class="${missing?'price-missing':''}"><td>${esc(name)}${detail&&detail!==name?`<div class="sheet-detail">${esc(detail)}</div>`:''}</td><td>${qty(row.qty)}</td><td>${esc(row.uom||'')}</td><td>${missing?'Cena manjka':money(row.price)}</td><td>${before==null?'—':money(sign*before)}</td></tr>`);
+      });
+      if(group.name) html.push(`<tr class="sheet-subtotal"><td colspan="4">Vsota sklopa</td><td>${money(sign*(subs[index]?.net||0))}</td></tr>`);
+    });
+    return html.join('')||'<tr><td colspan="5">Ni postavk.</td></tr>';
+  }
   function renderLivePreview(){
     const host=$("#pdfPreviewBody"); if(!host) return;
     const d=collectForm();
     const totals=HTFinanceCalc.documentTotals(state.items);
     const sign=normalizeType(d.type)==='credit'?-1:1;
     const s=state.settings||{};
-    const linesState=state.items.map(row=>{
+    const linesState=state.items.filter(row=>row.type!=='section').map(row=>{
       const qtyN=toNum(row.qty);
       const missing=row.price==null||row.price==='';
       const priceN=missing?null:Number(row.price);
@@ -1153,8 +1180,8 @@
     const titles={invoice:'RAČUN',offer:'PONUDBA',proforma:'PREDRAČUN',advance:'AVANSNI RAČUN',credit:'DOBROPIS',internal:'INTERNI OBRAČUN'};
     const title=titles[normalizeType(d.type)]||'DOKUMENT';
     const payable=reverse?totals.net:totals.gross;
-    host.innerHTML=`<article class="sheet"><header class="sheet-head"><div class="sheet-company"><b>${esc(s.companyName||'HOUSETECH')}</b><div>${esc(s.address||'')}</div><div>${esc(s.post||'')}</div><div>${esc(s.companyVat||'')}</div><div>${esc(s.email||'')}</div><div>${esc(s.iban||'')}</div></div><div class="sheet-id"><div class="sheet-title">${title}</div><div>${esc(d.no||'NNN/LLLL')}</div></div></header><section class="sheet-party"><div class="muted">Prejemnik</div><b>${esc(d.customer?.name||'—')}</b><div>${esc(d.customer?.address||'')}</div><div>${esc(d.customer?.post||'')}</div><div>${esc(d.customer?.vatId||'')}</div></section><section class="sheet-meta"><div>Datum izdaje: ${esc(d.date||'')}</div><div>Datum opravljene storitve: ${esc(d.serviceDate||d.serviceRange?.from||'')}</div><div>Rok plačila: ${esc(d.dueDate||'')}</div>${d.propertyAddress?`<div>Nepremičnina: ${esc(d.propertyAddress)}</div>`:''}${d.referenceDocId?`<div>Vezano na: ${esc(state.docs.find(x=>x.id===d.referenceDocId)?.no||d.referenceDocId)}</div>`:''}</section><table class="sheet-lines"><thead><tr><th>Opis</th><th>Kol.</th><th>EM</th><th>Cena</th><th>Znesek</th></tr></thead><tbody>${linesState.map(line=>`<tr class="${line.missing?'price-missing':''}"><td>${esc(line.row.desc||'')}</td><td>${qty(line.row.qty)}</td><td>${esc(line.row.uom||'')}</td><td>${line.missing?'Cena manjka':money(line.row.price)}</td><td>${line.before==null?'—':money(sign*line.before)}</td></tr>`).join('')||'<tr><td colspan="5">Ni postavk.</td></tr>'}</tbody></table><section class="sheet-sum"><div><span>Vsota (pred popustom)</span><b>${money(sign*sumBefore)}</b></div><div><span>Popust</span><b>${money(sign*discountSum)}</b></div>${(totals.vatBreakdown||[]).map(row=>`<div><span>Osnova s popustom ${esc(row.rate)} %</span><b>${money(sign*row.net)}</b></div>`).join('')}${(totals.vatBreakdown||[]).filter(row=>!row.reverseCharge).map(row=>`<div><span>DDV ${esc(row.rate)} %</span><b>${money(sign*row.vat)}</b></div>`).join('')}${advance?`<div><span>Odšteti avans</span><b>${money(sign*advance)}</b></div>`:''}<div class="sheet-total"><span>Skupaj za plačilo</span><b>${money(sign*payable)}</b></div>${reverse?`<p class="sheet-note">Obrnjena davčna obveznost. DDV ni vključen v Skupaj za plačilo. Informativni DDV: ${money(totals.reverseChargeVat||0)}.</p>`:''}<p class="sheet-note">V primeru zamude plačila se zaračunajo zakonske zamudne obresti.</p></section></article>`;
+    host.innerHTML=`<article class="sheet"><header class="sheet-head"><div class="sheet-company"><b>${esc(s.companyName||'HOUSETECH')}</b><div>${esc(s.address||'')}</div><div>${esc(s.post||'')}</div><div>${esc(s.companyVat||'')}</div><div>${esc(s.email||'')}</div><div>${esc(s.iban||'')}</div></div><div class="sheet-id"><div class="sheet-title">${title}</div><div>${esc(d.no||'NNN/LLLL')}</div></div></header><section class="sheet-party"><div class="muted">Prejemnik</div><b>${esc(d.customer?.name||'—')}</b><div>${esc(d.customer?.address||'')}</div><div>${esc(d.customer?.post||'')}</div><div>${esc(d.customer?.vatId||'')}</div></section><section class="sheet-meta"><div>Datum izdaje: ${esc(d.date||'')}</div><div>Datum opravljene storitve: ${esc(d.serviceDate||d.serviceRange?.from||'')}</div><div>Rok plačila: ${esc(d.dueDate||'')}</div>${d.propertyAddress?`<div>Nepremičnina: ${esc(d.propertyAddress)}</div>`:''}${d.referenceDocId?`<div>Vezano na: ${esc(state.docs.find(x=>x.id===d.referenceDocId)?.no||d.referenceDocId)}</div>`:''}</section><table class="sheet-lines"><thead><tr><th>Opis</th><th>Kol.</th><th>EM</th><th>Cena</th><th>Znesek</th></tr></thead><tbody>${previewSheetRows(sign)}</tbody></table><section class="sheet-sum"><div><span>Vsota (pred popustom)</span><b>${money(sign*sumBefore)}</b></div><div><span>Popust</span><b>${money(sign*discountSum)}</b></div>${(totals.vatBreakdown||[]).map(row=>`<div><span>Osnova s popustom ${esc(row.rate)} %</span><b>${money(sign*row.net)}</b></div>`).join('')}${(totals.vatBreakdown||[]).filter(row=>!row.reverseCharge).map(row=>`<div><span>DDV ${esc(row.rate)} %</span><b>${money(sign*row.vat)}</b></div>`).join('')}${advance?`<div><span>Odšteti avans</span><b>${money(sign*advance)}</b></div>`:''}<div class="sheet-total"><span>Skupaj za plačilo</span><b>${money(sign*payable)}</b></div>${reverse?`<p class="sheet-note">Obrnjena davčna obveznost. DDV ni vključen v Skupaj za plačilo. Informativni DDV: ${money(totals.reverseChargeVat||0)}.</p>`:''}<p class="sheet-note">V primeru zamude plačila se zaračunajo zakonske zamudne obresti.</p></section></article>`;
   }
-  $('#financeSearch')?.addEventListener('input',()=>{const q=$('#financeSearch').value||''; if(currentView==='docs'){if($('#docSearch'))$('#docSearch').value=q; renderDocs();} else if(currentView==='customers'&&$('#customerSearch')){$('#customerSearch').value=q; renderCustomers();} else if(currentView==='catalog'&&$('#catalogSearch')){$('#catalogSearch').value=q; renderCatalog();} else if(currentView==='received') renderReceived();});
+  $('#financeSearch')?.addEventListener('input',()=>{const q=$('#financeSearch').value||''; if(currentView==='customers'&&$('#customerSearch')){$('#customerSearch').value=q; renderCustomers();} else if(currentView==='catalog'&&$('#catalogSearch')){$('#catalogSearch').value=q; renderCatalog();} else if(currentView==='received') renderReceived();});
   $('#docFilterCustomer')?.addEventListener('change',renderDocs); $('#docFilterProject')?.addEventListener('change',renderDocs);
 })();

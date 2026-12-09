@@ -53,8 +53,9 @@
     const reverseChargeVat=halfUp2(vatBreakdown.reduce((sum,row)=>sum+row.informativeVat,0));
     return {net, vat, gross:halfUp2(net+vat), vatBreakdown, reverseChargeVat};
   }
+  function billableItems(items){return (items||[]).filter(item=>item&&item.type!=='section');}
   function issuedDocumentTotals(items){
-    return totalsFromNets((items||[]).map(item=>{
+    return totalsFromNets(billableItems(items).map(item=>{
       const net=Math.round(Number(item.qty)*Number(item.price)*(1-Number(item.discount||0)/100)*100)/100;
       if(lineRejected(net, item))throw new Error('Neveljavna postavka dokumenta.');
       return {...rateOf(item), net};
@@ -62,7 +63,7 @@
   }
   function documentTotals(items){
     const rows=[];
-    for(const item of items||[]){
+    for(const item of billableItems(items)){
       const net=Math.round(Number(item.qty)*Number(item.price)*(1-Number(item.discount||0)/100)*100)/100;
       if(lineRejected(net, item))continue;
       rows.push({...rateOf(item), net});

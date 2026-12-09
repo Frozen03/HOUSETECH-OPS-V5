@@ -652,3 +652,40 @@ test('FIN-P1c catalog search ignores diacritics and word order and drops the row
   assert.match(html, /id="catalogQuickAdd"/);
   assert.match(html, /\+ Postavka iz cenika/);
 });
+
+test('FIN-P1d section subtotals match the document and old lines stay postavke', () => {
+  const calc = require('../web/finance-calc');
+  const rows = require('../web/document-items');
+  const itemSrc = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'web/finance.css'), 'utf8');
+  const pdf = fs.readFileSync(path.join(root, 'server/finance-pdf.js'), 'utf8');
+  const old = {desc:'Stara postavka', qty:1, price:4, discount:0, vat:22};
+  assert.equal(rows.lineName(old), 'Stara postavka');
+  assert.equal(rows.lineDetail(old), '');
+  const lines = [
+    {type:'section', name:'Elektroinštalacije'},
+    {name:'Kabel', desc:'Kabel', description:'Položen v cev', qty:2, price:10, discount:0, vat:22},
+    {type:'section', name:'Luči'},
+    {desc:'LED', qty:1, price:5, discount:0, vat:9.5}
+  ];
+  const named = rows.sectionSubtotals(lines).filter(group => group.name).reduce((sum, group) => sum + group.net, 0);
+  const plain = lines.filter(row => row.type !== 'section');
+  assert.equal(named, 25);
+  assert.equal(named, plain.reduce((sum, row) => sum + Math.round(row.qty * row.price * 100) / 100, 0));
+  assert.deepEqual(calc.documentTotals(lines), calc.documentTotals(plain));
+  assert.equal(calc.issuedDocumentTotals(lines).net, calc.issuedDocumentTotals(plain).net);
+  assert.equal(calc.issuedDocumentTotals(lines).vat, calc.issuedDocumentTotals(plain).vat);
+  assert.ok(html.indexOf('>Pregled<') < html.indexOf('>Dokumenti<'));
+  assert.match(html, /class="nav-flyout"/);
+  assert.match(html, /id="docFiltersClear"/);
+  assert.match(html, /Počisti filtre/);
+  assert.match(html, /id="addSectionBtn"/);
+  assert.match(itemSrc, /data-item-field="name"/);
+  assert.match(itemSrc, /placeholder="Postavka"/);
+  assert.match(itemSrc, /data-item-field="description"/);
+  assert.match(pdf, /Vsota sklopa/);
+  assert.match(pdf, /textColor:\[100,116,139\]/);
+  assert.match(css, /\.sidebar-collapsed \.nav-flyout\{display:none/);
+  assert.match(css, /color-mix\(in srgb,var\(--danger\)/);
+});
