@@ -25,8 +25,8 @@
   const selected=doc.preparationMode==='auto'?'auto':'manual';
   document.querySelectorAll('[name="documentMode"]').forEach(r=>r.checked=r.value===selected);
   $('builderPreparationQuestions').textContent=(doc.preparationQuestions||[]).join(' ');$('preparationTitle').textContent=definition[0];$('preparationHelp').textContent=definition[1];
-  const sourceBased=['credit','advance'].includes(type),planned=['offer','proforma'].includes(type);
-  $('documentPreparation').classList.toggle('hidden',selected!=='auto'||sourceBased||planned);
+  const sourceBased=['credit','advance','invoice'].includes(type),planned=['offer','proforma'].includes(type);
+  $('documentPreparation').classList.toggle('hidden',selected!=='auto'||(sourceBased&&type!=='invoice')||planned);
   $('builderPlanPreparation').classList.toggle('hidden',selected!=='auto'||!planned);
   $('documentAutoDescription').textContent=planned?'Uporabim spisek načrtovanih del ali PZI.':type==='internal'?'Uporabim projekte ali ljudi.':sourceBased?'Uporabim obstoječi dokument.':'Uporabim izvedena dela iz projekta.';
   $('builderSourceDocument').classList.toggle('hidden',selected!=='auto'||!sourceBased);
@@ -41,10 +41,10 @@
   $('builderSettlementHistory').classList.toggle('hidden',type!=='internal');
   ['settleSave','settleExcel','settlePdf'].forEach(id=>$(id).classList.toggle('hidden',type!=='internal'));
   window.HTSettlements.configure(type);
-  $('builderSourceTitle').textContent=type==='credit'?'Priprava iz originalnega računa':'Podlaga za avansni račun';
+  $('builderSourceTitle').textContent=type==='invoice'?'Račun iz obstoječega dokumenta':type==='credit'?'Priprava iz originalnega računa':'Podlaga za avansni račun';
   $('builderAdvanceField').classList.toggle('hidden',type!=='advance');
-  $('builderSourceNote').textContent=type==='credit'?'Prenesejo se postavke originalnega računa. Pred shranjevanjem popravi količine in opiši razlog dobropisa.':'Znesek avansa vnesi iz dejanske podlage; izbira dokumenta sama ne potrdi plačila.';
-  options('builderSourceSelect',api.documents().filter(d=>type==='credit'?d.type==='invoice'&&['Izdano','Poslano','Plačano','Zapadlo'].includes(d.status):['offer','proforma'].includes(d.type)).map(d=>({id:d.id,name:(d.no||'Osnutek')+' · '+(d.customer?.name||'')+' · '+(d.date||'')})),type==='credit'?'Izberi originalni račun':'Izberi ponudbo ali predračun');
+  $('builderSourceNote').textContent=type==='invoice'?'Izberi predračun, plačani avans ali obračun. Lahko uporabiš tudi projektne dnevnike spodaj.':type==='credit'?'Prenesejo se postavke originalnega računa. Pred shranjevanjem popravi količine in opiši razlog dobropisa.':'Znesek avansa vnesi iz dejanske podlage; izbira dokumenta sama ne potrdi plačila.';
+  options('builderSourceSelect',api.documents().filter(d=>type==='invoice'?['proforma','advance','internal'].includes(d.type)&&! /^(osnutek|storn|preklic)/i.test(d.status||''):type==='credit'?d.type==='invoice'&&['Izdano','Poslano','Plačano','Zapadlo'].includes(d.status):['offer','proforma'].includes(d.type)).map(d=>({id:d.id,name:(d.no||'Osnutek')+' · '+(d.customer?.name||'')+' · '+(d.date||'')})),type==='invoice'?'Izberi predračun, avansni račun ali obračun':type==='credit'?'Izberi originalni račun':'Izberi ponudbo ali predračun');
   if(type==='advance'){if(doc.referenceDocId)$('builderSourceSelect').value=doc.referenceDocId;updateAdvance();}
   options('builderAIProject',api.projects(),'Brez projekta');
   options('builderAIPerson',api.people().map(p=>({id:p.email,name:p.name})),'Brez izbrane osebe');$('builderAIPersonField').classList.toggle('hidden',type!=='internal');
@@ -81,6 +81,7 @@
    $('builderUseSource').onclick=()=>{try{
     const type=$('docType').value,source=api.documents().find(d=>d.id===$('builderSourceSelect').value);
     if(!source)throw new Error('Izberi izvorni dokument.');
+    if(type==='invoice'){api.chain(source.id);return;}
     let items,advanceFields={};
     if(type==='credit')items=(source.items||[]).filter(i=>!i.advanceDeduction).map(i=>({...i,id:crypto.randomUUID()}));
     else if(type==='advance'){
