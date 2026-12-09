@@ -55,13 +55,25 @@
   setPzi(rows){options('builderPlanPzi',rows.map(p=>({id:p.id,name:p.name||'PZI'})),'Izberi PZI / popis');},
   init(config){api=config;
    ['builderSourceSelect','builderAdvanceMode','builderAdvanceAmount'].forEach(id=>$(id).addEventListener('input',updateAdvance));
-   $('builderPlanSource').onchange=()=>{const pzi=$('builderPlanSource').value==='pzi';$('builderPlanTextField').classList.toggle('hidden',pzi);$('builderPlanPziField').classList.toggle('hidden',!pzi);};
+   $('builderPlanSource').onchange=()=>{const source=$('builderPlanSource').value;$('builderPlanTextField').classList.toggle('hidden',source!=='text');$('builderPlanPziField').classList.toggle('hidden',source!=='pzi');$('builderPlanPhotoField').classList.toggle('hidden',source!=='photo');};
+   $('builderPlanPhoto').onchange=()=>{$('builderPhotoText').value='';$('builderPhotoStatus').textContent='';};
+   $('builderPhotoRead').onclick=async()=>{
+    const file=$('builderPlanPhoto').files[0],revision=generation;
+    if(!file||file.size>10*1024*1024)return api.toast('Izberi fotografijo do 10 MB.',true);
+    const fd=new FormData();fd.append('photo',file);
+    $('builderPhotoRead').disabled=true;$('builderPhotoStatus').textContent='Lokalno prepoznavam besedilo …';
+    try{const result=await api.fetchJSON('/finance/v5/document-photo',{method:'POST',body:fd});
+     if(revision!==generation||$('builderPlanSource').value!=='photo'||$('builderPlanPhoto').files[0]!==file)return;
+     $('builderPhotoText').value=result.text||'';$('builderPhotoStatus').textContent='Preveri prepoznane opise in količine, nato pripravi postavke.';
+    }catch(e){$('builderPhotoStatus').textContent=e.message;api.toast(e.message,true);}finally{$('builderPhotoRead').disabled=false;}
+   };
    $('builderPlanBuild').onclick=async()=>{
-    if(planRunning)return;const type=$('docType').value,revision=generation,pzi=$('builderPlanSource').value==='pzi',text=$('builderPlanText').value,pziId=$('builderPlanPzi').value;
+    if(planRunning)return;const type=$('docType').value,revision=generation,source=$('builderPlanSource').value,pzi=source==='pzi',textField=source==='photo'?'builderPhotoText':'builderPlanText',text=$(textField).value,pziId=$('builderPlanPzi').value;
     if(pzi&&!pziId)return api.toast('Izberi PZI.',true);
+    if(!pzi&&!text.trim())return api.toast(source==='photo'?'Najprej preberi fotografijo in preveri besedilo.':'Vnesi spisek del.',true);
     planRunning=true;$('builderPlanBuild').disabled=true;$('builderPlanProgress').textContent='Pripravljam načrtovane postavke …';
     try{const result=await api.fetchJSON('/finance/v5/document-plan',{method:'POST',body:{type,...pzi?{pziId}:{text}}});
-     if(revision!==generation||mode()!=='auto'||pzi!==($('builderPlanSource').value==='pzi')||(pzi?pziId!==$('builderPlanPzi').value:text!==$('builderPlanText').value))return;
+     if(revision!==generation||mode()!=='auto'||source!==$('builderPlanSource').value||(pzi?pziId!==$('builderPlanPzi').value:text!==$(textField).value))return;
      api.apply({preparationQuestions:result.questions||[],items:result.items.map(i=>({...i,desc:i.description,refKind:i.kind==='MATERIAL'?'material':'service',discount:0,vat:null})),...result.projectId?{projectId:result.projectId}:{}});$('builderPlanProgress').textContent=(result.questions||[]).join(' ')||'Načrtovane postavke so pripravljene za pregled.';
     }catch(e){$('builderPlanProgress').textContent=e.message;api.toast(e.message,true);}finally{planRunning=false;$('builderPlanBuild').disabled=false;}
    };
