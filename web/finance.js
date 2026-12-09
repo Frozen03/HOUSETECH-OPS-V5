@@ -584,7 +584,7 @@
     $("#docsBody").innerHTML = list.length?list.map(d=>`<tr>
       <td>${esc(d.date)}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span>${d.projectId&&state.docs.some(x=>x.id!==d.id&&String(x.projectId)===String(d.projectId))?`<span class="pill">Veriga projekta</span>`:''}</td><td><b>${esc(d.no || "Osnutek")}</b><small title="${esc(d.pdfArchive?.error||'')}">${d.pdfArchive?.status==='archived'?'PDF shranjen':'PDF lokalno'}</small></td>
       <td>${esc(d.customer?.name || "")}</td><td>${esc(d.project || "")}</td><td>${statusPill(d)}</td><td class="num"><b>${money(signForDoc(d)*toNum(d.totals?.gross))}</b></td>
-      <td class="num"><button class="icon-btn" data-edit="${d.id}" title="Uredi"><i class="fa-solid fa-pen"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button><button class="btn" data-chain="advance" data-doc="${d.id}" type="button">Avans</button><button class="btn" data-chain="invoice" data-doc="${d.id}" type="button">Pretvori v račun</button><button class="btn" data-chain="credit" data-doc="${d.id}" type="button">Dobropis</button><button class="icon-btn" data-paid="${d.id}" title="Plačano"><i class="fa-solid fa-check"></i></button></td>
+      <td class="num"><button class="icon-btn" data-edit="${d.id}" title="Uredi"><i class="fa-solid fa-pen"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button><button class="btn" data-chain="advance" data-doc="${d.id}" type="button">Avans</button>${normalizeType(d.type)==='offer'?`<button class="btn" data-chain="proforma" data-doc="${d.id}" type="button">Predračun</button>`:''}<button class="btn" data-chain="invoice" data-doc="${d.id}" type="button">Pretvori v račun</button><button class="btn" data-chain="credit" data-doc="${d.id}" type="button">Dobropis</button><button class="icon-btn" data-paid="${d.id}" title="Plačano"><i class="fa-solid fa-check"></i></button></td>
     </tr>`).join(""):`<tr><td colspan="8" class="docs-empty"><b>Ni dokumentov</b><button type="button" class="btn btn-primary" id="docsEmptyNew">+ Nov dokument</button></td></tr>`;
     $("#docsEmptyNew")?.addEventListener("click",()=>{resetBuilder();switchView("builder");});
     const filtersOn=["docFilterYear","docFilterType","docFilterStatus","docFilterCustomer","docFilterProject"].some(id=>$("#"+id)&&$("#"+id).value&&$("#"+id).value!=="all");
@@ -903,7 +903,7 @@
     renderBuilderRefs();renderBuilder();scheduleDraft();$('#docForm').scrollIntoView({behavior:'smooth'});toast('Predlog je pripravljen. Preglej podatke in postavke.');return true;
   }
   function bind(){
-    window.HTDocumentItems.init({items:()=>state.items,catalog:priceOptions,calculate:recalcItem,defaultVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value)?0:state.settings.defaultVat??22,zeroVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value),tierPrice:closestTier,saveTier:saveCatalogTier,changed:(options)=>{renderItems(options);scheduleDraft();}});
+    window.HTDocumentItems.init({items:()=>state.items,catalog:priceOptions,calculate:recalcItem,defaultVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value)?0:state.settings.defaultVat??22,zeroVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value),tierPrice:closestTier,saveTier:saveCatalogTier,changed:(options)=>{renderItems(options);scheduleDraft();},allowAlternatives:()=>["offer","proforma"].includes(normalizeType($("#docType")?.value||formDoc.type)),editAlternative:(index)=>{const row=state.items[index];if(!row)return;openEntity("Alternativa",[{id:"altName",label:"Naziv"},{id:"altOpis",label:"Opis",type:"textarea",wide:true},{id:"altPrice",label:"Cena neto",type:"number"}],async()=>{const name=$("#altName").value.trim();const price=Number(String($("#altPrice").value).replace(",","."));if(!name||!Number.isFinite(price))throw new Error("Vnesi naziv in ceno alternative.");row.alternatives=[...(row.alternatives||[]),{id:uid(),name,description:$("#altOpis").value.trim(),price}];renderItems();});}});
     window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView});
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);
@@ -963,9 +963,25 @@
       const file=$("#setLogo").files&&$("#setLogo").files[0];
       if(!file) return;
       if(!/^image\/(png|jpeg)$/.test(file.type)) return toast("Logo mora biti PNG ali JPG.", true);
-      if(file.size>500*1024) return toast("Logo je lahko velik največ 500 KB.", true);
       const reader=new FileReader();
-      reader.onload=()=>{state.settings.logoDataUrl=String(reader.result||"");renderSettings();};
+      reader.onload=()=>{
+        const img=new Image();
+        img.onload=()=>{
+          const fit=window.HTDocumentItems.fitLogoPixels(img.naturalWidth, img.naturalHeight);
+          const canvas=document.createElement("canvas");
+          canvas.width=fit.width; canvas.height=fit.height;
+          const ctx=canvas.getContext("2d");
+          ctx.clearRect(0,0,fit.width,fit.height);
+          ctx.drawImage(img,0,0,fit.width,fit.height);
+          const png=file.type==="image/png";
+          let url=canvas.toDataURL(png?"image/png":"image/jpeg", 0.92);
+          if(!png){let quality=0.92; while(logoBytes(url)>500*1024 && quality>0.45){quality=Math.round((quality-0.07)*100)/100; url=canvas.toDataURL("image/jpeg", quality);}}
+          if(logoBytes(url)>500*1024) return toast("Logo je lahko velik največ 500 KB.", true);
+          state.settings.logoDataUrl=url; renderSettings();
+        };
+        img.onerror=()=>toast("Logotipa ni mogoče prebrati.", true);
+        img.src=String(reader.result||"");
+      };
       reader.readAsDataURL(file);
     });
     $("#setLogoClear")?.addEventListener("click",()=>{state.settings.logoDataUrl="";if($("#setLogo"))$("#setLogo").value="";renderSettings();});
@@ -1081,30 +1097,46 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyTheme();});window.addEventListener('storage',e=>{if(e.key==='theme')applyTheme();});
   document.addEventListener('click',async e=>{const b=e.target.closest('[data-link-tx]');if(!b)return;const t=state.transactions.find(x=>x.id===b.dataset.linkTx);const pool=(t.type==='in'?state.docs.filter(x=>normalizeType(x.type)==='invoice'&&officialStatus(x.status)):state.received).filter(x=>!isPaid(x)&&!x.bankTransactionId);openEntity('Poveži transakcijo z računom',[{id:'linkDocument',label:'Račun',value:''}],async()=>{await fetchJSON('/finance/transactions/'+encodeURIComponent(t.id)+'/link',{method:'POST',body:{documentId:$('#linkDocument').value}});await loadAll();await loadRules();});$('#linkDocument').outerHTML=`<select id="linkDocument"><option value="">Izberi račun</option>${pool.map(d=>`<option value="${esc(d.id)}">${esc(d.no||d.supplier||d.customer?.name)} · ${money(d.totals?.gross??d.amount)}</option>`).join('')}</select>`;});
 
+  function logoBytes(url){const data=String(url||'').split(',')[1]||'';const clean=data.replace(/\s/g,'');return Math.floor(clean.length*3/4)-(clean.endsWith('==')?2:clean.endsWith('=')?1:0);}
   function renderProjectChain(){
     const host=$('#projectChain'); if(!host) return;
     const projectId=$('#projectSelect')?.value||'';
     const related=projectId?state.docs.filter(d=>String(d.projectId)===String(projectId)&&d.id!==(formDoc.id||editingDocId)):[];
-    host.innerHTML=related.length?`<p class="muted">Povezani dokumenti projekta</p>`+related.map(d=>`<div class="list-row"><div><b>${esc(docTypeLabel(d.type))}</b> ${esc(d.no||'Osnutek')}<small>${esc(d.status||'')}</small></div><div class="row-actions"><button type="button" class="btn" data-chain="advance" data-doc="${esc(d.id)}">Avans</button><button type="button" class="btn" data-chain="invoice" data-doc="${esc(d.id)}">Pretvori v račun</button><button type="button" class="btn" data-chain="credit" data-doc="${esc(d.id)}">Dobropis</button></div></div>`).join(''):'<p class="muted">Na izbranem projektu še ni povezanih dokumentov.</p>';
+    host.innerHTML=related.length?`<p class="muted">Povezani dokumenti projekta</p>`+related.map(d=>`<div class="list-row"><div><b>${esc(docTypeLabel(d.type))}</b> ${esc(d.no||'Osnutek')}<small>${esc(d.status||'')}</small></div><div class="row-actions"><button type="button" class="btn" data-chain="advance" data-doc="${esc(d.id)}">Avans</button>${normalizeType(d.type)==='offer'?`<button type="button" class="btn" data-chain="proforma" data-doc="${esc(d.id)}">Predračun</button>`:''}<button type="button" class="btn" data-chain="invoice" data-doc="${esc(d.id)}">Pretvori v račun</button><button type="button" class="btn" data-chain="credit" data-doc="${esc(d.id)}">Dobropis</button></div></div>`).join(''):'<p class="muted">Na izbranem projektu še ni povezanih dokumentov.</p>';
     host.querySelectorAll('[data-chain]').forEach(b=>b.onclick=()=>chainDocument(b.dataset.doc,b.dataset.chain));
   }
   // Phase 2 can fill #offerOptions with equipment choices. Totals stay derived from the selected lines.
   function chainDocument(id, kind){
     const source=state.docs.find(d=>d.id===id); if(!source) return;
-    const type=kind==='advance'?'advance':kind==='credit'?'credit':'invoice';
+    const type=kind==='advance'?'advance':kind==='credit'?'credit':kind==='proforma'?'proforma':'invoice';
     if(type==='advance' && !['offer','proforma'].includes(normalizeType(source.type))) return toast('Avans pripravim iz ponudbe ali predračuna.', true);
+    if(type==='proforma' && normalizeType(source.type)!=='offer') return toast('Predračun pripravim iz ponudbe.', true);
     if(type==='invoice' && !['offer','proforma','advance'].includes(normalizeType(source.type))) return toast('Končni račun pripravim iz ponudbe, predračuna ali avansa.', true);
     if(type==='credit' && normalizeType(source.type)!=='invoice') return toast('Dobropis pripravim iz računa.', true);
-    editingDocId=null;
-    const percent=Number(source.advancePercent);
-    let items=(source.items||[]).map(i=>({...i,id:uid()}));
-    if(type==='advance' && Number.isFinite(percent) && percent>0) items=items.map(i=>({...i, qty:Number(i.qty)*percent/100}));
-    if(type==='invoice' && normalizeType(source.type)==='advance') items.push({id:uid(), desc:'Odšteti avans '+(source.no||''), qty:1, uom:'kos', price:-(Number(source.totals?.net)||0), discount:0, vat:source.items?.[0]?.vat??22, advanceDeduction:true});
-    formDoc={...emptyDoc(), type, status:'Osnutek', no:'', customer:source.customer||{}, projectId:source.projectId||'', project:source.project||'', propertyAddress:source.propertyAddress||'', referenceDocId:type==='credit'?source.id:'', advanceDocIds:type==='invoice'&&normalizeType(source.type)==='advance'?[source.id]:[], vatMode:source.vatMode||'standard', payMethod:'TRR', advancePercent:source.advancePercent||''};
-    state.items=items;
-    switchView('builder');
-    renderBuilder();
-    toast(type==='credit'?'Dobropis se sklicuje na originalni račun.':'Dokument je pripravljen. Preveri postavke.');
+    const quotes=window.HTDocumentItems.configurationQuotes(source.items||[]);
+    const configurable=quotes.groups.length&&(type==='invoice'||type==='proforma')&&['offer','proforma'].includes(normalizeType(source.type));
+    const finish=(picks)=>{
+      editingDocId=null;
+      const percent=Number(source.advancePercent);
+      let items=picks?window.HTDocumentItems.applyConfiguration(source.items||[], picks): (source.items||[]).map(i=>({...i}));
+      items=items.map(i=>({...i,id:uid()}));
+      if(type==='advance' && Number.isFinite(percent) && percent>0) items=items.map(i=>({...i, qty:Number(i.qty)*percent/100}));
+      if(type==='invoice' && normalizeType(source.type)==='advance') items.push({id:uid(), desc:'Odšteti avans '+(source.no||''), qty:1, uom:'kos', price:-(Number(source.totals?.net)||0), discount:0, vat:source.items?.[0]?.vat??22, advanceDeduction:true});
+      formDoc={...emptyDoc(), type, status:'Osnutek', no:'', customer:source.customer||{}, projectId:source.projectId||'', project:source.project||'', propertyAddress:source.propertyAddress||'', referenceDocId:type==='credit'?source.id:'', advanceDocIds:type==='invoice'&&normalizeType(source.type)==='advance'?[source.id]:[], vatMode:source.vatMode||'standard', payMethod:'TRR', advancePercent:source.advancePercent||''};
+      state.items=items;
+      switchView('builder');
+      renderBuilder();
+      toast(type==='credit'?'Dobropis se sklicuje na originalni račun.':'Dokument je pripravljen. Preveri postavke.');
+    };
+    if(!configurable) return finish(null);
+    openEntity('Izbira konfiguracije', [], async()=>{
+      const picks={};
+      document.querySelectorAll('[data-config-group]').forEach(sel=>{picks[sel.dataset.configGroup]=Number(sel.value);});
+      finish(picks);
+    });
+    const box=document.createElement('div');
+    box.innerHTML=quotes.groups.map(group=>`<label class="field"><span>${esc(group.letter)} · zamenja ${esc(group.label)}</span><select data-config-group="${group.index}"><option value="-1">Osnovna</option>${group.options.map((opt,index)=>`<option value="${index}">${esc(opt.name)} · doplačilo ${esc(money(opt.surcharge))}</option>`).join('')}</select></label>`).join('');
+    $('#entityBody').appendChild(box);
   }
   async function showNumberPreview(){
     const el=$('#numberPreview'); if(!el) return;

@@ -121,18 +121,20 @@
   $('itemsBody').innerHTML=rows.map((row,i)=>{
    if(isSection(row)){
     const sub=subs[sectionAt++]||{net:0};
-    return `<tr class="item-section" data-item-index="${i}"><td colspan="10"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><span class="section-actions"><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></span></div></td></tr>`;
+    const sectionAlt=altBits(row, i);
+    return `<tr class="item-section" data-item-index="${i}"><td colspan="10"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa">${sectionAlt.add}<b class="section-sum">Vsota sklopa ${money(sub.net)}</b><span class="section-actions"><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></span></div>${sectionAlt.chips?`<div class="alt-list">${sectionAlt.chips}</div>`:''}</td></tr>`;
    }
    const missing=row.price==null||row.price==='';
    const suggested=row.priceSuggested&&!row.priceConfirmed;
    const amount=missing||!Number.isFinite(Number(row.qty))?null:Math.round(Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100)*100)/100;
    const detail=lineDetail(row);
+   const alts=altBits(row, i);
    const actions=`<button type="button" class="icon-btn" data-line-up="${i}" aria-label="Premakni postavko navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-line-down="${i}" aria-label="Premakni postavko navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-save-catalog="${i}" title="Shrani ceno v cenik" aria-label="Shrani ceno v cenik"><i class="fa-solid fa-floppy-disk"></i></button><button type="button" class="icon-btn" data-remove-item="${i}" aria-label="Izbriši"><i class="fa-solid fa-trash-can"></i></button>`;
    zap+=1;
    return `<tr class="document-item-row${missing?' price-missing':''}${suggested?' price-suggested':''}" data-item-index="${i}">
     <td class="col-drag" data-label="Premakni"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni postavko" title="Premakni postavko">⋮⋮</button></td>
     <td class="item-no" data-label="Zap.">${zap}</td>
-    <td class="item-name-cell" data-label="Postavka"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea></td>
+    <td class="item-name-cell" data-label="Postavka"><div class="name-line"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">${alts.add}</div><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea>${alts.chips?`<div class="alt-list">${alts.chips}</div>`:''}</td>
     <td data-label="Količina"><input data-item-field="qty" type="number" min="0" step="any" value="${row.qty??''}" aria-label="Količina"></td>
     <td data-label="EM"><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
     <td data-label="Cena"><input data-item-field="price" type="number" step="0.0001" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
@@ -331,8 +333,116 @@
   if(focusIndex<0) return;
   requestAnimationFrame(()=>{document.querySelector(`#itemsBody tr[data-item-index="${focusIndex}"] [data-drag-handle]`)?.focus();});
  }
+ function fitLogoPixels(width, height){
+  const w=Number(width), h=Number(height);
+  if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0) return {width:1, height:1};
+  const scale=Math.min(152/w, 138/h);
+  return {width:Math.max(1, Math.round(w*scale)), height:Math.max(1, Math.round(h*scale))};
+ }
+ function roundedLineNet(item){
+  const net=Math.round(Number(item.qty)*Number(item.price)*(1-Number(item.discount||0)/100)*100)/100;
+  return Number.isFinite(net)?net:0;
+ }
+ function rateTotals(items){
+  const groups=new Map();
+  for(const item of items||[]){
+   if(!item||item.type==='section') continue;
+   const reverse=item.reverseCharge===true||item.tax?.mode==='reverse';
+   const rate=Number(reverse?(item.tax?.underlyingRate??item.underlyingRate??item.vat):item.vat);
+   const key=(reverse?'rc:':'vat:')+String(rate);
+   const group=groups.get(key)||{rate, net:0, reverse};
+   group.net+=roundedLineNet(item);
+   groups.set(key, group);
+  }
+  const vatBreakdown=[...groups.values()].map(group=>{
+   const net=Math.round(group.net*100)/100;
+   const vat=group.reverse?0:Math.round(net*group.rate)/100;
+   return {rate:group.rate, net, vat};
+  });
+  const net=Math.round(vatBreakdown.reduce((sum,row)=>sum+row.net,0)*100)/100;
+  const vat=Math.round(vatBreakdown.reduce((sum,row)=>sum+row.vat,0)*100)/100;
+  return {net, vat, gross:Math.round((net+vat)*100)/100, vatBreakdown};
+ }
+ function followingLines(items, index){
+  const lines=[];
+  for(let i=index+1;i<items.length;i++){
+   if(items[i]?.type==='section') break;
+   lines.push(items[i]);
+  }
+  return lines;
+ }
+ function choiceGroups(items){
+  const groups=[];
+  (items||[]).forEach((row, index)=>{
+   const options=(Array.isArray(row?.alternatives)?row.alternatives:[]).filter(alt=>alt&&String(alt.name||'').trim());
+   if(!options.length) return;
+   const baseLines=row.type==='section'?followingLines(items, index):[row];
+   const baseNet=Math.round(baseLines.reduce((sum,item)=>sum+roundedLineNet(item),0)*100)/100;
+   groups.push({
+    index, kind:row.type==='section'?'section':'line', label:lineName(row)||(row.type==='section'?'Sklop':'Postavka'), baseNet,
+    options:options.map(alt=>{
+     const price=Number(alt.price)||0;
+     return {id:alt.id||'', name:String(alt.name), description:String(alt.description||''), price, surcharge:Math.round((price-baseNet)*100)/100};
+    })
+   });
+  });
+  groups.forEach((group, index)=>{group.letter=String.fromCharCode(65+index);});
+  return groups;
+ }
+ function applyConfiguration(items, picks){
+  const list=(items||[]).map(row=>({...row}));
+  const selected=choiceGroups(list).map(group=>{
+   const choice=picks&&Object.prototype.hasOwnProperty.call(picks, group.index)?Number(picks[group.index]):-1;
+   return {group, choice};
+  }).filter(entry=>entry.choice>=0&&entry.group.options[entry.choice]).sort((a,b)=>b.group.index-a.group.index);
+  selected.forEach(({group, choice})=>{
+   const alt=group.options[choice];
+   if(group.kind==='section'){
+    let end=group.index+1;
+    while(end<list.length&&list[end]?.type!=='section') end++;
+    const sample=list.slice(group.index+1, end).find(Boolean)||{};
+    list.splice(group.index+1, end-group.index-1, {id:sample.id||'', name:alt.name, desc:alt.name, description:alt.description||'', qty:1, uom:sample.uom||'kos', price:alt.price, discount:0, vat:sample.vat??22, tax:sample.tax, reverseCharge:sample.reverseCharge});
+   }else{
+    const row=list[group.index]||{};
+    list[group.index]={...row, name:alt.name, desc:alt.name, description:alt.description||'', qty:1, price:alt.price, discount:0};
+   }
+  });
+  list.forEach(row=>{if(row) delete row.alternatives;});
+  return list;
+ }
+ function configurationQuotes(items){
+  const groups=choiceGroups(items);
+  if(!groups.length) return {groups, mode:'none', rows:[], note:''};
+  const count=groups.reduce((total,group)=>total*(group.options.length+1),1);
+  const rowFor=(picks,label)=>{
+   const totals=rateTotals(applyConfiguration(items, picks));
+   return {label, net:totals.net, vat:totals.vat, gross:totals.gross};
+  };
+  if(count>16){
+   return {groups, mode:'impacts', note:'Kombinacij je več kot 16. Prikazan je vpliv posamezne možnosti, ne vsota vseh kombinacij.', rows:groups.flatMap(group=>group.options.map((opt,index)=>rowFor({[group.index]:index}, group.options.length===1?group.letter:group.letter+(index+1))))};
+  }
+  const rows=[];
+  const total=count;
+  const sizes=groups.map(group=>group.options.length+1);
+  for(let n=0;n<total;n++){
+   let cursor=n; const picks={}; const labels=[];
+   groups.forEach((group,index)=>{
+    const choice=cursor%sizes[index];
+    cursor=Math.floor(cursor/sizes[index]);
+    if(choice>0){picks[group.index]=choice-1; labels.push(group.options.length===1?group.letter:group.letter+choice);}
+   });
+   rows.push(rowFor(picks, labels.length?labels.join(' + '):'Osnovna'));
+  }
+  return {groups, mode:'combinations', rows, note:''};
+ }
+ function altBits(row, index){
+  const alts=Array.isArray(row.alternatives)?row.alternatives:[];
+  const chips=alts.map((alt,n)=>`<span class="alt-chip">${esc(alt.name||'Alternativa')} · ${money(Number(alt.price)||0)} <button type="button" data-remove-alternative="${index}" data-alt-index="${n}" aria-label="Odstrani alternativo">×</button></span>`).join('');
+  const add=api&&api.allowAlternatives?.()?`<button type="button" class="text-btn" data-add-alternative="${index}">+ Alternativa</button>`:'';
+  return {chips, add, list:(chips||add)?`<div class="alt-list">${chips}${add}</div>`:''};
+ }
  let dragFrom=null;
- const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,
+ const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,
   init(config){api=config;
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('addSectionBtn')?.addEventListener('click',()=>{const section={id:crypto.randomUUID(),type:'section',name:'Sklop',desc:'Sklop'};api.items().push(section);api.changed();});
@@ -345,6 +455,8 @@
     const drop=e.target.closest('[data-section-remove]');if(drop){api.items().splice(Number(drop.dataset.sectionRemove),1);api.changed();return;}
     const save=e.target.closest('[data-save-catalog]');if(save){api.saveTier?.(api.items()[Number(save.dataset.saveCatalog)]);return;}
     const remove=e.target.closest('[data-remove-item]');if(remove){api.items().splice(Number(remove.dataset.removeItem),1);api.changed();return;}
+    const addAlt=e.target.closest('[data-add-alternative]');if(addAlt){api.editAlternative?.(Number(addAlt.dataset.addAlternative));return;}
+    const dropAlt=e.target.closest('[data-remove-alternative]');if(dropAlt){const row=api.items()[Number(dropAlt.dataset.removeAlternative)];row?.alternatives?.splice(Number(dropAlt.dataset.altIndex),1);api.changed();return;}
    };
    $('itemsBody').oninput=e=>{
     const section=e.target.closest('[data-section-name]');

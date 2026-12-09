@@ -383,3 +383,9 @@ tr.dragging{opacity:.55}
  .document-items-table td[data-label]::before{content:attr(data-label);display:block;margin-bottom:.15rem;color:var(--muted);font-size:.68rem;font-weight:600}
  .document-items-table .col-drag::before,.document-items-table .item-no::before,.document-items-table .item-row-actions::before{display:none}
 }
+.name-line{display:flex;align-items:center;gap:.35rem}.name-line input{flex:1;min-width:0}
+.text-btn{border:0;background:transparent;color:var(--primary);font:inherit;font-size:.75rem;font-weight:700;padding:0 .15rem;min-height:0;height:auto;cursor:pointer;white-space:nowrap}
+.alt-list{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem}
+.alt-chip{display:inline-flex;align-items:center;gap:.2rem;font-size:.72rem;color:var(--text);border:1px solid var(--border);border-radius:999px;padding:.05rem .4rem;background:var(--panel)}
+.alt-chip button{border:0;background:transparent;color:var(--muted);min-height:0;height:auto;padding:0;cursor:pointer}
+.logo-preview{max-width:152px;max-height:138px}

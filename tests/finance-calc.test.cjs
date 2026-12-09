@@ -784,3 +784,124 @@ test('FIN-P2a classic PDFs cover every customer type, sklopi, discount, reverse 
   const internal = documentPdf({type:'internal', no:'I001/2026', date:'2026-05-09', customer, totals, settingsSnapshot:settings, items:[line(1)]}, font, null);
   assert.ok(internal.getNumberOfPages() >= 1);
 });
+
+test('FIN-P2b fits the logo and prices equipment swaps once per VAT rate', async () => {
+  const zlib = require('zlib');
+  const rows = require('../web/document-items');
+  const calc = require('../web/finance-calc');
+  const {documentPdf} = require('../server/finance-pdf');
+  const {PDFParse} = require('pdf-parse');
+  assert.deepEqual(rows.fitLogoPixels(76, 69), {width:152, height:138});
+  assert.deepEqual(rows.fitLogoPixels(760, 690), {width:152, height:138});
+  assert.deepEqual(rows.fitLogoPixels(38, 69), {width:76, height:138});
+  assert.deepEqual(rows.fitLogoPixels(10, 10), {width:138, height:138});
+  const offer = [
+    {name:'Kabel', desc:'Kabel', qty:1, price:100, discount:0, vat:22, uom:'kos', alternatives:[{id:'a', name:'Kabel XL', description:'debelejši', price:130}]},
+    {name:'Stikalo', desc:'Stikalo', qty:2, price:10, discount:0, vat:9.5, uom:'kos', alternatives:[{id:'b', name:'Stikalo LED', description:'', price:15}]}
+  ];
+  const groups = rows.choiceGroups(offer);
+  assert.equal(groups[0].options[0].surcharge, 30);
+  assert.equal(groups[1].options[0].surcharge, -5);
+  const quotes = rows.configurationQuotes(offer);
+  assert.equal(quotes.mode, 'combinations');
+  assert.deepEqual(quotes.rows.map(row => row.label), ['Osnovna', 'A', 'B', 'A + B']);
+  const chosen = rows.applyConfiguration(offer, {0:0});
+  assert.equal(chosen[0].name, 'Kabel XL');
+  assert.equal(chosen[0].qty, 1);
+  assert.equal(chosen[0].price, 130);
+  assert.equal(chosen[0].alternatives, undefined);
+  assert.deepEqual(offer[0].alternatives.map(alt => alt.name), ['Kabel XL']);
+  const priced = quotes.rows.find(row => row.label === 'A');
+  const totals = calc.documentTotals(chosen);
+  assert.equal(priced.net, totals.net);
+  assert.equal(priced.vat, totals.vat);
+  assert.equal(priced.gross, totals.gross);
+  assert.equal(priced.net, 150);
+  assert.equal(priced.vat, 30.5);
+  const rounding = [
+    {name:'Ena', qty:1, price:33.33, discount:0, vat:22},
+    {name:'Dva', qty:1, price:33.33, discount:0, vat:22, alternatives:[{name:'Dva+', price:40}]}
+  ];
+  const rounded = rows.configurationQuotes(rounding);
+  assert.equal(rounded.rows[0].vat, 14.67);
+  assert.equal(rounded.rows.find(row => row.label === 'A').vat, calc.documentTotals(rows.applyConfiguration(rounding, {1:0})).vat);
+  const sectioned = [
+    {type:'section', name:'Elektro', alternatives:[{id:'s', name:'Premium', description:'sklop', price:50}]},
+    {name:'A', qty:1, price:20, discount:0, vat:22},
+    {name:'B', qty:1, price:10, discount:0, vat:9.5}
+  ];
+  assert.equal(rows.choiceGroups(sectioned)[0].options[0].surcharge, 20);
+  const replaced = rows.applyConfiguration(sectioned, {0:0});
+  assert.equal(replaced.filter(row => row.type !== 'section').length, 1);
+  assert.equal(replaced[1].qty, 1);
+  assert.equal(replaced[1].price, 50);
+  assert.equal(replaced[1].vat, 22);
+  assert.equal(calc.documentTotals(replaced).net, 50);
+  const many = Array.from({length:5}, (_, index) => ({name:'L'+index, qty:1, price:10, discount:0, vat:22, alternatives:[{name:'X'+index, price:12}, {name:'Y'+index, price:8}]}));
+  const impacts = rows.configurationQuotes(many);
+  assert.equal(impacts.mode, 'impacts');
+  assert.match(impacts.note, /več kot 16/);
+  assert.equal(impacts.rows.length, 10);
+  function png(width, height){
+    const raw = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 255)]);
+    const idat = zlib.deflateSync(Buffer.concat(Array.from({length:height}, () => raw)));
+    const chunk = (type, data) => {
+      const body = Buffer.concat([Buffer.from(type), data]);
+      const out = Buffer.alloc(8 + body.length);
+      out.writeUInt32BE(data.length, 0);
+      body.copy(out, 4);
+      out.writeUInt32BE(zlib.crc32(body) >>> 0, 4 + body.length);
+      return out;
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2;
+    return 'data:image/png;base64,' + Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]).toString('base64');
+  }
+  const customer = {name:'Kupec', address:'Cesta 2', post:'2000 Maribor'};
+  const settings = {companyName:'Hiša', address:'Ulica 1', post:'1000 Kraj', companyVat:'SI1', iban:'SI56', logoDataUrl:png(8, 2)};
+  const baseTotals = {net:120, vat:24.5, gross:144.5, vatBreakdown:[{rate:22, net:100, vat:22}, {rate:9.5, net:20, vat:1.9}]};
+  async function textOf(doc){
+    const parser = new PDFParse({data:Buffer.from(doc.output('arraybuffer'))});
+    const result = await parser.getText();
+    if(parser.destroy) await parser.destroy();
+    return result.text || '';
+  }
+  const swapped = await textOf(documentPdf({type:'offer', no:'O001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals:baseTotals, settingsSnapshot:{...settings, logoDataUrl:png(40, 10)}, items:offer}));
+  assert.match(swapped, /1\. Osnovna konfiguracija/);
+  assert.match(swapped, /2\. Možnosti zamenjave opreme/);
+  assert.match(swapped, /3\. Končni zneski glede na izbiro/);
+  assert.match(swapped, /Kabel XL/);
+  assert.match(swapped, /Doplačilo/);
+  assert.match(swapped, /A \+ B/);
+  assert.match(swapped, /UPN QR/);
+  const plain = await textOf(documentPdf({type:'invoice', no:'001/2026', date:'2026-05-09', customer, totals:{net:100, vat:22, gross:122, vatBreakdown:[{rate:22, net:100, vat:22}]}, settingsSnapshot:settings, items:[{name:'Kabel', qty:1, price:100, discount:0, vat:22, uom:'kos'}]}));
+  assert.equal(plain.includes('Osnovna konfiguracija'), false);
+  assert.equal(plain.includes('Možnosti zamenjave'), false);
+  function imageBox(dataUrl){
+    const doc = documentPdf({type:'invoice', no:'009/2026', date:'2026-05-09', customer, totals:{net:1, vat:0.22, gross:1.22, vatBreakdown:[{rate:22, net:1, vat:0.22}]}, settingsSnapshot:{...settings, logoDataUrl:dataUrl}, items:[{name:'X', qty:1, price:1, vat:22}]});
+    const page = String(doc.internal.pages[1] || '');
+    const match = page.match(/q,([0-9.]+) 0 0 ([0-9.]+) /);
+    assert.ok(match, 'logo draw size');
+    return {width:Number(match[1]), height:Number(match[2])};
+  }
+  const wide = imageBox(png(80, 20));
+  const tall = imageBox(png(20, 80));
+  const boxW = 20.2 * 72 / 25.4, boxH = 18.4 * 72 / 25.4;
+  assert.ok(Math.abs(wide.width / wide.height - 4) < 0.05, JSON.stringify(wide));
+  assert.ok(Math.abs(tall.width / tall.height - 0.25) < 0.05, JSON.stringify(tall));
+  assert.ok(wide.width <= boxW + 0.2 && wide.height <= boxH + 0.2);
+  assert.ok(tall.width <= boxW + 0.2 && tall.height <= boxH + 0.2);
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  const pdf = fs.readFileSync(path.join(root, 'server/finance-pdf.js'), 'utf8');
+  assert.match(html, /Priporočena velikost 76 × 69 px/);
+  assert.match(finance, /fitLogoPixels/);
+  assert.match(finance, /Izbira konfiguracije/);
+  assert.match(finance, /applyConfiguration/);
+  assert.match(finance, /data-chain="proforma"/);
+  assert.equal(pdf.includes('finance-calc'), false);
+  assert.match(pdf, /Number\(i\.qty\)\*Number\(i\.price\)\*\(1-Number\(i\.discount\|\|0\)\/100\)/);
+  const qr = pdf.slice(pdf.indexOf('function drawUpnQr'), pdf.indexOf('function classicDocumentPdf'));
+  assert.match(qr, /function upnMatrix/);
+  assert.doesNotMatch(qr, /fitLogoPixels|Osnovna konfiguracija/);
+});
