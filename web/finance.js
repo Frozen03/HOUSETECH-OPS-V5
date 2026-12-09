@@ -393,7 +393,7 @@
     $('#builderAdvances').innerHTML=state.docs.filter(d=>d.type==='advance'&&['plačano','paid','poravnano'].includes(String(d.status||'').toLowerCase())&&d.customer?.id===formDoc.customer?.id&&d.projectId===formDoc.projectId).map(d=>`<option value="${esc(d.id)}" ${(formDoc.advanceDocIds||[]).includes(d.id)?'selected':''}>${esc(d.no||'Avans')} · ${money(d.totals?.gross)}</option>`).join('');
     $('#builderTaxReason').value=formDoc.taxManualReason||'';$('#builderTaxManual').checked=formDoc.taxManualConfirmed===true;
     const tax=formDoc.taxProfile||{};
-    $('[name="builderSupplyType"]').forEach(el=>el.checked=el.value===(tax.supplyType||''));
+    $$('[name="builderSupplyType"]').forEach(el=>el.checked=el.value===(tax.supplyType||''));
     $('#builderIssuer').value=tax.issuerStatus||state.settings.vatIssuerStatus||'';
     $('#builderRecipient').value=tax.recipientStatus||formDoc.customer?.vatStatus||'unverified';$('#builderCountry').value=tax.country||'SI';
     $('#builderReverse').checked=tax.construction76a===true;$('#builderHousing').checked=tax.housingReducedConfirmed===true;
@@ -954,7 +954,7 @@
     const taxControls=["builderIssuer","builderRecipient","builderCountry","builderReverse","builderHousing","builderTaxReason","builderTaxManual"];
     const captureTax=()=>{formDoc=collectForm();formDoc.vatConfirmed=false;renderIssueChecks();scheduleDraft();};
     taxControls.forEach(id=>$("#"+id)?.addEventListener("input",captureTax));
-    $('[name="builderSupplyType"]').forEach(el=>el.addEventListener("change",captureTax));
+    $$('[name="builderSupplyType"]').forEach(el=>el.addEventListener("change",captureTax));
     ["docType","builderPersonSelect","docStatus","docNo","docDate","dueDate","advancePaidDate","serviceDate","serviceFrom","serviceTo","issuePlace","payMethod","customerSelect","projectSelect","referenceDoc","vatMode","notes","propertyAddress","paymentDays","advancePercent"].forEach(id => $("#"+id)?.addEventListener("input", () => {
       if(id==="serviceDate"&&$("#serviceFrom")) $("#serviceFrom").value=$("#serviceDate").value;
       if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if((id==="customerSelect"||id==="docType")&&!(formDoc.type==="advance"&&formDoc.referenceDocId&&id==="customerSelect")){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||id==="docDate")&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=addDays($("#docDate").value, days); }
