@@ -78,7 +78,7 @@ module.exports=function installV5(app,c){
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
   const review=require('./material-review'),materials=structuredClone(c.materials()),catalog=structuredClone(context().catalog);
   const revision=review.revision(materials,catalog),raw=review.exactGroups(materials,catalog);
-  const proposals=review.proposals(raw,materials,catalog),record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,proposals};
+  const proposals=review.proposals(raw,materials,catalog),record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,proposals,possibleMatches:review.possibleMatches(materials,catalog),counts:{materials:materials.length,catalog:catalog.filter(i=>i.kind==='MATERIAL').length,journals:c.jobs().length}};
   await c.storage.exclusive(()=>{if(review.revision(c.materials(),context().catalog)!==revision)throw new Error('Med pregledom se je spremenila zaloga ali cenik. Ponovi pregled.');space.materialReview=record;save();});res.json(record);
  }));
  router.post('/materials/apply',wrap(async(req,res)=>{
