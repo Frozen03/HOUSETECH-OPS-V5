@@ -85,7 +85,10 @@ module.exports=function installV5(app,c){
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
   const review=space.materialReview;if(req.body.confirmed!==true||!review||review.id!==req.body.reviewId)throw new Error('Najprej pripravi in potrdi pregled materiala.');
   if(require('./material-review').revision(c.materials(),context().catalog)!==review.revision)throw new Error('Zaloga ali cenik se je spremenil. Ponovi pregled.');
-  const ids=new Set(req.body.selectedIds||[]),rows=review.proposals.filter(r=>ids.has(r.id));if(!rows.length||rows.length!==ids.size)throw new Error('Izberi veljavne predloge.');
+  const ids=new Set(req.body.selectedIds||[]),rows=review.proposals.filter(r=>ids.has(r.id)).map(r=>({...r}));if(!rows.length||rows.length!==ids.size)throw new Error('Izberi veljavne predloge.');
+  const edits=req.body.edits||[];if(!Array.isArray(edits)||edits.length>rows.length||new Set(edits.map(e=>e.id)).size!==edits.length)throw new Error('Neveljavni popravki.');
+  for(const edit of edits){const row=rows.find(r=>r.id===edit.id);if(!row)throw new Error('Popravek ne pripada izbranemu predlogu.');const name=String(edit.name||'').trim();if(!name||name.length>300)throw new Error('Vnesi veljaven naziv.');if(edit.price!==null&&(typeof edit.price!=='number'||!Number.isFinite(edit.price)||edit.price<0))throw new Error('Vnesi veljavno ceno.');row.name=name;row.price=edit.price;}
+
   const result=c.applyMaterialReview(rows,req.user.email),aliases=result.catalogAliases;
   function remap(value){if(!value||typeof value!=='object')return;for(const [key,v]of Object.entries(value)){if(key==='catalogId'&&aliases[v])value[key]=aliases[v];else if(v&&typeof v==='object')remap(v);}}
   for(const key of ['recipes','pzi','meetings'])remap(space[key]);
