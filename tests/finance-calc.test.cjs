@@ -713,3 +713,54 @@ test('FIN-P1e reorders lines inside a sklop, across sklopi, and moves a whole sk
   assert.match(src, /data-drag-handle/);
   assert.match(src, /e\.altKey&&\(e\.key==='ArrowUp'\|\|e\.key==='ArrowDown'\)/);
 });
+
+test('FIN-P2a classic PDFs cover every customer type, sklopi, discount, reverse charge and extra pages', async () => {
+  const {documentPdf, downloadName} = require('../server/finance-pdf');
+  const {PDFParse} = require('pdf-parse');
+  const font = fs.readFileSync('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf').toString('base64');
+  const customer = {name:'Kupec', address:'Cesta 2', post:'2000 Maribor'};
+  const settings = {companyName:'Hiša s.p. - HOUSETECH', address:'Ulica 1', post:'1000 Kraj', companyVat:'SI11111111', companyReg:'123', iban:'SI56TEST', email:'a@b.si', phone:'040000000', website:'https://example.invalid', paymentDays:8};
+  const totals = {net:100, vat:22, gross:122, vatBreakdown:[{rate:22, net:100, vat:22, reverseCharge:false, informativeVat:0}], reverseChargeVat:0};
+  const line = (n) => ({name:'Postavka '+n, desc:'Postavka '+n, description:n%2?'Opis '+n:'', qty:1, price:12.5, discount:n%4?0:10, vat:22, uom:'kos'});
+  async function textOf(doc){
+    const parser = new PDFParse({data:Buffer.from(doc.output('arraybuffer'))});
+    const result = await parser.getText();
+    if(parser.destroy) await parser.destroy();
+    return result.text || '';
+  }
+  for (const type of ['offer','proforma','advance','invoice','credit']) {
+    const doc = documentPdf({type, no:'001/2026', date:'2026-05-09', dueDate:'2026-06-09', serviceDate:'2026-05-02', customer, totals, settingsSnapshot:settings, items:[line(1)]});
+    assert.ok(doc.getNumberOfPages() >= 1, type);
+    const text = await textOf(doc);
+    assert.match(text, /POSTAVKA/, type);
+    assert.match(text, /OPIS/, type);
+    assert.match(text, /Stran 1 \/ /, type);
+    assert.match(text, /ZAHVALJUJEMO SE VAM ZA SODELOVANJE/, type);
+    assert.equal(text.includes('Page '), false, type);
+  }
+  const grouped = documentPdf({type:'invoice', no:'002/2026', date:'2026-05-09', serviceDate:'2026-05-01', serviceRange:{from:'2026-05-01', to:'2026-05-08'}, customer, totals, settingsSnapshot:settings, items:[{type:'section', name:'Elektroinštalacije'}, line(1), line(2)]});
+  const groupedText = await textOf(grouped);
+  assert.match(groupedText, /Elektroinštalacije/);
+  assert.match(groupedText, /Vsota sklopa/);
+  assert.match(groupedText, /ŠT\. RAČUNA: 002\/2026/);
+  assert.match(groupedText, /UPN QR/);
+  assert.match(groupedText, /SI00 0022026/);
+  const discounted = documentPdf({type:'invoice', no:'003/2026', date:'2026-05-09', customer, totals:{net:18, vat:3.96, gross:21.96, vatBreakdown:[{rate:22, net:18, vat:3.96}]}, settingsSnapshot:settings, items:[{name:'Kabel', desc:'Kabel', qty:2, price:10, discount:10, vat:22, uom:'m'}]});
+  const discountText = await textOf(discounted);
+  assert.match(discountText, /POPUST/);
+  assert.match(discountText, /20,00 €/);
+  assert.match(discountText, /18,00 €/);
+  const reverse = documentPdf({type:'invoice', no:'004/2026', date:'2026-05-09', vatMode:'reverse', customer, totals:{net:100, vat:0, gross:100, reverseChargeVat:22, vatBreakdown:[{rate:22, net:100, vat:0, reverseCharge:true, informativeVat:22}]}, settingsSnapshot:settings, items:[line(1)]});
+  const reverseText = await textOf(reverse);
+  assert.match(reverseText, /76\.a/);
+  assert.match(reverseText, /SKUPAJ ZA PLAČILO/);
+  assert.match(reverseText, /100,00 €/);
+  const many = documentPdf({type:'proforma', no:'005/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items:Array.from({length:55}, (_,i)=>line(i+1))});
+  assert.ok(many.getNumberOfPages() > 1);
+  const manyText = await textOf(many);
+  assert.match(manyText, /Stran 2 \/ /);
+  assert.equal(manyText.includes('Page '), false);
+  assert.equal(downloadName({type:'invoice', no:'001/2026', customer:{name:'Novak'}}), 'Racun_001-2026_Novak.pdf');
+  const internal = documentPdf({type:'internal', no:'I001/2026', date:'2026-05-09', customer, totals, settingsSnapshot:settings, items:[line(1)]}, font, null);
+  assert.ok(internal.getNumberOfPages() >= 1);
+});

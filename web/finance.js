@@ -201,6 +201,18 @@
       reverseText:"Obrnjena davčna obveznost - DDV ni obračunan po 76.a členu ZDDV-1.",
       zeroText:"DDV ni obračunan v skladu z veljavno oprostitvijo oziroma dogovorjenim davčnim režimom.",
       footer:"ZAHVALJUJEMO SE VAM ZA SODELOVANJE",
+      pdfOwnerLine:"",
+      pdfWordmark:"HOUSETECH",
+      pdfSlogan:"Dobrodošli v prihodnosti,\nDobrodošli v HOUSETECH",
+      logoDataUrl:"",
+      pdfEstimateNote:"Predračun temelji na oceni stroškov materiala in dela, pripravljenih na podlagi trenutnih informacij o projektu. Končni obračun bo narejen na podlagi dejansko opravljenega obsega dela, dejanske porabe materiala in veljavnih cen v času izvedbe. V primeru večjih odstopanj v obsegu dela ali ceni materiala bo stranka o tem predhodno obveščena. Predračun velja kot okvirni dokument in ne predstavlja končne obveznosti.",
+      pdfReservationNote:"Pogoj za rezervacijo naročila je 100% nakazilo na naš poslovni/trr račun TRR: {iban}, zagotavljamo, da bomo ta denar namenili za zagon del in nakup materiala. Prosimo, da nam posredujete potrdilo o izvršenem plačilu.",
+      pdfPaymentTerm:"Rok plačila skupnega zneska v {days} delovnih dni. Pridržujemo si pravico, da zapadlim računom dodamo strošek storitve, ki znaša {latePercent}% na mesec.",
+      pdfLatePercent:0,
+      pdfQuestions:"Če imate kakršna koli vprašanja glede tega računa, se obrnite na\n({email})",
+      pdfVatStandard:"DDV obračunan po splošni stopnji v skladu s 41. členom ZDDV-1.",
+      pdfVatReduced:"DDV obračunan po znižani stopnji {rate}% v skladu s prvim odstavkom 54. člena ZDDV-1.",
+      pdfVatReverse:"Po 76.a členu ZDDV-1 se DDV ne obračuna – obrnjena davčna obveznost.",
       hourlyRate:null,
       warnDueDays:3,
       warnUnbilledHours:8,
@@ -750,6 +762,20 @@
     $("#setDefaultVat").value = String(state.settings.defaultVat || 22);
     $("#setVatText").value = state.settings.vatText || "";
     $("#setFooter").value = state.settings.footer || "";
+    if($("#setOwnerLine"))$("#setOwnerLine").value=state.settings.pdfOwnerLine||"";
+    if($("#setWordmark"))$("#setWordmark").value=state.settings.pdfWordmark||"HOUSETECH";
+    if($("#setSlogan"))$("#setSlogan").value=state.settings.pdfSlogan||"";
+    if($("#setPdfEstimate"))$("#setPdfEstimate").value=state.settings.pdfEstimateNote||"";
+    if($("#setPdfReservation"))$("#setPdfReservation").value=state.settings.pdfReservationNote||"";
+    if($("#setPdfPaymentTerm"))$("#setPdfPaymentTerm").value=state.settings.pdfPaymentTerm||"";
+    if($("#setPdfLatePercent"))$("#setPdfLatePercent").value=state.settings.pdfLatePercent??0;
+    if($("#setPdfQuestions"))$("#setPdfQuestions").value=state.settings.pdfQuestions||"";
+    if($("#setPdfVatStandard"))$("#setPdfVatStandard").value=state.settings.pdfVatStandard||"";
+    if($("#setPdfVatReduced"))$("#setPdfVatReduced").value=state.settings.pdfVatReduced||"";
+    if($("#setPdfVatReverse"))$("#setPdfVatReverse").value=state.settings.pdfVatReverse||"";
+    const preview=$("#setLogoPreview");
+    if(preview){preview.src=state.settings.logoDataUrl||"";preview.classList.toggle("hidden",!state.settings.logoDataUrl);}
+    $("#setLogoClear")?.classList.toggle("hidden",!state.settings.logoDataUrl);
     $("#setHourlyRate").value = Number.isFinite(Number(state.settings.hourlyRate)) ? state.settings.hourlyRate : "";
     $("#setWarnDueDays").value = toNum(state.settings.warnDueDays ?? 3);
     $("#setWarnUnbilledHours").value = toNum(state.settings.warnUnbilledHours ?? 8);
@@ -765,6 +791,12 @@
       bank:$("#setBank").value, email:$("#setEmail").value, phone:$("#setPhone").value, website:$("#setWebsite").value,
       paymentDays:toNum($("#setPaymentDays").value), defaultVat:toNum($("#setDefaultVat").value),
       vatText:$("#setVatText").value, footer:$("#setFooter").value,
+      pdfOwnerLine:$("#setOwnerLine")?.value||"", pdfWordmark:$("#setWordmark")?.value||"HOUSETECH", pdfSlogan:$("#setSlogan")?.value||"",
+      logoDataUrl:state.settings.logoDataUrl||"",
+      pdfEstimateNote:$("#setPdfEstimate")?.value||"", pdfReservationNote:$("#setPdfReservation")?.value||"",
+      pdfPaymentTerm:$("#setPdfPaymentTerm")?.value||"", pdfLatePercent:toNum($("#setPdfLatePercent")?.value),
+      pdfQuestions:$("#setPdfQuestions")?.value||"", pdfVatStandard:$("#setPdfVatStandard")?.value||"",
+      pdfVatReduced:$("#setPdfVatReduced")?.value||"", pdfVatReverse:$("#setPdfVatReverse")?.value||"",
       hourlyRate:toNum($("#setHourlyRate").value), warnDueDays:toNum($("#setWarnDueDays").value),
       warnUnbilledHours:toNum($("#setWarnUnbilledHours").value), warnPriceDeviation:toNum($("#setWarnPriceDeviation").value),
       aiLanguage:$("#setAiLanguage").value, aiLearning:$("#setAiLearning").value, aiInstructions:$("#setAiInstructions").value, matchTolerance:toNum($("#setMatchTolerance").value), vatBusinessType:$("#setVatBusinessType").value
@@ -927,6 +959,16 @@
     $("#docFilterStatus").addEventListener("change", renderDocs);
     $("#customerSearch").addEventListener("input", renderCustomers);
     $("#saveSettingsBtn").onclick = saveSettings;
+    $("#setLogo")?.addEventListener("change",()=>{
+      const file=$("#setLogo").files&&$("#setLogo").files[0];
+      if(!file) return;
+      if(!/^image\/(png|jpeg)$/.test(file.type)) return toast("Logo mora biti PNG ali JPG.", true);
+      if(file.size>500*1024) return toast("Logo je lahko velik največ 500 KB.", true);
+      const reader=new FileReader();
+      reader.onload=()=>{state.settings.logoDataUrl=String(reader.result||"");renderSettings();};
+      reader.readAsDataURL(file);
+    });
+    $("#setLogoClear")?.addEventListener("click",()=>{state.settings.logoDataUrl="";if($("#setLogo"))$("#setLogo").value="";renderSettings();});
     $("#savePayrollBtn").onclick = savePayroll;
     $("#entityClose").onclick = closeEntity;
     $("#entityCancel").onclick = closeEntity;

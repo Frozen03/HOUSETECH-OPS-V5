@@ -337,3 +337,4 @@ tr.dragging{opacity:.55}
 .document-items,.document-items-table,.data-table{color:var(--text)}
 .data-table td,.data-table th{border-color:var(--border)}
 @media(max-width:1100px){.sidebar-collapsed .nav-flyout{position:static;display:block;min-width:0;padding:0;border:0;box-shadow:none;background:transparent}.sidebar-collapsed .sidebar{overflow:visible}}
+.logo-preview{max-width:88px;max-height:72px;display:block;margin-top:.4rem;object-fit:contain}
