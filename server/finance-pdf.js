@@ -147,13 +147,13 @@ function ownerLine(settings){
 function classicHeader(doc, record, settings, fontName){
   const type=record.type||'invoice';
   useClassicFont(doc, fontName, 'bold');
-  doc.setFontSize(5.6);doc.setTextColor(64,64,64);
+  doc.setFontSize(6);doc.setTextColor(64,64,64);
   doc.text(ownerLine(settings), 17.2, 14.7);
   doc.setFontSize(15);
   doc.text(String(pdfSetting(settings,'pdfWordmark')), 17.2, 21.5);
   drawLogo(doc, settings.logoDataUrl);
   useClassicFont(doc, fontName, 'bolditalic');
-  doc.setFontSize(7);doc.setTextColor(89,89,89);
+  doc.setFontSize(7.7);doc.setTextColor(89,89,89);
   String(pdfSetting(settings,'pdfSlogan')).split(/\n/).slice(0,2).forEach((line,index)=>doc.text(line, 17.2, 26.8+index*3.1));
   useClassicFont(doc, fontName, 'normal');
   doc.setTextColor(0,0,0);
@@ -163,9 +163,9 @@ function classicHeader(doc, record, settings, fontName){
   if(type==='invoice'&&settings.phone){doc.text('tel.: '+settings.phone, 17.2, leftY);leftY+=3.3;}
   if(settings.website){doc.text(String(settings.website).replace(/^https?:\/\//,''), 17.2, leftY);leftY+=3.3;}
   useClassicFont(doc, fontName, 'normal');
-  doc.setFontSize(17.6);doc.setTextColor(128,128,128);
+  doc.setFontSize(18.5);doc.setTextColor(128,128,128);
   doc.text(classicTitles[type]||'DOKUMENT', 195.5, 23, {align:'right'});
-  doc.setFontSize(7);doc.setTextColor(0,0,0);
+  doc.setFontSize(7.7);doc.setTextColor(0,0,0);
   let y=31.3;
   const meta=(label, value)=>{
     useClassicFont(doc, fontName, 'bold');
@@ -181,8 +181,8 @@ function classicHeader(doc, record, settings, fontName){
   if(type==='advance'&&record.paidDate) meta('Prejeto plačilo:', shortDate(record.paidDate));
   meta(classicNumbers[type]||'ŠT.:', record.no||'');
   useClassicFont(doc, fontName, 'normal');
-  doc.text('ID št. za DDV: '+(settings.companyVat||''), 121.6, y);y+=3.4;
-  doc.text('Matična številka: '+(settings.companyReg||''), 121.6, y);y+=3.4;
+  doc.text('ID št. za DDV: '+(settings.companyVat||''), 121.6, y);y+=3.8;
+  doc.text('Matična številka: '+(settings.companyReg||''), 121.6, y);y+=3.8;
   useClassicFont(doc, fontName, 'bold');
   doc.text('TRR: '+(settings.iban||''), 121.6, y);y+=4.2;
   const top=Math.max(leftY+4, 47);
@@ -205,7 +205,7 @@ function classicRows(record, sign){
   const items=record.items||[];
   let title='', bucket=[], started=false;
   const flush=()=>{
-    if(title) body.push([{content:title, colSpan:7, styles:{fontStyle:'bold', halign:'left', fillColor:[205,224,237], textColor:[20,55,77]}}]);
+    if(title) body.push([{content:title, colSpan:7, styles:{fontStyle:'bold', halign:'left', fillColor:[205,224,237], textColor:[0,0,0]}}]);
     let beforeSum=0;
     bucket.forEach(item=>{
       const name=item.name||item.desc||item.title||'';
@@ -216,7 +216,7 @@ function classicRows(record, sign){
       beforeSum+=before;
       body.push([name, detail&&detail!==name?detail:'', slNumber(qty), item.uom||'', eurClassic(price), Number(item.discount)?pctClassic(item.discount):'', eurClassic(before)]);
     });
-    if(title) body.push([{content:'Vsota sklopa', colSpan:6, styles:{fontStyle:'bold', halign:'left', fillColor:[205,224,237], textColor:[20,55,77]}}, {content:eurClassic(beforeSum), styles:{halign:'right', fontStyle:'bold', fillColor:[205,224,237], textColor:[20,55,77]}}]);
+    if(title) body.push([{content:'Vsota sklopa', colSpan:6, styles:{fontStyle:'bold', halign:'left', fillColor:[205,224,237], textColor:[0,0,0]}}, {content:eurClassic(beforeSum), styles:{halign:'right', fontStyle:'bold', fillColor:[205,224,237], textColor:[0,0,0]}}]);
     bucket=[];
   };
   for(const item of items){
@@ -237,7 +237,7 @@ function drawTotals(doc, fontName, y, rows){
     doc.setFillColor(...(row.fill?[217,217,217]:[255,255,255]));
     doc.rect(boxX, top, boxW, rowH, 'FD');
     useClassicFont(doc, fontName, row.bold?'bold':'normal');
-    doc.setFontSize(7);
+    doc.setFontSize(7.7);
     doc.setTextColor(...(row.dark?[63,63,63]:[0,0,0]));
     doc.text(row.value, boxX+boxW-1.2, top+4.3, {align:'right'});
     useClassicFont(doc, fontName, row.labelBold?'bold':'normal');
@@ -249,12 +249,12 @@ function drawTotals(doc, fontName, y, rows){
 }
 function writeWrapped(doc, fontName, text, x, y, width, style){
   useClassicFont(doc, fontName, style||'normal');
-  doc.setFontSize(7);doc.setTextColor(0,0,0);
+  doc.setFontSize(7.7);doc.setTextColor(0,0,0);
   const lines=doc.splitTextToSize(String(text||''), width);
   lines.forEach(line=>{
     if(y>278){doc.addPage();y=16;}
     doc.text(line, x, y);
-    y+=3.4;
+    y+=3.8;
   });
   return y;
 }
@@ -301,6 +301,7 @@ async function paymentQr(record, payable){
   const reference=paymentReference(record);
   if(String(record.status||'').toLowerCase()==='osnutek'||!record.no) return {reference, reason:'osnutek'};
   if(type==='credit') return {reference, reason:'dobropis'};
+  if(type==='advance'||['plačano','paid','poravnano'].includes(String(record.status||'').toLowerCase()))return {reference:'',reason:'že plačano'};
   if(!(Number(payable)>0)) return {reference, reason:'znesek'};
   if(!reference) return {reference, reason:'sklic'};
   const settings=record.settingsSnapshot||{};
@@ -332,7 +333,7 @@ async function classicDocumentPdf(record, fallbackFont){
   let startY=classicHeader(doc, record, settings, fontName);
   const grey=[217,217,217], widths=[36.1,41.3,14.4,12.6,23.5,23.4,28.6];
   const gridColor=[0,0,0], sectionColor=[205,224,237], sectionRule=[47,79,98];
-  const gridStyles={font:fontName,fontStyle:'normal',fontSize:7,textColor:[0,0,0],lineWidth:0.10,lineColor:[135,151,162],valign:'middle',overflow:'linebreak',cellPadding:1.1};
+  const gridStyles={font:fontName,fontStyle:'normal',fontSize:7.7,textColor:[0,0,0],lineWidth:0.10,lineColor:[135,151,162],valign:'middle',overflow:'linebreak',cellPadding:1.1};
   const gridHead={fillColor:[255,255,255],textColor:[0,0,0],fontStyle:'normal',halign:'center',valign:'middle',lineWidth:0.2,lineColor:gridColor};
   autoTable(doc,{
     startY, margin:{top:14,bottom:16,left:16.6,right:13.5}, tableWidth:179.9, showHead:'everyPage',
@@ -345,7 +346,7 @@ async function classicDocumentPdf(record, fallbackFont){
       if(data.section==='head'){data.cell.styles.fillColor=[255,255,255];return;}
       if(data.section!=='body') return;
       const span=data.cell.colSpan||1;
-      if(span>1||data.row.raw?.[0]?.colSpan>1){data.cell.styles.fillColor=sectionColor;data.cell.styles.fontStyle='bold';data.cell.styles.halign=data.column.index===6?'right':'left';data.cell.styles.textColor=[20,55,77];return;}
+      if(span>1||data.row.raw?.[0]?.colSpan>1){data.cell.styles.fillColor=sectionColor;data.cell.styles.fontStyle='bold';data.cell.styles.halign=data.column.index===6?'right':'left';data.cell.styles.textColor=[0,0,0];return;}
       const zebra=data.row.index%2===0;
       data.cell.styles.fillColor=(zebra||data.column.index===6)?grey:[255,255,255];
     },
@@ -400,7 +401,7 @@ async function classicDocumentPdf(record, fallbackFont){
   if(hasSwaps){
     y+=2;
     if(y>250){doc.addPage();y=16;}
-    useClassicFont(doc, fontName, 'bold');doc.setFontSize(9);doc.setTextColor(0,0,0);
+    useClassicFont(doc, fontName, 'bold');doc.setFontSize(9.8);doc.setTextColor(0,0,0);
     doc.setTextColor(20,52,71);doc.text('2. Možnosti zamenjave opreme', 16.6, y);
     const swapBody=[];
     swapQuotes.groups.forEach(group=>group.options.forEach(opt=>swapBody.push([group.label, opt.name, opt.description||'', eurClassic(opt.price), eurClassic(opt.surcharge)])));
@@ -415,7 +416,7 @@ async function classicDocumentPdf(record, fallbackFont){
     });
     y=doc.lastAutoTable.finalY+6;
     if(y>250){doc.addPage();y=16;}
-    useClassicFont(doc, fontName, 'bold');doc.setFontSize(9);
+    useClassicFont(doc, fontName, 'bold');doc.setFontSize(9.8);
     doc.setTextColor(20,52,71);doc.text('3. Končni zneski glede na izbiro', 16.6, y);
     autoTable(doc,{
       startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
@@ -443,7 +444,7 @@ async function classicDocumentPdf(record, fallbackFont){
     doc.text(upn.reference, x+size/2, y+size+6.4, {align:'center'});
     qrBottom=y+size+9;
   }else if(upn.reference){
-    useClassicFont(doc, fontName, 'normal');doc.setFontSize(7);doc.setTextColor(0,0,0);
+    useClassicFont(doc, fontName, 'normal');doc.setFontSize(7.7);doc.setTextColor(0,0,0);
     doc.text(upn.reference, 168, y, {align:'left'});
   }
   let clause=pdfSetting(settings,'pdfVatStandard');
@@ -458,14 +459,14 @@ async function classicDocumentPdf(record, fallbackFont){
   if(record.notes) y=writeWrapped(doc, fontName, record.notes, 17.2, y, 175, 'normal')+1;
   y=Math.max(y, qrBottom+4);
   const questions=fillTemplate(pdfSetting(settings,'pdfQuestions'), map);
-  questions.split(/\n/).forEach(line=>{if(y>278){doc.addPage();y=16;}doc.setFontSize(7);useClassicFont(doc, fontName,'normal');doc.text(line, 105, y, {align:'center'});y+=3.6;});
+  questions.split(/\n/).forEach(line=>{if(y>278){doc.addPage();y=16;}doc.setFontSize(7.7);useClassicFont(doc, fontName,'normal');doc.text(line, 105, y, {align:'center'});y+=3.6;});
   y+=2;
   if(y>280){doc.addPage();y=20;}
-  useClassicFont(doc, fontName, 'bold');doc.setFontSize(7);
+  useClassicFont(doc, fontName, 'bold');doc.setFontSize(7.7);
   doc.text(String(pdfSetting(settings,'footer')), 105, y, {align:'center'});
   const pages=doc.getNumberOfPages();
   for(let page=1;page<=pages;page++){
-    doc.setPage(page);useClassicFont(doc, fontName, 'normal');doc.setFontSize(7);doc.setTextColor(0,0,0);
+    doc.setPage(page);useClassicFont(doc, fontName, 'normal');doc.setFontSize(7.7);doc.setTextColor(0,0,0);
     doc.text('Stran '+page+' / '+pages, 196.5, 290, {align:'right'});
   }
   return doc;
