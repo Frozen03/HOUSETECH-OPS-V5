@@ -177,7 +177,8 @@ function classicHeader(doc, record, settings, fontName){
   meta('DATUM:', longDate(record.date));
   if(type==='offer'||type==='proforma') meta('Ponudba velja do:', shortDate(record.dueDate));
   const service=serviceText(record);
-  if((type==='invoice'||type==='credit'||type==='advance')&&service) meta('Datum opr. storitve:', service);
+  if((type==='invoice'||type==='credit')&&service) meta('Datum opr. storitve:', service);
+  if(type==='advance'&&record.paidDate) meta('Prejeto plačilo:', shortDate(record.paidDate));
   meta(classicNumbers[type]||'ŠT.:', record.no||'');
   useClassicFont(doc, fontName, 'normal');
   doc.text('ID št. za DDV: '+(settings.companyVat||''), 121.6, y);y+=3.4;
