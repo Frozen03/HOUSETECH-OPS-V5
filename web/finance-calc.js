@@ -73,7 +73,48 @@
   function createDocumentTotals(rows){
     return totalsFromNets((rows||[]).map(item=>({...rateOf(item), net:Math.round(Number(item.qty)*Number(item.price)*100)/100})));
   }
+  // Allocate paid advance against the source VAT bases; never invent a tax rate.
+  function advanceItems(source, amount, mode='gross', previous=[]){
+    if(!['gross','net'].includes(mode)||!Number.isFinite(amount)||amount<=0||Math.abs(amount*100-Math.round(amount*100))>1e-6)throw new Error('Vnesi pozitiven znesek avansa na dva decimalna mesta.');
+    const groups=new Map();
+    for(const i of billableItems(source.items)){
+      if(i.advanceDeduction||i.vat==null||i.vat==='')throw new Error('Predračun nima potrjenih stopenj DDV.');
+      const {rate,reverse}=rateOf(i),vat=reverse?0:Number(i.vat);
+      if(![0,5,9.5,22].includes(rate)||!Number.isFinite(vat)||reverse&&rate<=0)throw new Error('Neveljavna stopnja DDV podlage.');
+      const tax={...(i.tax||{}),vat,mode:reverse?'reverse':i.tax?.mode||(vat===0?(source.vatMode==='exempt'?'exempt':'zero'):'standard')};
+      if(reverse)tax.underlyingRate=rate;
+      const key=[vat,rate,tax.mode].join(':');
+      const g=groups.get(key)||{vat,rate,reverse,tax,net:0};
+      g.net+=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100);
+      groups.set(key,g);
+    }
+    const gs=[...groups.values()];
+    if(!gs.length||gs.some(g=>!Number.isFinite(g.net)||g.net<=0))throw new Error('Podlaga nima veljavnih davčnih osnov.');
+    for(const d of previous)for(const i of billableItems(d.items)){
+      const {rate,reverse}=rateOf(i),g=gs.find(g=>g.rate===rate&&g.reverse===reverse&&g.vat===Number(i.vat)&&g.tax.mode===(i.tax?.mode||(reverse?'reverse':Number(i.vat)===0?(source.vatMode==='exempt'?'exempt':'zero'):'standard')));
+      if(!g)throw new Error('Prejšnji avans ima drugačno davčno obravnavo.');
+      g.net-=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100);
+    }
+    if(gs.some(g=>g.net<0))throw new Error('Prejšnji avansi presegajo podlago.');
+    const gross=(g,n)=>n+Math.round(n*g.vat/100);
+    const weight=g=>mode==='gross'?gross(g,g.net):g.net;
+    const total=gs.reduce((a,g)=>a+weight(g),0),target=Math.round(amount*100);
+    if(target>total||!total)throw new Error('Avans presega preostalo vrednost predračuna.');
+    const allocations=gs.map(g=>Math.min(g.net,Math.floor(target*weight(g)/total/(mode==='gross'?1+g.vat/100:1))));
+    const value=()=>allocations.reduce((a,n,i)=>a+(mode==='gross'?gross(gs[i],n):n),0);
+    // Distribute residual cents without changing the source tax treatment.
+    for(let k=0;k<gs.length*8&&value()!==target;k++){
+      const delta=target-value(),sign=Math.sign(delta);
+      const candidates=gs.map((g,i)=>({i,step:mode==='gross'?gross(g,allocations[i]+sign)-gross(g,allocations[i]):sign,remaining:target*weight(g)/total-(mode==='gross'?gross(g,allocations[i]):allocations[i])})).filter(c=>allocations[c.i]+sign>=0&&allocations[c.i]+sign<=gs[c.i].net&&Math.abs(c.step)<=Math.abs(delta)).sort((a,b)=>sign*(b.remaining-a.remaining));
+      if(!candidates.length)break;allocations[candidates[0].i]+=sign;
+    }
+    if(value()!==target)throw new Error('Zneska ni mogoče natančno razdeliti pri teh stopnjah DDV. Uporabi vnos brez DDV ali preveri razdelitev.');
+    const items=gs.flatMap((g,i)=>allocations[i]?[{desc:'Avans po '+(source.no||'izbrani podlagi')+' ('+g.rate+' %)',qty:1,uom:'kos',price:allocations[i]/100,discount:0,vat:g.vat,reverseCharge:g.reverse,tax:g.tax,refKind:'manual',taxCategory:'advance',sourceAdvanceRate:g.rate}]:[]);
+    const totals=issuedDocumentTotals(items);
+    if(Math.round(totals[mode==='gross'?'gross':'net']*100)!==target)throw new Error('Znesek zaradi zaokroževanja ni enak vnosu. Preveri razdelitev.');
+    return items;
+  }
   function createDocumentLineDiscount(){return 0;}
 
-  return {browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount};
+  return {advanceItems, browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount};
 });
