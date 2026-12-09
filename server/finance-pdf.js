@@ -202,7 +202,7 @@ function classicHeader(doc, record, settings, fontName){
 }
 function classicRows(record, sign){
   const body=[];
-  const items=record.items||[];
+  const items=(record.items||[]).filter(item=>item&&!item.advanceDeduction);
   let title='', bucket=[], started=false;
   const flush=()=>{
     if(title) body.push([{content:title, colSpan:7, styles:{fontStyle:'bold', halign:'left', fillColor:[205,224,237], textColor:[0,0,0]}}]);
@@ -230,9 +230,13 @@ function isReverse(record){
   return record.vatMode==='reverse'||Number(record.totals?.reverseChargeVat)>0||(record.totals?.vatBreakdown||[]).some(row=>row.reverseCharge);
 }
 function drawTotals(doc, fontName, y, rows){
-  const boxX=167.9, boxW=28.6, rowH=6.4;
-  rows.forEach((row, index)=>{
-    const top=y+index*rowH;
+  const boxX=167.9, boxW=28.6;
+  let top=y;
+  rows.forEach(row=>{
+    useClassicFont(doc,fontName,row.labelBold?'bold':'normal');doc.setFontSize(7.7);
+    const label=doc.splitTextToSize(row.label, 130);
+    const rowH=Math.max(6.4,label.length*3.1+2);
+    if(top+rowH>278){doc.addPage();top=16;}
     doc.setDrawColor(0);doc.setLineWidth(0.2);
     doc.setFillColor(...(row.fill?[217,217,217]:[255,255,255]));
     doc.rect(boxX, top, boxW, rowH, 'FD');
@@ -242,10 +246,10 @@ function drawTotals(doc, fontName, y, rows){
     doc.text(row.value, boxX+boxW-1.2, top+4.3, {align:'right'});
     useClassicFont(doc, fontName, row.labelBold?'bold':'normal');
     doc.setTextColor(0,0,0);
-    const label=doc.splitTextToSize(row.label, 78);
-    doc.text(label, boxX-1.4, top+4.3-(label.length-1)*2.4, {align:'right'});
+    doc.text(label, boxX-1.4, top+4.3, {align:'right'});
+    top+=rowH;
   });
-  return y+rows.length*rowH;
+  return top;
 }
 function writeWrapped(doc, fontName, text, x, y, width, style){
   useClassicFont(doc, fontName, style||'normal');
@@ -382,9 +386,12 @@ async function classicDocumentPdf(record, fallbackFont){
   const advances=(record.items||[]).filter(item=>item&&item.advanceDeduction);
   const before=lines.reduce((sum,item)=>sum+sign*(Number(item.qty)||0)*(Number(item.price)||0),0);
   const discount=lines.reduce((sum,item)=>sum+sign*(Number(item.qty)||0)*(Number(item.price)||0)*(Number(item.discount||0)/100),0);
-  const avans=advances.reduce((sum,item)=>sum+Math.abs(pdfLineNet(item)),0);
+  const calc=require('../web/finance-calc');
+  const fullTotals=calc.documentTotals(lines);
+  const remainingTotals=calc.documentTotals(record.items||[]);
+  const advancePaid=Math.round((fullTotals.gross-remainingTotals.gross)*100)/100;
   const reverse=isReverse(record);
-  const breakdown=record.totals?.vatBreakdown||[];
+  const breakdown=(advances.length?fullTotals:record.totals)?.vatBreakdown||[];
   const rows=[{label:'VSOTA', value:eurClassic(before), fill:true}];
   if(Math.abs(discount)>0.004) rows.push({label:'POPUST', value:eurClassic(discount), fill:false});
   rows.push({label:'VSOTA Z POPUSTOM (brez DDV)', value:eurClassic(before-discount), fill:true, bold:true, dark:true});
@@ -393,8 +400,22 @@ async function classicDocumentPdf(record, fallbackFont){
     const amount=row.reverseCharge?row.informativeVat:row.vat;
     rows.push({label:'DDV  '+pctClassic(row.rate), value:eurClassic(amount||0), fill:false});
   });
-  if(avans>0.004) rows.push({label:'ODŠTETI AVANS', value:eurClassic(-avans), fill:false});
-  const payable=reverse?Number(record.totals?.net)||0:Number(record.totals?.gross)||0;
+  if(advancePaid>0.004){
+    rows.push({label:'SKUPAJ Z DDV',value:eurClassic(fullTotals.gross),fill:true,bold:true});
+    const grouped=new Map();
+    for(const item of advances){
+      const label=item.sourceAdvanceDocNo||String(item.desc||item.description||'').replace(/^Odšteti (?:plačani )?avans\s*/i,'').trim();
+      const key=item.sourceAdvanceDocId||label||'avans';
+      const group=grouped.get(key)||{label:label||'brez številke',items:[]};group.items.push(item);grouped.set(key,group);
+    }
+    let allocated=0;
+    [...grouped.values()].forEach((group,index)=>{
+      const amount=index===grouped.size-1?Math.round((advancePaid-allocated)*100)/100:-calc.documentTotals(group.items).gross;
+      allocated+=amount;
+      rows.push({label:'PLAČANO PO AVANSNEM RAČUNU '+group.label,value:eurClassic(-amount),fill:false});
+    });
+  }
+  const payable=Number(record.totals?.gross)||0;
   const upn=await paymentQr(record, payable);
   rows.push({label:'SKUPAJ ZA PLAČILO', value:eurClassic(payable), fill:true, bold:true, labelBold:true});
   let y=drawTotals(doc, fontName, doc.lastAutoTable.finalY, rows)+8;
