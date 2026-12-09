@@ -24,6 +24,38 @@ module.exports=function installV5(app,c){
  const register=require('./customer-register').create(c.dataDir);
  router.post('/customers/lookup',wrap(async(req,res)=>res.json(await register.lookup(req.body.query))));
  router.get('/workspace',(req,res)=>res.json(state()));
+ // Local OCR only: image bytes never go to an external AI service.
+ let photoOcrBusy=false;
+ router.post('/document-photo',c.upload.single('photo'),wrap(async(req,res)=>{
+  const f=req.file;
+  if(!f)throw new Error('Izberi fotografijo popisa.');
+  let busy=false;
+  try{
+   if(photoOcrBusy)throw new Error('Prepoznavanje že poteka. Poskusi znova.');
+   if(f.size>10*1024*1024)throw new Error('Fotografija je lahko velika največ 10 MB.');
+   photoOcrBusy=true;busy=true;
+   const sharp=require('sharp');
+   const image=sharp(f.path,{limitInputPixels:24000000});
+   const meta=await image.metadata();
+   if(!['jpeg','png','webp'].includes(meta.format))throw new Error('Podprte so fotografije JPG, PNG in WEBP.');
+   const bytes=await image.rotate().resize({width:2200,height:2600,fit:'inside',withoutEnlargement:false}).grayscale().normalize().png().toBuffer();
+   const {spawn}=require('node:child_process');
+   const text=await new Promise((resolve,reject)=>{
+    const child=spawn('tesseract',['stdin','stdout','-l','slv+eng','--psm','6'],{stdio:['pipe','pipe','pipe']});
+    let out='',err='',done=false;
+    const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);error?reject(error):resolve(value);};
+    const timer=setTimeout(()=>{child.kill('SIGKILL');finish(new Error('Prepoznavanje fotografije je trajalo predolgo.'));},45000);
+    child.on('error',()=>finish(new Error('Lokalni OCR ni nameščen. Na strežnik namesti Tesseract in jezika slv ter eng.')));
+    child.stdout.on('data',b=>{out+=b.toString();if(out.length>100000){child.kill('SIGKILL');finish(new Error('Prepoznano besedilo je predolgo.'));}});
+    child.stderr.on('data',b=>{if(err.length<2000)err+=b.toString();});
+    child.stdin.on('error',()=>{});
+    child.on('close',code=>finish(code===0?null:new Error('Lokalni OCR ni uspel. Preveri namestitev in jezika slv/eng.'),out.trim()));
+    child.stdin.end(bytes);
+   });
+   if(!text)throw new Error('Na fotografiji ni bilo mogoče prepoznati besedila.');
+   res.json({text});
+  }finally{if(busy)photoOcrBusy=false;try{fs.unlinkSync(f.path);}catch{}}
+ }));
  router.post('/document-plan',wrap(async(req,res)=>{
   if(!['offer','proforma'].includes(req.body.type))throw new Error('Spisek načrtovanih del je namenjen ponudbi ali predračunu.');
   const pzi=req.body.pziId?space.pzi.find(p=>p.id===req.body.pziId):null;
