@@ -3,12 +3,12 @@
   const DOCFLOW_PREVIEW_KEY = "ht_docflow_preview_v1";
   const DRAFT_KEY = "ht_finance_draft_v2";
   const DOC_TYPES = [
-    ["invoice","Račun"],
+    ["offer","Ponudba"],
     ["proforma","Predračun"],
     ["advance","Avansni račun"],
-    ["credit","Dobropis"],
-    ["offer","Ponudba"],
-    ["internal","Interni obračun"]
+    ["internal","Interni obračun"],
+    ["invoice","Račun"],
+    ["credit","Dobropis"]
   ];
   const STATUSES = ["Osnutek","Izdano","Poslano","Plačano","Zapadlo","Stornirano"];
   const VAT_MODES = [
