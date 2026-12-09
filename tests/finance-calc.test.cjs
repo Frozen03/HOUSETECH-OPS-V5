@@ -785,6 +785,25 @@ test('FIN-P2a classic PDFs cover every customer type, sklopi, discount, reverse 
   assert.ok(internal.getNumberOfPages() >= 1);
 });
 
+test('FIN-P1h a comma price updates the line, the sklop and the document total', () => {
+  const rows = require('../web/document-items');
+  const calc = require('../web/finance-calc');
+  assert.equal(rows.parseAmount('12,5'), 12.5);
+  assert.equal(rows.parseAmount('10'), 10);
+  const items = [{type:'section', name:'Elektro'}, {qty:'2', price:'12,5', discount:'0', vat:22}];
+  items[1].qty = rows.parseAmount(items[1].qty);
+  items[1].price = rows.parseAmount(items[1].price);
+  items[1].discount = rows.parseAmount(items[1].discount);
+  assert.equal(rows.lineAmount(items[1]), 25);
+  assert.equal(rows.sectionSubtotals(items).find(group => group.name==='Elektro').net, 25);
+  assert.equal(calc.documentTotals(items).net, 25);
+  const src = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  assert.match(src, /addEventListener\('change'/);
+  assert.match(src, /addEventListener\('focusout'/);
+  assert.match(src, /section-menu/);
+  assert.doesNotMatch(src, /sectionAlt\.add<b class="section-sum"/);
+});
+
 test('FIN-P1f document header keeps one stable grid', () => {
   const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'web/finance.css'), 'utf8');

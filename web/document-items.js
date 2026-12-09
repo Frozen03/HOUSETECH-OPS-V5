@@ -52,10 +52,20 @@
  function isSection(row){return row?.type==='section';}
  function lineName(row){return row?.name||row?.desc||'';}
  function lineDetail(row){return typeof row?.description==='string'?row.description:(row?.detail||'');}
+ function parseAmount(value){
+  if(value==null||value==='') return null;
+  const n=Number(String(value).trim().replace(/\s/g,'').replace(',','.'));
+  return Number.isFinite(n)?n:null;
+ }
  function lineNet(row){
-  const net=Math.round(Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100)*100)/100;
-  if(!Number.isFinite(net)||!(Number(row.qty)>0)||(Number(row.price)<0&&!row.advanceDeduction)) return 0;
+  const qty=parseAmount(row?.qty), price=parseAmount(row?.price), discount=parseAmount(row?.discount)??0;
+  const net=Math.round(Number(qty)*Number(price)*(1-Number(discount)/100)*100)/100;
+  if(!Number.isFinite(net)||!(qty>0)||(price<0&&!row.advanceDeduction)) return 0;
   return net;
+ }
+ function lineAmount(row){
+  if(row?.price==null||row.price==='') return null;
+  return lineNet(row);
  }
  function sectionGroups(items){
   const groups=[{id:'', name:'', lines:[]}];
@@ -122,11 +132,11 @@
    if(isSection(row)){
     const sub=subs[sectionAt++]||{net:0};
     const sectionAlt=altBits(row, i);
-    return `<tr class="item-section" data-item-index="${i}"><td colspan="10"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa">${sectionAlt.add}<b class="section-sum">Vsota sklopa ${money(sub.net)}</b><span class="section-actions"><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></span></div>${sectionAlt.chips?`<div class="alt-list">${sectionAlt.chips}</div>`:''}</td></tr>`;
+    return `<tr class="item-section" data-item-index="${i}"><td colspan="10"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><span class="section-actions"><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button>${sectionAlt.add}<button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></span></div>${sectionAlt.chips?`<div class="alt-list">${sectionAlt.chips}</div>`:''}</td></tr>`;
    }
    const missing=row.price==null||row.price==='';
    const suggested=row.priceSuggested&&!row.priceConfirmed;
-   const amount=missing||!Number.isFinite(Number(row.qty))?null:Math.round(Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100)*100)/100;
+   const amount=lineAmount(row);
    const detail=lineDetail(row);
    const alts=altBits(row, i);
    const actions=`<button type="button" class="icon-btn" data-line-up="${i}" aria-label="Premakni postavko navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-line-down="${i}" aria-label="Premakni postavko navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-save-catalog="${i}" title="Shrani ceno v cenik" aria-label="Shrani ceno v cenik"><i class="fa-solid fa-floppy-disk"></i></button><button type="button" class="icon-btn" data-remove-item="${i}" aria-label="Izbriši"><i class="fa-solid fa-trash-can"></i></button>`;
@@ -135,10 +145,10 @@
     <td class="col-drag" data-label="Premakni"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni postavko" title="Premakni postavko">⋮⋮</button></td>
     <td class="item-no" data-label="Zap.">${zap}</td>
     <td class="item-name-cell" data-label="Postavka"><div class="name-line"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">${alts.add}</div><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea>${alts.chips?`<div class="alt-list">${alts.chips}</div>`:''}</td>
-    <td data-label="Količina"><input data-item-field="qty" type="number" min="0" step="any" value="${row.qty??''}" aria-label="Količina"></td>
+    <td data-label="Količina"><input data-item-field="qty" inputmode="decimal" value="${row.qty??''}" aria-label="Količina"></td>
     <td data-label="EM"><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
-    <td data-label="Cena"><input data-item-field="price" type="number" step="0.0001" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
-    <td data-label="Popust %"><input data-item-field="discount" type="number" min="0" max="100" step="0.01" value="${row.discount??0}" aria-label="Popust"></td>
+    <td data-label="Cena"><input data-item-field="price" inputmode="decimal" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
+    <td data-label="Popust %"><input data-item-field="discount" inputmode="decimal" value="${row.discount??0}" aria-label="Popust"></td>
     <td data-label="DDV"><select data-item-field="vat" aria-label="DDV">${[22,9.5,5,0].map(rate=>`<option value="${rate}" ${Number(row.vat)===rate?'selected':''}>${String(rate).replace('.',',')} %</option>`).join('')}</select></td>
     <td class="item-amount" data-label="Znesek">${amount==null?'—':money(amount)}</td>
     <td class="item-row-actions" data-label="Dejanja"><span class="item-actions-wide">${actions}</span><details class="item-actions-menu"><summary class="icon-btn" aria-label="Dejanja">⋯</summary><span class="item-actions-pop">${actions}</span></details></td>
@@ -438,11 +448,33 @@
  function altBits(row, index){
   const alts=Array.isArray(row.alternatives)?row.alternatives:[];
   const chips=alts.map((alt,n)=>`<span class="alt-chip">${esc(alt.name||'Alternativa')} · ${money(Number(alt.price)||0)} <button type="button" data-remove-alternative="${index}" data-alt-index="${n}" aria-label="Odstrani alternativo">×</button></span>`).join('');
-  const add=api&&api.allowAlternatives?.()?`<button type="button" class="text-btn" data-add-alternative="${index}">+ Alternativa</button>`:'';
+  const offer=!!(api&&api.allowAlternatives?.());
+  const add=offer?(isSection(row)?`<details class="section-menu"><summary class="icon-btn" aria-label="Dejanja sklopa">⋯</summary><span class="item-actions-pop"><button type="button" class="alt-link" data-add-alternative="${index}">+ Alternativa</button></span></details>`:`<button type="button" class="alt-link" data-add-alternative="${index}">+ Alternativa</button>`):'';
   return {chips, add, list:(chips||add)?`<div class="alt-list">${chips}${add}</div>`:''};
  }
  let dragFrom=null;
- const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,
+ function paintAmounts(){
+  if(!api) return;
+  const subs=sectionSubtotals(api.items()).filter(group=>group.name);
+  let sectionAt=0;
+  $('itemsBody')?.querySelectorAll('tr').forEach(tr=>{
+   if(tr.classList.contains('item-section')){const el=tr.querySelector('.section-sum');if(el)el.textContent='Vsota sklopa '+money(subs[sectionAt++]?.net||0);}
+   else if(tr.classList.contains('document-item-row')){const row=api.items()[Number(tr.dataset.itemIndex)];const cell=tr.querySelector('.item-amount');if(cell&&row){const amount=lineAmount(row);cell.textContent=amount==null?'—':money(amount);}}
+  });
+ }
+ function readItemField(el){
+  const row=api.items()[Number(el.closest('[data-item-index]')?.dataset.itemIndex)];if(!row)return;
+  const field=el.dataset.itemField;
+  if(field==='name'){const previous=lineName(row);row.name=el.value;row.desc=el.value;if(row.refId&&fold(el.value)!==fold(previous)){row.refKind='manual';row.refId='';}if(el===document.activeElement)openPicker(el, el.value, 'row', Number(el.closest('[data-item-index]').dataset.itemIndex));}
+  else if(field==='description'){row.description=el.value;el.classList.toggle('has-text',!!el.value);if(el.value)growOpis(el);else el.style.height='';}
+  else if(field==='uom')row.uom=el.value;
+  else if(field==='vat')row.vat=parseAmount(el.value);
+  else{row[field]=parseAmount(el.value);if(field==='price'){row.priceSuggested=false;row.priceConfirmed=row[field]!=null;}}
+  el.closest('tr')?.classList.toggle('price-missing',row.price==null||row.price==='');
+  paintAmounts();
+  api.changed({rerender:false});
+ }
+ const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,parseAmount,lineNet,lineAmount,
   init(config){api=config;
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('addSectionBtn')?.addEventListener('click',()=>{const section={id:crypto.randomUUID(),type:'section',name:'Sklop',desc:'Sklop'};api.items().push(section);api.changed();});
@@ -458,20 +490,16 @@
     const addAlt=e.target.closest('[data-add-alternative]');if(addAlt){api.editAlternative?.(Number(addAlt.dataset.addAlternative));return;}
     const dropAlt=e.target.closest('[data-remove-alternative]');if(dropAlt){const row=api.items()[Number(dropAlt.dataset.removeAlternative)];row?.alternatives?.splice(Number(dropAlt.dataset.altIndex),1);api.changed();return;}
    };
-   $('itemsBody').oninput=e=>{
+   function onItemEdit(e){
     const section=e.target.closest('[data-section-name]');
     if(section){const row=api.items()[Number(section.closest('[data-item-index]').dataset.itemIndex)];if(!row)return;row.name=section.value;row.desc=section.value;api.changed({rerender:false});return;}
     const el=e.target.closest('[data-item-field]');if(!el)return;
-    const row=api.items()[Number(el.closest('[data-item-index]').dataset.itemIndex)];if(!row)return;
-    const field=el.dataset.itemField;
-    if(field==='name'){const previous=lineName(row);row.name=el.value;row.desc=el.value;if(row.refId&&fold(el.value)!==fold(previous)){row.refKind='manual';row.refId='';}openPicker(el, el.value, 'row', Number(el.closest('[data-item-index]').dataset.itemIndex));}
-    else if(field==='description'){row.description=el.value;el.classList.toggle('has-text',!!el.value);if(el.value)growOpis(el);else el.style.height='';}
-    else if(field==='uom')row.uom=el.value;
-    else if(field==='price'){row.price=el.value===''?null:Number(el.value);row.priceSuggested=false;row.priceConfirmed=true;}
-    else row[field]=el.value===''?null:Number(el.value);
-    el.closest('tr')?.classList.toggle('price-missing',row.price==null||row.price==='');
-    api.changed({rerender:false});
-   };
+    readItemField(el);
+    if(e.type==='change'&&['qty','price','discount'].includes(el.dataset.itemField)){const n=parseAmount(el.value);if(n!=null)el.value=String(n);}
+   }
+   $('itemsBody').oninput=onItemEdit;
+   $('itemsBody').addEventListener('change',onItemEdit);
+   $('itemsBody').addEventListener('focusout',e=>{const el=e.target.closest?.('[data-item-field]');if(el&&['qty','price','discount'].includes(el.dataset.itemField))onItemEdit({target:el,type:'change'});});
    $('itemsBody').addEventListener('dragstart',e=>{
     const handle=e.target.closest('[data-drag-handle]');
     if(!handle){e.preventDefault();return;}
