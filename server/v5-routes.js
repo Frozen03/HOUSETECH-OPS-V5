@@ -60,15 +60,15 @@ module.exports=function installV5(app,c){
   if(!['offer','proforma'].includes(req.body.type))throw new Error('Spisek načrtovanih del je namenjen ponudbi ali predračunu.');
   const pzi=req.body.pziId?space.pzi.find(p=>p.id===req.body.pziId):null;
   if(req.body.pziId&&!pzi)throw new Error('Izbrani PZI ne obstaja.');
-  let items;
+  let items,planQuestions=[];
   if(pzi)items=core.cleanItems(pzi.items).map((i,index)=>({...i,sourcePziId:pzi.id,sourcePziLineId:pzi.items[index].id,source:'Načrtovani popis PZI: '+pzi.name}));
   else{
    const text=String(req.body.text||'').trim();if(!text)throw new Error('Vnesi spisek načrtovanih del ali izberi PZI.');
    if(text.length>100000)throw new Error('Razdeli spisek na manjše dele.');
-   items=core.parsedLines(text,context().catalog).map(i=>({...i,source:'Spisek načrtovanih del'}));
+   const plan=require('./planned-quote').prepare(text,context().catalog,c.materials());items=plan.items;planQuestions=plan.questions;
   }
   if(!items.length)throw new Error('V izbranem popisu ni postavk.');
-  res.json({type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,questions:items.some(i=>i.qty==null||i.price==null)?['Dopolni manjkajoče načrtovane količine in cene.']:[]});
+  res.json({type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,questions:[...new Set([...planQuestions,...(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null))?['Dopolni manjkajoče načrtovane količine in cene.']:[])])]});
  }));
  router.post('/document-prepare',c.upload.array('files',5),(req,res)=>{
   for(const f of req.files||[])try{fs.unlinkSync(f.path);}catch{}
