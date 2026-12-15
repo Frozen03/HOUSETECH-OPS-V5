@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "profile": "housetech",
+  "locale": "sl-SI",
+  "domains": [
+    "elektroinštalacije",
+    "KNX",
+    "DALI",
+    "pametne hiše",
+    "videonadzor",
+    "alarmni sistemi",
+    "domofonija",
+    "omrežja",
+    "meritve",
+    "servis",
+    "programiranje"
+  ],
+  "aliases": [
+    {
+      "terms": [
+        "montaža",
+        "vgradnja"
+      ],
+      "kind": "DELO"
+    },
+    {
+      "terms": [
+        "programiranje KNX",
+        "ETS programiranje"
+      ],
+      "kind": "PROGRAMIRANJE"
+    },
+    {
+      "terms": [
+        "elektro meritve",
+        "meritve inštalacij"
+      ],
+      "kind": "MERITVE"
+    },
+    {
+      "terms": [
+        "drobni montažni material",
+        "potrošni material"
+      ],
+      "kind": "MATERIAL"
+    },
+    {
+      "terms": [
+        "tekoči meter",
+        "meter",
+        "m"
+      ],
+      "unit": "m"
+    },
+    {
+      "terms": [
+        "kos",
+        "kom",
+        "pcs"
+      ],
+      "unit": "kos"
+    }
+  ],
+  "identityFields": [
+    "manufacturer",
+    "model",
+    "sku",
+    "cableType",
+    "crossSection",
+    "coreCount",
+    "voltage",
+    "current",
+    "power",
+    "resolution",
+    "capacity",
+    "unit"
+  ],
+  "rules": [
+    {
+      "id": "catalog-first",
+      "rule": "Predlagaj obstoječi artikel le ob skladnih tehničnih lastnostih."
+    },
+    {
+      "id": "unknown",
+      "rule": "Manjkajočih cen, količin, davčnih podatkov ali modelov ne izmišljaj."
+    },
+    {
+      "id": "alternatives",
+      "rule": "Alternative niso dodatne obvezne postavke."
+    },
+    {
+      "id": "history",
+      "rule": "Ohrani zgodovino porabe in izdanih dokumentov."
+    },
+    {
+      "id": "approval",
+      "rule": "Spremembe poslovnih podatkov zahtevajo potrditev."
+    },
+    {
+      "id": "tenant-isolation",
+      "rule": "Naučene povezave in poslovni podatki so ločeni po podjetju."
+    }
+  ]
+}
