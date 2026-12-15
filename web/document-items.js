@@ -287,6 +287,7 @@
   row.name=option.desc||option.label||'';
   row.desc=row.name;
   row.description=option.description&&option.description!==row.name?option.description:'';
+  row.detail=row.description;row.catalogId=option.catalogId||'';
   row.uom=option.uom||row.uom||'kos';
   row.price=pick.price==null||pick.price===''?null:Number(pick.price);
   row.priceSuggested=row.price!=null;
@@ -325,6 +326,7 @@
   const row=api.items()[rowIndex];
   if(!row) return;
   applyOption(row, hit.item);
+  if(input)input.value=row.name;
   api.changed();
   focusField(rowIndex, 'qty');
  }
@@ -509,7 +511,7 @@
    function onItemEdit(e){
     const section=e.target.closest('[data-section-name]');
     if(section){const row=api.items()[Number(section.closest('[data-item-index]').dataset.itemIndex)];if(!row)return;row.name=section.value;row.desc=section.value;api.changed({rerender:false});return;}
-    const el=e.target.closest('[data-item-field]');if(!el)return;
+    const el=e.target.closest('[data-item-field]');if(!el||!el.isConnected||!$('itemsBody').contains(el))return;
     readItemField(el);
     if(e.type==='change'&&['qty','price','discount'].includes(el.dataset.itemField)){const n=parseAmount(el.value);if(n!=null)el.value=String(n);}
    }
