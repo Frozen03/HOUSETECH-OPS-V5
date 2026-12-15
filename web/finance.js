@@ -228,6 +228,7 @@
   async function loadAll(){
     showApp();
     $("#userBadge").textContent = me?.name || me?.email || "Finance";
+    $("#financeControlLink")?.classList.toggle("hidden", !(me?.roles||[]).some(role=>role==="Owner"||role==="CEO"));
     const [settings, docs, customers, services, materialPrices, materials, projects, users, reports, transactions, received] = await Promise.all([
       fetchJSON("/finance/settings"),
       fetchJSON("/finance/docs"),
