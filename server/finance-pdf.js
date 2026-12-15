@@ -514,13 +514,12 @@ function create({dataDir,webDir,drive}){const font=fs.readFileSync(path.join(web
  return {prepare};
 }
 
-const downloadLabels={invoice:'Racun',proforma:'Predracun',offer:'Ponudba',advance:'Avans',credit:'Dobropis',internal:'Obracun'};
-function asciiPart(value){return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40);}
 function downloadName(record){
-  const type=downloadLabels[record.type]||'Dokument';
-  const no=String(record.no||record.number||'brez-stevilke').replace(/\//g,'-').replace(/[^A-Za-z0-9._-]+/g,'');
-  const customer=asciiPart(record.customer?.name||record.title||'Stranka')||'Stranka';
-  return type+'_'+no+'_'+customer+'.pdf';
+  const labels={invoice:'Racun',proforma:'Predracun',offer:'Ponudba',advance:'Avansni racun',credit:'Dobropis',internal:'Obracun'};
+  const part=(value,max=65)=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[/\\]/g,'-').replace(/[^A-Za-z0-9 ._-]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max).replace(/[. ]+$/g,'');
+  const customer=part(record.customer?.name||record.customerName)||'Brez stranke';
+  const project=part(typeof record.project==='string'?record.project:record.project?.name||record.projectName);
+  return ['HOUSETECH',labels[record.type]||'Dokument',part(record.no||record.number,40)||'Brez stevilke',customer,project&&project!==customer?project:''].filter(Boolean).join(' - ')+'.pdf';
 }
 function contentDisposition(name){
   const ascii=String(name).replace(/[^\x20-\x7E]/g,'_').replace(/"/g,'');

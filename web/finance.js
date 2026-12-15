@@ -606,7 +606,7 @@
     $("#docsBody").querySelectorAll("[data-preview]").forEach(b=>b.onclick=()=>previewDocument(state.docs.find(d=>d.id===b.dataset.preview), "saved"));
     $("#docsBody").querySelectorAll("[data-paid]").forEach(b=>b.onclick=()=>markPaid(b.dataset.paid)); $("#docsBody").querySelectorAll("[data-chain]").forEach(b=>b.onclick=()=>chainDocument(b.dataset.doc, b.dataset.chain));
   }
-  document.addEventListener('click',async e=>{const b=e.target.closest('[data-server-pdf]');if(!b)return;try{const headers={Authorization:'Bearer '+accessToken,'X-Finance-Token':financeToken},response=await fetch('/finance/docs/'+encodeURIComponent(b.dataset.serverPdf)+'/pdf',{headers,credentials:'include'});if(!response.ok)throw new Error('PDF ni mogoče prenesti.');const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=(state.docs.find(d=>d.id===b.dataset.serverPdf)?.no||'Dokument').replaceAll('/','-')+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}catch(e){toast(e.message,true);}});
+  document.addEventListener('click',async e=>{const b=e.target.closest('[data-server-pdf]');if(!b)return;try{const headers={Authorization:'Bearer '+accessToken,'X-Finance-Token':financeToken},response=await fetch('/finance/docs/'+encodeURIComponent(b.dataset.serverPdf)+'/pdf',{headers,credentials:'include'});if(!response.ok)throw new Error('PDF ni mogoče prenesti.');const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;const disposition=response.headers.get('Content-Disposition')||'',encoded=disposition.match(/filename\*=UTF-8''([^;]+)/i);let filename;try{if(encoded)filename=decodeURIComponent(encoded[1]);}catch{}a.download=filename||downloadName(state.docs.find(d=>d.id===b.dataset.serverPdf)||{});a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}catch(e){toast(e.message,true);}});
   function statusPill(d){
     const s = isOverdue(d) ? "Zapadlo" : (d.status || "Osnutek");
     const cls = isPaid(d) ? "ok" : (s==="Zapadlo" ? "bad" : (s==="Osnutek" ? "warn" : ""));
@@ -1271,6 +1271,13 @@ location.replace('./index.html');
     document.querySelectorAll("[data-catalog-pane]").forEach(el=>el.classList.toggle("hidden", el.dataset.catalogPane!==tab));
     document.querySelectorAll("[data-catalog-tab]").forEach(button=>button.classList.toggle("active", button.dataset.catalogTab===tab));
   }
+function downloadName(record){
+  const labels={invoice:'Racun',proforma:'Predracun',offer:'Ponudba',advance:'Avansni racun',credit:'Dobropis',internal:'Obracun'};
+  const part=(value,max=65)=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[/\\]/g,'-').replace(/[^A-Za-z0-9 ._-]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max).replace(/[. ]+$/g,'');
+  const customer=part(record.customer?.name||record.customerName)||'Brez stranke';
+  const project=part(typeof record.project==='string'?record.project:record.project?.name||record.projectName);
+  return ['HOUSETECH',labels[record.type]||'Dokument',part(record.no||record.number,40)||'Brez stevilke',customer,project&&project!==customer?project:''].filter(Boolean).join(' - ')+'.pdf';
+}
   async function openPreview(){
     const dialog=$("#pdfPreviewDialog"); if(!dialog) return;
     const id=editingDocId||formDoc.id;
