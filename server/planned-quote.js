@@ -1,27 +1,33 @@
 const crypto=require('node:crypto');
 const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const tokens=s=>norm(s).split(' ').filter(Boolean);
-const unit=s=>({kom:'kos',m2:'m²',m3:'m³',ur:'h',x:'kos'}[s]||s);
+const unit=s=>({kom:'kos',pcs:'kos',m2:'m²',m3:'m³',ur:'h',x:'kos',meter:'m',met:'m'}[String(s||'').trim().toLowerCase()]||String(s||'').trim().toLowerCase());
 const service=s=>/^(monta[zž]|vezav|vrtan|program|merit|izvedb|priklop|demonta[zž]|servis)/i.test(s);
 function signature(s){
  return String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
  .replace(/(\d),(\d)/g,'$1.$2').replace(/×/g,'x')
  .replace(/(\d)\s*x\s*(\d+(?:\.\d+)?)/g,' $1x$2 ')
- .replace(/mm[²2]\b|mm²/g,' ').replace(/nym[\s-]*j/g,'nymj')
+ .replace(/mm\s*[²2](?!\w)/g,' ').replace(/nym[\s-]*j/g,'nymj')
  .replace(/\b(nik|p)\s*-?\s*(\d+)\b/g,'$1 $2')
  .replace(/([a-z])(\d)/g,'$1 $2').replace(/(\d)([a-z])/g,'$1 $2')
  .replace(/[^a-z0-9.]+/g,' ').trim().split(/\s+/).filter(Boolean);
 }
 function match(name,catalog,kind,uom){
  const a=signature(name),key=a.slice().sort().join(' ');
+ const cable=s=>{const n=String(s).toLowerCase().replace(/×/g,'x').replace(/,/g,'.');const m=n.match(/\b(\d+)\s*x\s*(\d+(?:\.\d+)?)/);return m?m[1]+'x'+Number(m[2]):null;};
+ const spec=cable(name),nym=/\bnym[\s-]*j\b/i.test(name);
+ const consumable=s=>{const n=norm(s);return /\bmaterial\b/.test(n)&&/\b(drobni|potrosni|montazni)\b/.test(n)&&n.split(' ').every(t=>['drobni','potrosni','montazni','material','in'].includes(t));};
  const numbers=a.filter(t=>/\d/.test(t));
  const ranked=catalog.map(i=>{
  const b=signature(i.name), exact=key===b.slice().sort().join(' ');
- const conflict=numbers.some(t=>!b.includes(t));
- const overlap=a.filter(t=>b.includes(t)).length;
  const compatible=!uom||!i.uom||unit(uom)===unit(i.uom);
  const same=i.kind===kind;
- const score=conflict||!compatible?0:exact?(same?1:.96):same?overlap/Math.max(a.length,b.length,1):0;
+ let score=0;
+ if(compatible){
+ if(nym&&spec){if(/\bnym[\s-]*j\b/i.test(i.name)&&cable(i.name)===spec&&same)score=exact?1:.94;}
+ else if(consumable(name)&&consumable(i.name)&&same)score=exact?1:.86;
+ else if(!numbers.some(t=>!b.includes(t))){const overlap=a.filter(t=>b.includes(t)).length;score=exact?(same?1:.96):same?overlap/Math.max(a.length,b.length,1):0;}
+ }
  return {i,score};
  }).sort((a,b)=>b.score-a.score);
  const first=ranked[0],second=ranked[1];
@@ -70,7 +76,7 @@ function prepare(text,catalog=[],materials=[]){
  const kind=service(name)?'STORITVE':'MATERIAL',g=group(explicit||category(name)),item=row(name,kind,qty,uom);
  if(detail)item.detail=[item.detail,detail].filter(Boolean).join('; ');
  if(alternatives.length)item.alternatives=[...new Set(alternatives)].map(a=>{const alt=row(a,kind,qty,uom);return {id:id(),name:alt.description,description:alt.detail||'',price:alt.price==null||qty==null?null:Math.round(alt.price*qty*100)/100,refId:alt.refId,catalogId:alt.catalogId};});
- g.rows.push(item);if(extra)g.rows.push(row('Drobni montažni material','MATERIAL',null,'kpl'));if(install)g.install=true;
+ g.rows.push(item);if(extra)g.rows.push(row('Drobni montažni material','MATERIAL',null,null));if(install)g.install=true;
  }
  const items=[];
  for(const g of groups){
