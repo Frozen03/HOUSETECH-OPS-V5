@@ -363,7 +363,7 @@
   function emptyDoc(){
     const payDays = toNum(state.settings.paymentDays || 8);
     return {
-      id:null, type:"", preparationMode:"manual", status:"Osnutek", no:"", date:today(), dueDate:addDays(today(), payDays),
+      id:null, type:"", preparationMode:"auto", status:"Osnutek", no:"", date:today(), dueDate:addDays(today(), payDays),
       serviceDate:today(), serviceRange:{ from:today(), to:"" }, vatConfirmed:false, advancesConfirmed:false, issuePlace:"Kamnik", payMethod:state.settings.payMethod || "TRR",
       customer:{}, project:"", projectId:"", referenceDocId:"", vatMode:"standard", notes:""
     };
