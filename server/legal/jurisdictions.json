@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "jurisdictions": {
+    "SI": {
+      "currency": "EUR",
+      "language": "sl",
+      "status": "draft",
+      "packs": [
+        "si-2026.json"
+      ]
+    },
+    "AT": {
+      "status": "unsupported"
+    },
+    "DE": {
+      "status": "unsupported"
+    },
+    "HR": {
+      "status": "unsupported"
+    },
+    "IT": {
+      "status": "unsupported"
+    }
+  },
+  "fallback": "deny-unverified",
+  "tenantOverrides": "company policy only; never override statutory rules"
+}
