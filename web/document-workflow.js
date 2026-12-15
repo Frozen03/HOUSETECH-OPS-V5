@@ -8,37 +8,44 @@
   credit:['Dobropis','Izberi originalni račun in pripravi postavke za dobropis. Ročno ali z AI lahko dopolniš obseg in razlog popravka.'],
   internal:['Interni obračun','Pripravi obračun projekta ali ljudi za izbrano obdobje. Na voljo sta tudi ročni vnos in priprava iz prilog.']
  };
- let api,lastType='',generation=0,running=false,planRunning=false;
+ let api,lastType='',generation=0,running=false,planRunning=false,currentDoc={};
+ function sourceDoc(){return api.documents().find(d=>d.id===$('builderSourceSelect').value);}
+ function advancePrevious(source){return api.documents().filter(d=>d.id!==currentDoc.id&&d.type==='advance'&&d.referenceDocId===source.id&&!/^(osnutek|storn|preklic)/i.test(d.status||''));}
+ function updateAdvance(){const source=sourceDoc();$('builderAdvanceAmountLabel').textContent='Znesek avansa '+($('builderAdvanceMode').value==='gross'?'z DDV':'brez DDV')+' (€)';const rows=(source?.items||[]).filter(i=>i.type!=='section');const rates=[...new Set(rows.map(i=>i.tax?.mode==='reverse'||i.reverseCharge?'76.a ('+(i.tax?.underlyingRate??i.underlyingRate)+' %)':i.vat==null?'nepotrjeno':i.vat+' %'))];let msg=source?'DDV iz podlage: '+rates.join(', ')+' (samodejno)':'Izberi predračun ali ponudbo.';if(source&&Number($('builderAdvanceAmount').value)>0){try{const items=HTFinanceCalc.advanceItems(source,Number($('builderAdvanceAmount').value),$('builderAdvanceMode').value,advancePrevious(source));const t=HTFinanceCalc.issuedDocumentTotals(items);msg+=' · Osnova '+t.net.toFixed(2)+' € · DDV '+t.vat.toFixed(2)+' € · Skupaj '+t.gross.toFixed(2)+' €';}catch(e){msg+=' · '+e.message;}}$('builderAdvanceTax').textContent=msg;}
+
  const mode=()=>document.querySelector('[name="documentMode"]:checked')?.value||'manual';
  function options(id,rows,first){const select=$(id),previous=select.value;select.innerHTML=`<option value="">${esc(first)}</option>`+rows.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');select.value=previous;}
  function signature(){return JSON.stringify({type:$('docType').value,notes:$('builderAINotes').value,project:$('builderAIProject').value,person:$('builderAIPerson').value,files:[...$('builderFiles').files].map(f=>[f.name,f.size,f.lastModified])});}
  function render(doc){
   if(!api)return;
+  currentDoc=doc;
   const type=doc.type||'',definition=definitions[type];
   if(type!==lastType){generation++;lastType=type;$('builderAIQuestions').textContent='';$('builderAIProgress').textContent='';}
   $('builderStep2').classList.toggle('hidden',!definition);if(!definition)return;
   const selected=doc.preparationMode==='auto'?'auto':'manual';
   document.querySelectorAll('[name="documentMode"]').forEach(r=>r.checked=r.value===selected);
   $('builderPreparationQuestions').textContent=(doc.preparationQuestions||[]).join(' ');$('preparationTitle').textContent=definition[0];$('preparationHelp').textContent=definition[1];
-  const sourceBased=['credit','advance'].includes(type),planned=['offer','proforma'].includes(type);
-  $('documentPreparation').classList.toggle('hidden',selected!=='auto'||sourceBased||planned);
+  const sourceBased=['credit','advance','invoice'].includes(type),planned=['offer','proforma'].includes(type);
+  $('documentPreparation').classList.toggle('hidden',selected!=='auto'||(sourceBased&&type!=='invoice')||planned);
   $('builderPlanPreparation').classList.toggle('hidden',selected!=='auto'||!planned);
   $('documentAutoDescription').textContent=planned?'Uporabim spisek načrtovanih del ali PZI.':type==='internal'?'Uporabim projekte ali ljudi.':sourceBased?'Uporabim obstoječi dokument.':'Uporabim izvedena dela iz projekta.';
   $('builderSourceDocument').classList.toggle('hidden',selected!=='auto'||!sourceBased);
   $('builderAI').classList.toggle('hidden',selected!=='ai');
   $('builderEditor').classList.toggle('hidden',selected!=='manual'&&!api.hasItems());
   $('builderReferenceField').classList.toggle('hidden',type!=='credit');
-  $('builderDueField').classList.toggle('hidden',['credit','internal'].includes(type));
+  $('builderDueField').classList.toggle('hidden',['credit','internal','advance'].includes(type));
+  $('builderPaidField').hidden=type!=='advance';$('builderPaidField').classList.toggle('hidden',type!=='advance');document.querySelector('.builder-days')?.classList.toggle('hidden',type==='advance');
   $('builderDueLabel').textContent=type==='offer'?'Veljavnost ponudbe':'Rok plačila';
   $('builderAdvances').closest('details').classList.toggle('hidden',type!=='invoice');
   $('builderAutomaticTitle').textContent=type==='internal'?'Obračun iz projektov ali ljudi':'Postavke iz projektnih dnevnikov';
   $('builderSettlementHistory').classList.toggle('hidden',type!=='internal');
   ['settleSave','settleExcel','settlePdf'].forEach(id=>$(id).classList.toggle('hidden',type!=='internal'));
   window.HTSettlements.configure(type);
-  $('builderSourceTitle').textContent=type==='credit'?'Priprava iz originalnega računa':'Podlaga za avansni račun';
+  $('builderSourceTitle').textContent=type==='invoice'?'Račun iz obstoječega dokumenta':type==='credit'?'Priprava iz originalnega računa':'Podlaga za avansni račun';
   $('builderAdvanceField').classList.toggle('hidden',type!=='advance');
-  $('builderSourceNote').textContent=type==='credit'?'Prenesejo se postavke originalnega računa. Pred shranjevanjem popravi količine in opiši razlog dobropisa.':'Znesek avansa vnesi iz dejanske podlage; izbira dokumenta sama ne potrdi plačila.';
-  options('builderSourceSelect',api.documents().filter(d=>type==='credit'?d.type==='invoice'&&['Izdano','Poslano','Plačano','Zapadlo'].includes(d.status):['offer','proforma'].includes(d.type)).map(d=>({id:d.id,name:(d.no||'Osnutek')+' · '+(d.customer?.name||'')+' · '+(d.date||'')})),type==='credit'?'Izberi originalni račun':'Izberi ponudbo ali predračun');
+  $('builderSourceNote').textContent=type==='invoice'?'Izberi predračun, plačani avans ali obračun. Lahko uporabiš tudi projektne dnevnike spodaj.':type==='credit'?'Prenesejo se postavke originalnega računa. Pred shranjevanjem popravi količine in opiši razlog dobropisa.':'Znesek avansa vnesi iz dejanske podlage; izbira dokumenta sama ne potrdi plačila.';
+  options('builderSourceSelect',api.documents().filter(d=>type==='invoice'?['proforma','advance','internal'].includes(d.type)&&! /^(osnutek|storn|preklic)/i.test(d.status||''):type==='credit'?d.type==='invoice'&&['Izdano','Poslano','Plačano','Zapadlo'].includes(d.status):['offer','proforma'].includes(d.type)).map(d=>({id:d.id,name:(d.no||'Osnutek')+' · '+(d.customer?.name||'')+' · '+(d.date||'')})),type==='invoice'?'Izberi predračun, avansni račun ali obračun':type==='credit'?'Izberi originalni račun':'Izberi ponudbo ali predračun');
+  if(type==='advance'){if(doc.referenceDocId)$('builderSourceSelect').value=doc.referenceDocId;updateAdvance();}
   options('builderAIProject',api.projects(),'Brez projekta');
   options('builderAIPerson',api.people().map(p=>({id:p.email,name:p.name})),'Brez izbrane osebe');$('builderAIPersonField').classList.toggle('hidden',type!=='internal');
   options('builderPersonSelect',api.people().map(p=>({id:p.email,name:p.name})),'Brez izbrane osebe');$('builderPersonSelect').value=doc.personEmail||'';$('builderPersonField').classList.toggle('hidden',type!=='internal');
@@ -47,13 +54,26 @@
   render,mode,
   setPzi(rows){options('builderPlanPzi',rows.map(p=>({id:p.id,name:p.name||'PZI'})),'Izberi PZI / popis');},
   init(config){api=config;
-   $('builderPlanSource').onchange=()=>{const pzi=$('builderPlanSource').value==='pzi';$('builderPlanTextField').classList.toggle('hidden',pzi);$('builderPlanPziField').classList.toggle('hidden',!pzi);};
+   ['builderSourceSelect','builderAdvanceMode','builderAdvanceAmount'].forEach(id=>$(id).addEventListener('input',updateAdvance));
+   $('builderPlanSource').onchange=()=>{const source=$('builderPlanSource').value;$('builderPlanTextField').classList.toggle('hidden',source!=='text');$('builderPlanPziField').classList.toggle('hidden',source!=='pzi');$('builderPlanPhotoField').classList.toggle('hidden',source!=='photo');};
+   $('builderPlanPhoto').onchange=()=>{$('builderPhotoText').value='';$('builderPhotoStatus').textContent='';};
+   $('builderPhotoRead').onclick=async()=>{
+    const file=$('builderPlanPhoto').files[0],revision=generation;
+    if(!file||file.size>10*1024*1024)return api.toast('Izberi fotografijo do 10 MB.',true);
+    const fd=new FormData();fd.append('photo',file);
+    $('builderPhotoRead').disabled=true;$('builderPhotoStatus').textContent='Lokalno prepoznavam besedilo …';
+    try{const result=await api.fetchJSON('/finance/v5/document-photo',{method:'POST',body:fd});
+     if(revision!==generation||$('builderPlanSource').value!=='photo'||$('builderPlanPhoto').files[0]!==file)return;
+     $('builderPhotoText').value=result.text||'';$('builderPhotoStatus').textContent='Preveri prepoznane opise in količine, nato pripravi postavke.';
+    }catch(e){$('builderPhotoStatus').textContent=e.message;api.toast(e.message,true);}finally{$('builderPhotoRead').disabled=false;}
+   };
    $('builderPlanBuild').onclick=async()=>{
-    if(planRunning)return;const type=$('docType').value,revision=generation,pzi=$('builderPlanSource').value==='pzi',text=$('builderPlanText').value,pziId=$('builderPlanPzi').value;
+    if(planRunning)return;const type=$('docType').value,revision=generation,source=$('builderPlanSource').value,pzi=source==='pzi',textField=source==='photo'?'builderPhotoText':'builderPlanText',text=$(textField).value,pziId=$('builderPlanPzi').value;
     if(pzi&&!pziId)return api.toast('Izberi PZI.',true);
+    if(!pzi&&!text.trim())return api.toast(source==='photo'?'Najprej preberi fotografijo in preveri besedilo.':'Vnesi spisek del.',true);
     planRunning=true;$('builderPlanBuild').disabled=true;$('builderPlanProgress').textContent='Pripravljam načrtovane postavke …';
     try{const result=await api.fetchJSON('/finance/v5/document-plan',{method:'POST',body:{type,...pzi?{pziId}:{text}}});
-     if(revision!==generation||mode()!=='auto'||pzi!==($('builderPlanSource').value==='pzi')||(pzi?pziId!==$('builderPlanPzi').value:text!==$('builderPlanText').value))return;
+     if(revision!==generation||mode()!=='auto'||source!==$('builderPlanSource').value||(pzi?pziId!==$('builderPlanPzi').value:text!==$(textField).value))return;
      api.apply({preparationQuestions:result.questions||[],items:result.items.map(i=>({...i,desc:i.description,refKind:i.kind==='MATERIAL'?'material':'service',discount:0,vat:null})),...result.projectId?{projectId:result.projectId}:{}});$('builderPlanProgress').textContent=(result.questions||[]).join(' ')||'Načrtovane postavke so pripravljene za pregled.';
     }catch(e){$('builderPlanProgress').textContent=e.message;api.toast(e.message,true);}finally{planRunning=false;$('builderPlanBuild').disabled=false;}
    };
@@ -61,13 +81,16 @@
    $('builderUseSource').onclick=()=>{try{
     const type=$('docType').value,source=api.documents().find(d=>d.id===$('builderSourceSelect').value);
     if(!source)throw new Error('Izberi izvorni dokument.');
-    let items;
+    if(type==='invoice'){api.chain(source.id);return;}
+    let items,advanceFields={};
     if(type==='credit')items=(source.items||[]).filter(i=>!i.advanceDeduction).map(i=>({...i,id:crypto.randomUUID()}));
     else if(type==='advance'){
-     const amount=Number($('builderAdvanceAmount').value);if(!Number.isFinite(amount)||amount<=0)throw new Error('Vnesi znesek avansa brez DDV.');
-     items=[{desc:'Avans po '+(source.no||'izbrani podlagi'),qty:1,uom:'kos',price:amount,discount:0,vat:null,refKind:'manual',taxCategory:''}];
+     const amount=Number($('builderAdvanceAmount').value),advanceAmountMode=$('builderAdvanceMode').value,paidDate=$('builderAdvancePaidDate').value;
+     if(!paidDate||paidDate>new Date().toLocaleDateString('sv-SE'))throw new Error('Vnesi dejanski datum prejetega plačila (ne v prihodnosti).');
+     items=HTFinanceCalc.advanceItems(source,amount,advanceAmountMode,advancePrevious(source));
+     advanceFields={advanceAmount:amount,advanceAmountMode,paidDate,serviceDate:'',dueDate:'',vatMode:source.vatMode||'standard',taxProfile:source.taxProfile||{},propertyAddress:source.propertyAddress||'',vatConfirmed:true};
     }else throw new Error('Ponovno izberi vrsto dokumenta.');
-    api.apply({items,customer:source.customer,projectId:source.projectId,referenceDocId:type==='credit'?source.id:'',notes:type==='credit'?'Razlog dobropisa: ':'',sourceKey:undefined});
+    api.apply({items,customer:source.customer,projectId:source.projectId,referenceDocId:source.id,...advanceFields,notes:type==='credit'?'Razlog dobropisa: ':'',sourceKey:undefined});
    }catch(e){api.toast(e.message,true);}};
    $('builderAnalyzeFiles').onclick=async()=>{api.toast('Priprava iz datotek z AI ni na voljo.',true);return;
     if(running)return;

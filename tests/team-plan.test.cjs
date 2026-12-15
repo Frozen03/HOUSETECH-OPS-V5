@@ -271,7 +271,7 @@ test('team plan routes enforce roles, leaves, and apply validation', async t=>{
   assert.equal(JSON.parse(fs.readFileSync(planFile, 'utf8')).days['2026-12-07'][0].note, 'ostani');
   assert.deepEqual(snapshot(), before);
 
-  const applied=await request('owner', '/workplan/team-plan/apply', 'POST', {from:day, to:day, days:{[day]:[item]}});
+  const applied=await request('owner', '/workplan/team-plan/apply', 'POST', {from:day, to:day, mode:'replace-range', days:{[day]:[item]}});
   assert.equal(applied.status, 200, JSON.stringify(applied.data));
   assert.equal(applied.data.ok, true);
   assert.deepEqual(applied.data.monthsUpdated, ['2026-12']);

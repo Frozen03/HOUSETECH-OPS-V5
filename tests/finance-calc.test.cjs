@@ -532,7 +532,7 @@ test('FIN-F2 preview layout, missing prices, and Finance visibility', () => {
   const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
   const index = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8');
   const v5 = fs.readFileSync(path.join(root, 'web/v5.js'), 'utf8');
-  const labels = ['Vsota (pred popustom)', 'Popust', 'Osnova s popustom', 'DDV ', 'Skupaj za plačilo', 'Obrnjena davčna obveznost', 'zakonske zamudne obresti', 'SI00', 'UPN QR'];
+  const labels = ['Vsota (pred popustom)', 'Popust', 'Osnova s popustom', 'DDV ', 'Skupaj za plačilo', 'Obrnjena davčna obveznost', 'zakonske zamudne obresti'];
   let at = -1;
   for (const label of labels) {
     const next = finance.indexOf(label, at + 1);
@@ -549,7 +549,10 @@ test('FIN-F2 preview layout, missing prices, and Finance visibility', () => {
   assert.equal(finance.includes('!vat.startsWith("SI")'), false);
   assert.equal(v5.includes('/locations/search'), false);
   assert.equal(finance.includes('/finance/ai/catalog-from-samples'), false);
-  assert.match(html, /id="liveDocPreview"/);
+  assert.equal(html.includes('id="liveDocPreview"'), false);
+  assert.match(html, /id="pdfPreviewDialog"/);
+  assert.equal(finance.includes('SI00'), false);
+  assert.equal(finance.includes('UPN QR'), false);
   assert.match(html, /<option>TRR<\/option>/);
   assert.equal(html.includes('>Gotovina<'), false);
   const financeLine = index.split(/\n/).find(line => line.includes('btnFinance.classList.toggle'));
@@ -568,7 +571,8 @@ test('FIN-P0 shell drops Plan ekip and OneDrive and uses the Evidenca palette', 
   assert.equal(html.includes('Uvoz iz OneDrive'), false);
   assert.match(html, /id="authGate"/);
   assert.match(html, /id="twofaGate"/);
-  for (const label of ['Dokumenti','Pregled','Prejeti računi','Banka','Obračuni in cenik','Stranke','Nastavitve']) assert.match(html, new RegExp('>'+label+'<'));
+  for (const label of ['Dokumenti','Pregled','Prejeti računi','Banka','Cenik','Stranke','Nastavitve']) assert.match(html, new RegExp('>'+label+'<'));
+  assert.equal(html.includes('Obračuni in cenik'), false);
   assert.match(css, /--bg:#F4F7FB/);
   assert.match(css, /--panel:#EEF3F8/);
   assert.match(css, /--border:#D6DEE8/);
@@ -585,4 +589,410 @@ test('FIN-P1 items are inline and the project chain includes proforma', () => {
   assert.match(finance, /Pretvori v račun/);
   assert.match(html, /id="projectChain"/);
   assert.match(html, /id="offerOptions"/);
+});
+
+test('FIN-P1b documents submenu, on-demand preview, and catalog review clearing', () => {
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  const items = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const pdf = fs.readFileSync(path.join(root, 'server/finance-pdf.js'), 'utf8');
+  const server = fs.readFileSync(path.join(root, 'server/server.js'), 'utf8');
+  const routes = fs.readFileSync(path.join(root, 'server/v5-routes.js'), 'utf8');
+  const v5 = fs.readFileSync(path.join(root, 'web/v5.js'), 'utf8');
+  for (const type of ['offer','proforma','advance','invoice','credit','settlement']) assert.match(html, new RegExp('data-doc-type="'+type+'"'));
+  assert.match(html, /id="serviceRangeToggle"/);
+  assert.match(html, /aria-label="Nova stranka">\+/);
+  assert.equal(html.includes('Obdobje od'), false);
+  assert.match(html, /id="issueChecks"/);
+  assert.match(html, /Potrdi vse predloge/);
+  assert.match(html, /data-settings-tab="rules"/);
+  assert.match(html, /data-catalog-tab="recipes"/);
+  assert.match(html, /data-catalog-tab="reference"/);
+  assert.match(items, /data-save-catalog/);
+  assert.match(items, /Shrani ceno v cenik/);
+  assert.match(finance, /Nepotrjen predlog/);
+  assert.match(finance, /\/finance\/catalog\/price-tier/);
+  assert.equal(pdf.includes('NI IZDAN'), false);
+  assert.equal(pdf.includes(' - OSNUTEK'), false);
+  assert.match(pdf, /function downloadName/);
+  assert.match(pdf, /function contentDisposition/);
+  assert.match(server, /financePdfLib.contentDisposition\(financePdfLib.downloadName/);
+  assert.match(server, /\/finance\/catalog\/price-tier/);
+  assert.match(routes, /referenceReview:space.referenceReview/);
+  assert.match(v5, /Vsi predlogi so objavljeni/);
+  assert.equal(v5.includes('if(!catalogRows.length&&space.referenceReview'), false);
+});
+
+test('FIN-P1c catalog search ignores diacritics and word order and drops the row select', () => {
+  const items = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const {searchCatalog} = require('../web/document-items.js');
+  const catalog = [
+    {desc:'Kabel NYY', category:'Elektro', uom:'m', kind:'material', usage:{count:1, lastRank:4}},
+    {desc:'Črna doža', category:'Material', uom:'kos', kind:'material', usage:{count:2, lastRank:3}},
+    {desc:'Kabel', category:'Elektro', uom:'m', kind:'material', usage:{count:1, lastRank:2}},
+    {desc:'Kabel kanal', category:'Elektro', uom:'m', kind:'material', usage:{count:9, lastRank:1}},
+    {desc:'Pokabel', category:'Elektro', uom:'kos', kind:'material', usage:{count:20, lastRank:0}}
+  ];
+  assert.deepEqual(searchCatalog(catalog, 'crna doza').map(hit => hit.item.desc), ['Črna doža']);
+  assert.deepEqual(searchCatalog(catalog, 'nyy kabel').map(hit => hit.item.desc), ['Kabel NYY']);
+  assert.deepEqual(searchCatalog(catalog, 'elektro vijak'), []);
+  assert.deepEqual(searchCatalog([{desc:'Vijak', category:'Elektro', uom:'kos'}], 'kos elektro').map(hit => hit.item.desc), ['Vijak']);
+  assert.deepEqual(searchCatalog(catalog, 'kabel').map(hit => hit.item.desc), ['Kabel', 'Kabel kanal', 'Kabel NYY', 'Pokabel']);
+  const recent = [
+    {desc:'Kabelska', category:'', uom:'m', usage:{count:1, lastRank:0}},
+    {desc:'Kabelna', category:'', uom:'m', usage:{count:30, lastRank:5}}
+  ];
+  assert.deepEqual(searchCatalog(recent, 'kabel').map(hit => hit.item.desc), ['Kabelska', 'Kabelna']);
+  assert.equal(items.includes('data-item-field="catalog"'), false);
+  assert.equal(items.includes('Iz cenika'), false);
+  assert.match(items, /searchCatalog/);
+  assert.match(items, /textContent/);
+  assert.match(items, /Dodaj "/);
+  assert.match(html, /id="catalogQuickAdd"/);
+  assert.match(html, /\+ Postavka iz cenika/);
+});
+
+test('FIN-P1d section subtotals match the document and old lines stay postavke', () => {
+  const calc = require('../web/finance-calc');
+  const rows = require('../web/document-items');
+  const itemSrc = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'web/finance.css'), 'utf8');
+  const pdf = fs.readFileSync(path.join(root, 'server/finance-pdf.js'), 'utf8');
+  const old = {desc:'Stara postavka', qty:1, price:4, discount:0, vat:22};
+  assert.equal(rows.lineName(old), 'Stara postavka');
+  assert.equal(rows.lineDetail(old), '');
+  const lines = [
+    {type:'section', name:'Elektroinštalacije'},
+    {name:'Kabel', desc:'Kabel', description:'Položen v cev', qty:2, price:10, discount:0, vat:22},
+    {type:'section', name:'Luči'},
+    {desc:'LED', qty:1, price:5, discount:0, vat:9.5}
+  ];
+  const named = rows.sectionSubtotals(lines).filter(group => group.name).reduce((sum, group) => sum + group.net, 0);
+  const plain = lines.filter(row => row.type !== 'section');
+  assert.equal(named, 25);
+  assert.equal(named, plain.reduce((sum, row) => sum + Math.round(row.qty * row.price * 100) / 100, 0));
+  assert.deepEqual(calc.documentTotals(lines), calc.documentTotals(plain));
+  assert.equal(calc.issuedDocumentTotals(lines).net, calc.issuedDocumentTotals(plain).net);
+  assert.equal(calc.issuedDocumentTotals(lines).vat, calc.issuedDocumentTotals(plain).vat);
+  assert.ok(html.indexOf('>Pregled<') < html.indexOf('>Dokumenti<'));
+  assert.match(html, /class="nav-flyout"/);
+  assert.match(html, /id="docFiltersClear"/);
+  assert.match(html, /Počisti filtre/);
+  assert.match(html, /id="addSectionBtn"/);
+  assert.match(itemSrc, /data-item-field="name"/);
+  assert.match(itemSrc, /placeholder="Postavka"/);
+  assert.match(itemSrc, /data-item-field="description"/);
+  assert.match(pdf, /Vsota sklopa/);
+  assert.match(pdf, /textColor:\[100,116,139\]/);
+  assert.match(css, /\.sidebar-collapsed \.nav-flyout\{display:none/);
+  assert.match(css, /color-mix\(in srgb,var\(--danger\)/);
+});
+
+test('FIN-P1e reorders lines inside a sklop, across sklopi, and moves a whole sklop', () => {
+  const rows = require('../web/document-items');
+  const sec = (name) => ({type:'section', name, desc:name});
+  const line = (desc) => ({desc, name:desc, qty:1, price:10, discount:0, vat:22});
+  const start = [line('top'), sec('Elektro'), line('kabel'), line('doza'), sec('Luci'), line('led')];
+  const within = rows.moveLine(start, 3, -1);
+  assert.deepEqual(within.map(row => row.desc || row.name), ['top', 'Elektro', 'doza', 'kabel', 'Luci', 'led']);
+  const across = rows.moveLine(start, 5, -1);
+  assert.deepEqual(across.map(row => row.desc || row.name), ['top', 'Elektro', 'kabel', 'doza', 'led', 'Luci']);
+  assert.deepEqual(rows.sectionGroups(across).map(group => group.lines.map(row => row.desc)), [['top'], ['kabel', 'doza', 'led'], []]);
+  const intoOpen = rows.moveLine([sec('Elektro'), line('kabel')], 1, -1);
+  assert.deepEqual(intoOpen.map(row => row.desc || row.name), ['kabel', 'Elektro']);
+  assert.deepEqual(rows.sectionGroups(intoOpen)[0].lines.map(row => row.desc), ['kabel']);
+  const block = rows.moveSectionBlock(start, 4, -1);
+  assert.deepEqual(block.map(row => row.desc || row.name), ['top', 'Luci', 'led', 'Elektro', 'kabel', 'doza']);
+  const dropped = rows.placeEntry(start, 5, 2);
+  assert.deepEqual(dropped.map(row => row.desc || row.name), ['top', 'Elektro', 'led', 'kabel', 'doza', 'Luci']);
+  assert.deepEqual(rows.sectionSubtotals(dropped).map(group => group.net), [10, 30, 0]);
+  const src = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  assert.match(src, /data-line-up/);
+  assert.match(src, /data-drag-handle/);
+  assert.match(src, /e\.altKey&&\(e\.key==='ArrowUp'\|\|e\.key==='ArrowDown'\)/);
+});
+
+test('FIN-P1e2 line-item header and row share one column set', () => {
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const src = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'web/finance.css'), 'utf8');
+  const head = html.match(/<table class="document-items-table"><thead><tr>([\s\S]*?)<\/tr><\/thead>/);
+  assert.ok(head, 'items header');
+  const th = head[1].match(/<th\b/g).length;
+  const start = src.indexOf('<tr class="document-item-row');
+  const end = src.indexOf('</tr>`;', start);
+  const row = src.slice(start, end);
+  const td = row.match(/<td\b/g).length;
+  assert.equal(td, th, 'header cells and row cells');
+  assert.equal(th, 10);
+  assert.match(src, /colspan="10"/);
+  assert.match(head[1], /Znesek/);
+  assert.doesNotMatch(css, /td:first-child\{width:46%/);
+  assert.doesNotMatch(css, /\.price-missing td\{background:color-mix/);
+  assert.match(css, /\.document-items-table thead tr,\.document-items-table tr\.document-item-row\{display:grid/);
+});
+
+test('FIN-P2a classic PDFs cover every customer type, sklopi, discount, reverse charge and extra pages', async () => {
+  const {documentPdf, downloadName} = require('../server/finance-pdf');
+  const {PDFParse} = require('pdf-parse');
+  const font = fs.readFileSync('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf').toString('base64');
+  const customer = {name:'Kupec', address:'Cesta 2', post:'2000 Maribor'};
+  const settings = {companyName:'Hiša s.p. - HOUSETECH', address:'Ulica 1', post:'1000 Kraj', companyVat:'SI11111111', companyReg:'123', iban:'SI56TEST', email:'a@b.si', phone:'040000000', website:'https://example.invalid', paymentDays:8};
+  const totals = {net:100, vat:22, gross:122, vatBreakdown:[{rate:22, net:100, vat:22, reverseCharge:false, informativeVat:0}], reverseChargeVat:0};
+  const line = (n) => ({name:'Postavka '+n, desc:'Postavka '+n, description:n%2?'Opis '+n:'', qty:1, price:12.5, discount:n%4?0:10, vat:22, uom:'kos'});
+  async function textOf(doc){
+    const parser = new PDFParse({data:Buffer.from(doc.output('arraybuffer'))});
+    const result = await parser.getText();
+    if(parser.destroy) await parser.destroy();
+    return result.text || '';
+  }
+  for (const type of ['offer','proforma','advance','invoice','credit']) {
+    const doc = await documentPdf({type, no:'001/2026', date:'2026-05-09', dueDate:'2026-06-09', serviceDate:'2026-05-02', customer, totals, settingsSnapshot:settings, items:[line(1)]});
+    assert.ok(doc.getNumberOfPages() >= 1, type);
+    const text = await textOf(doc);
+    assert.match(text, /POSTAVKA/, type);
+    assert.match(text, /OPIS/, type);
+    assert.match(text, /Stran 1 \/ /, type);
+    assert.match(text, /ZAHVALJUJEMO SE VAM ZA SODELOVANJE/, type);
+    assert.equal(text.includes('Page '), false, type);
+  }
+  const grouped = await documentPdf({type:'invoice', status:'Izdano', no:'002/2026', date:'2026-05-09', dueDate:'2026-06-09', serviceDate:'2026-05-01', serviceRange:{from:'2026-05-01', to:'2026-05-08'}, customer, totals, settingsSnapshot:{...settings, iban:'SI59191000000000000'}, items:[{type:'section', name:'Elektroinštalacije'}, line(1), line(2)]});
+  const groupedText = await textOf(grouped);
+  assert.match(groupedText, /Elektroinštalacije/);
+  assert.match(groupedText, /Vsota sklopa/);
+  assert.match(groupedText, /ŠT\. RAČUNA: 002\/2026/);
+  assert.match(groupedText, /UPN QR/);
+  assert.match(groupedText, /SI00 2-2026/);
+  const discounted = await documentPdf({type:'invoice', no:'003/2026', date:'2026-05-09', customer, totals:{net:18, vat:3.96, gross:21.96, vatBreakdown:[{rate:22, net:18, vat:3.96}]}, settingsSnapshot:settings, items:[{name:'Kabel', desc:'Kabel', qty:2, price:10, discount:10, vat:22, uom:'m'}]});
+  const discountText = await textOf(discounted);
+  assert.match(discountText, /POPUST/);
+  assert.match(discountText, /20,00 €/);
+  assert.match(discountText, /18,00 €/);
+  const reverse = await documentPdf({type:'invoice', no:'004/2026', date:'2026-05-09', vatMode:'reverse', customer, totals:{net:100, vat:0, gross:100, reverseChargeVat:22, vatBreakdown:[{rate:22, net:100, vat:0, reverseCharge:true, informativeVat:22}]}, settingsSnapshot:settings, items:[line(1)]});
+  const reverseText = await textOf(reverse);
+  assert.match(reverseText, /76\.a/);
+  assert.match(reverseText, /SKUPAJ ZA PLAČILO/);
+  assert.match(reverseText, /100,00 €/);
+  const many = await documentPdf({type:'proforma', no:'005/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items:Array.from({length:55}, (_,i)=>line(i+1))});
+  assert.ok(many.getNumberOfPages() > 1);
+  const manyText = await textOf(many);
+  assert.match(manyText, /Stran 2 \/ /);
+  assert.equal(manyText.includes('Page '), false);
+  assert.equal(downloadName({type:'invoice', no:'001/2026', customer:{name:'Novak'}}), 'Racun_001-2026_Novak.pdf');
+  const internal = await documentPdf({type:'internal', no:'I001/2026', date:'2026-05-09', customer, totals, settingsSnapshot:settings, items:[line(1)]}, font, null);
+  assert.ok(internal.getNumberOfPages() >= 1);
+});
+
+test('FIN-P1h a comma price updates the line, the sklop and the document total', () => {
+  const rows = require('../web/document-items');
+  const calc = require('../web/finance-calc');
+  assert.equal(rows.parseAmount('12,5'), 12.5);
+  assert.equal(rows.parseAmount('10'), 10);
+  const items = [{type:'section', name:'Elektro'}, {qty:'2', price:'12,5', discount:'0', vat:22}];
+  items[1].qty = rows.parseAmount(items[1].qty);
+  items[1].price = rows.parseAmount(items[1].price);
+  items[1].discount = rows.parseAmount(items[1].discount);
+  assert.equal(rows.lineAmount(items[1]), 25);
+  assert.equal(rows.sectionSubtotals(items).find(group => group.name==='Elektro').net, 25);
+  assert.equal(calc.documentTotals(items).net, 25);
+  const src = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  assert.match(src, /addEventListener\('change'/);
+  assert.match(src, /addEventListener\('focusout'/);
+});
+
+test('FIN-P1h alternatives belong to lines and a sklop alternative moves to its first line', () => {
+  const rows = require('../web/document-items');
+  const kept = [{type:'section', name:'Elektro', alternatives:[{id:'s', name:'Premium', price:50}]}, {name:'Kabel', desc:'Kabel', qty:1, price:10, vat:22, alternatives:[{id:'l', name:'Kabel XL', price:12}]}];
+  rows.absorbSectionAlternatives(kept);
+  assert.equal(kept[0].alternatives, undefined);
+  assert.deepEqual(kept[1].alternatives.map(alt => alt.name), ['Kabel XL', 'Premium']);
+  const empty = [{type:'section', name:'Prazno', alternatives:[{name:'Nihče', price:1}]}];
+  rows.absorbSectionAlternatives(empty);
+  assert.equal(empty[0].alternatives, undefined);
+  assert.equal(empty.length, 1);
+  assert.equal(rows.choiceGroups([{type:'section', name:'S', alternatives:[{name:'A', price:3}]}]).length, 0);
+  const src = fs.readFileSync(path.join(root, 'web/document-items.js'), 'utf8');
+  const section = src.slice(src.indexOf('class="item-section"'), src.indexOf('const missing='));
+  assert.equal(section.includes('data-add-alternative'), false);
+  assert.equal(src.includes('!isSection(row)&&api&&api.allowAlternatives?.()'), true);
+  assert.equal(src.includes('class="text-btn alt-link" data-add-alternative="${index}"'), true);
+  assert.match(src, /if\(!isSection\(api\.items\(\)\[index\]\)\)api\.editAlternative\?\.\(index\)/);
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  assert.match(finance, /if\(!row\|\|row\.type==='section'\)return/);
+  assert.match(finance, /openEntity\("Alternativa"/);
+});
+
+test('FIN-P1f document header keeps one stable grid', () => {
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'web/finance.css'), 'utf8');
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  assert.match(html, /class="builder-fields"/);
+  assert.match(html, /class="input-group"><select id="customerSelect"><\/select><button type="button" id="quickCustomerBtn"[^>]*title="Nova stranka"/);
+  const project = html.slice(html.indexOf('builder-project'), html.indexOf('builder-property'));
+  assert.match(project, /id="projectChain" class="project-note"/);
+  const service = html.slice(html.indexOf('builder-service'), html.indexOf('builder-days'));
+  assert.match(service, /id="serviceDate"/);
+  assert.match(service, /id="serviceTo"/);
+  assert.match(service, /id="serviceFrom" type="hidden"/);
+  assert.match(css, /\.builder-fields\{display:grid;grid-template-columns:repeat\(4/);
+  assert.match(css, /@media\(max-width:1100px\)\{\.builder-fields\{grid-template-columns:repeat\(2/);
+  assert.match(css, /@media\(max-width:680px\)\{\.builder-fields\{grid-template-columns:1fr/);
+  assert.equal(finance.includes('$("#serviceFrom").value=$("#serviceDate").value'), true);
+});
+
+test('FIN-P2b fits the logo and prices equipment swaps once per VAT rate', async () => {
+  const zlib = require('zlib');
+  const rows = require('../web/document-items');
+  const calc = require('../web/finance-calc');
+  const {documentPdf} = require('../server/finance-pdf');
+  const {PDFParse} = require('pdf-parse');
+  assert.deepEqual(rows.fitLogoPixels(76, 69), {width:152, height:138});
+  assert.deepEqual(rows.fitLogoPixels(760, 690), {width:152, height:138});
+  assert.deepEqual(rows.fitLogoPixels(38, 69), {width:76, height:138});
+  assert.deepEqual(rows.fitLogoPixels(10, 10), {width:138, height:138});
+  const offer = [
+    {name:'Kabel', desc:'Kabel', qty:1, price:100, discount:0, vat:22, uom:'kos', alternatives:[{id:'a', name:'Kabel XL', description:'debelejši', price:130}]},
+    {name:'Stikalo', desc:'Stikalo', qty:2, price:10, discount:0, vat:9.5, uom:'kos', alternatives:[{id:'b', name:'Stikalo LED', description:'', price:15}]}
+  ];
+  const groups = rows.choiceGroups(offer);
+  assert.equal(groups[0].options[0].surcharge, 30);
+  assert.equal(groups[1].options[0].surcharge, -5);
+  const quotes = rows.configurationQuotes(offer);
+  assert.equal(quotes.mode, 'combinations');
+  assert.deepEqual(quotes.rows.map(row => row.label), ['Osnovna', 'A', 'B', 'A + B']);
+  const chosen = rows.applyConfiguration(offer, {0:0});
+  assert.equal(chosen[0].name, 'Kabel XL');
+  assert.equal(chosen[0].qty, 1);
+  assert.equal(chosen[0].price, 130);
+  assert.equal(chosen[0].alternatives, undefined);
+  assert.deepEqual(offer[0].alternatives.map(alt => alt.name), ['Kabel XL']);
+  const priced = quotes.rows.find(row => row.label === 'A');
+  const totals = calc.documentTotals(chosen);
+  assert.equal(priced.net, totals.net);
+  assert.equal(priced.vat, totals.vat);
+  assert.equal(priced.gross, totals.gross);
+  assert.equal(priced.net, 150);
+  assert.equal(priced.vat, 30.5);
+  const rounding = [
+    {name:'Ena', qty:1, price:33.33, discount:0, vat:22},
+    {name:'Dva', qty:1, price:33.33, discount:0, vat:22, alternatives:[{name:'Dva+', price:40}]}
+  ];
+  const rounded = rows.configurationQuotes(rounding);
+  assert.equal(rounded.rows[0].vat, 14.67);
+  assert.equal(rounded.rows.find(row => row.label === 'A').vat, calc.documentTotals(rows.applyConfiguration(rounding, {1:0})).vat);
+  const sectioned = [
+    {type:'section', name:'Elektro', alternatives:[{id:'s', name:'Premium', description:'sklop', price:50}]},
+    {name:'A', qty:1, price:20, discount:0, vat:22},
+    {name:'B', qty:1, price:10, discount:0, vat:9.5}
+  ];
+  rows.absorbSectionAlternatives(sectioned);
+  assert.equal(rows.choiceGroups(sectioned)[0].options[0].surcharge, 30);
+  const replaced = rows.applyConfiguration(sectioned, {1:0});
+  assert.equal(replaced.filter(row => row.type !== 'section').length, 2);
+  assert.equal(replaced[1].qty, 1);
+  assert.equal(replaced[1].price, 50);
+  assert.equal(replaced[1].vat, 22);
+  assert.equal(replaced[2].price, 10);
+  assert.equal(calc.documentTotals(replaced).net, 60);
+  const many = Array.from({length:5}, (_, index) => ({name:'L'+index, qty:1, price:10, discount:0, vat:22, alternatives:[{name:'X'+index, price:12}, {name:'Y'+index, price:8}]}));
+  const impacts = rows.configurationQuotes(many);
+  assert.equal(impacts.mode, 'impacts');
+  assert.match(impacts.note, /več kot 16/);
+  assert.equal(impacts.rows.length, 10);
+  function png(width, height){
+    const raw = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 255)]);
+    const idat = zlib.deflateSync(Buffer.concat(Array.from({length:height}, () => raw)));
+    const chunk = (type, data) => {
+      const body = Buffer.concat([Buffer.from(type), data]);
+      const out = Buffer.alloc(8 + body.length);
+      out.writeUInt32BE(data.length, 0);
+      body.copy(out, 4);
+      out.writeUInt32BE(zlib.crc32(body) >>> 0, 4 + body.length);
+      return out;
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2;
+    return 'data:image/png;base64,' + Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]).toString('base64');
+  }
+  const customer = {name:'Kupec', address:'Cesta 2', post:'2000 Maribor'};
+  const settings = {companyName:'Hiša', address:'Ulica 1', post:'1000 Kraj', companyVat:'SI1', iban:'SI56', logoDataUrl:png(8, 2)};
+  const baseTotals = {net:120, vat:24.5, gross:144.5, vatBreakdown:[{rate:22, net:100, vat:22}, {rate:9.5, net:20, vat:1.9}]};
+  async function textOf(doc){
+    const parser = new PDFParse({data:Buffer.from(doc.output('arraybuffer'))});
+    const result = await parser.getText();
+    if(parser.destroy) await parser.destroy();
+    return result.text || '';
+  }
+  const swapped = await textOf(await documentPdf({type:'offer', no:'O001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals:baseTotals, settingsSnapshot:{...settings, logoDataUrl:png(40, 10)}, items:offer}));
+  assert.match(swapped, /1\. Osnovna konfiguracija/);
+  assert.match(swapped, /2\. Možnosti zamenjave opreme/);
+  assert.match(swapped, /3\. Končni zneski glede na izbiro/);
+  assert.match(swapped, /Kabel XL/);
+  assert.match(swapped, /Doplačilo/);
+  assert.match(swapped, /A \+ B/);
+  assert.equal(swapped.includes('UPN QR'), false);
+  const plain = await textOf(await documentPdf({type:'invoice', no:'001/2026', date:'2026-05-09', customer, totals:{net:100, vat:22, gross:122, vatBreakdown:[{rate:22, net:100, vat:22}]}, settingsSnapshot:settings, items:[{name:'Kabel', qty:1, price:100, discount:0, vat:22, uom:'kos'}]}));
+  assert.equal(plain.includes('Osnovna konfiguracija'), false);
+  assert.equal(plain.includes('Možnosti zamenjave'), false);
+  async function imageBox(dataUrl){
+    const doc = await documentPdf({type:'invoice', no:'009/2026', date:'2026-05-09', customer, totals:{net:1, vat:0.22, gross:1.22, vatBreakdown:[{rate:22, net:1, vat:0.22}]}, settingsSnapshot:{...settings, logoDataUrl:dataUrl}, items:[{name:'X', qty:1, price:1, vat:22}]});
+    const page = String(doc.internal.pages[1] || '');
+    const match = page.match(/q,([0-9.]+) 0 0 ([0-9.]+) /);
+    assert.ok(match, 'logo draw size');
+    return {width:Number(match[1]), height:Number(match[2])};
+  }
+  const wide = await imageBox(png(80, 20));
+  const tall = await imageBox(png(20, 80));
+  const boxW = 20.2 * 72 / 25.4, boxH = 18.4 * 72 / 25.4;
+  assert.ok(Math.abs(wide.width / wide.height - 4) < 0.05, JSON.stringify(wide));
+  assert.ok(Math.abs(tall.width / tall.height - 0.25) < 0.05, JSON.stringify(tall));
+  assert.ok(wide.width <= boxW + 0.2 && wide.height <= boxH + 0.2);
+  assert.ok(tall.width <= boxW + 0.2 && tall.height <= boxH + 0.2);
+  const html = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
+  const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
+  const pdf = fs.readFileSync(path.join(root, 'server/finance-pdf.js'), 'utf8');
+  assert.match(html, /Priporočena velikost 76 × 69 px/);
+  assert.match(finance, /fitLogoPixels/);
+  assert.match(finance, /Izbira konfiguracije/);
+  assert.match(finance, /applyConfiguration/);
+  assert.match(finance, /data-chain="proforma"/);
+  assert.equal(pdf.includes('finance-calc'), false);
+  assert.match(pdf, /Number\(i\.qty\)\*Number\(i\.price\)\*\(1-Number\(i\.discount\|\|0\)\/100\)/);
+  const qr = pdf.slice(pdf.indexOf('function drawUpnQr'), pdf.indexOf('function classicDocumentPdf'));
+  assert.match(qr, /function upnMatrix/);
+  assert.doesNotMatch(qr, /fitLogoPixels|Osnovna konfiguracija/);
+});
+
+test('FIN-P2c draws the real UPN QR on an issued invoice and skips a draft and a credit note', async () => {
+  const {documentPdf} = require('../server/finance-pdf');
+  const {PDFParse} = require('pdf-parse');
+  const customer = {name:'Kupec', address:'Cesta 2', post:'2000 Maribor'};
+  const settings = {companyName:'Hiša', address:'Ulica 1', post:'1000 Kraj', companyVat:'SI1', iban:'SI59191000000000000'};
+  const totals = {net:100, vat:22, gross:122, vatBreakdown:[{rate:22, net:100, vat:22}]};
+  const items = [{name:'Kabel', qty:1, price:100, discount:0, vat:22, uom:'kos'}];
+  const qrSize = 42 * 72 / 25.4;
+  function squares(doc){
+    const page = [1,2].map(n => String(doc.internal.pages[n] || '')).join('');
+    return [...page.matchAll(/q,([0-9.]+) 0 0 ([0-9.]+) /g)].map(m => [Number(m[1]), Number(m[2])]);
+  }
+  const hasQr = doc => squares(doc).some(([w,h]) => Math.abs(w-h)<0.2 && Math.abs(w-qrSize)<1.5);
+  async function textOf(doc){
+    const parser = new PDFParse({data:Buffer.from(doc.output('arraybuffer'))});
+    const result = await parser.getText();
+    if(parser.destroy) await parser.destroy();
+    return result.text || '';
+  }
+  const issued = await documentPdf({type:'invoice', status:'Izdano', no:'001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items});
+  const issuedText = await textOf(issued);
+  assert.equal(hasQr(issued), true, JSON.stringify(squares(issued)));
+  assert.match(issuedText, /UPN QR/);
+  assert.match(issuedText, /SI00 1-2026/);
+  const draft = await documentPdf({type:'invoice', status:'Osnutek', no:'001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items});
+  assert.equal(hasQr(draft), false);
+  assert.equal((await textOf(draft)).includes('UPN QR'), false);
+  const credit = await documentPdf({type:'credit', status:'Izdano', no:'D001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals, settingsSnapshot:settings, items});
+  assert.equal(hasQr(credit), false);
+  assert.equal((await textOf(credit)).includes('UPN QR'), false);
 });

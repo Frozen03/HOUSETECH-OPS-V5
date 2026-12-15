@@ -103,3 +103,88 @@ test('duplicate official numbers are rejected and OBR uses max plus one across g
  assert.equal(created.status, 201, JSON.stringify(body));
  assert.equal(body.number, `OBR-${year}-0004`);
 });
+
+test('a new calendar year restarts every document series at 001', {timeout:90000}, async t=>{
+ const {put}=await boot(t);
+ const types=['invoice','advance','proforma','offer','credit','internal'];
+ const prefix={invoice:'',advance:'A',proforma:'P',offer:'O',credit:'D',internal:'I'};
+ let body=[];
+ for(const year of [2026,2027]){
+  for(const type of types){
+   const id=type+'-'+year;
+   const res=await put([...body, doc(id,{type,status:'Izdano',date:year+'-02-02',no:'X'})]);
+   assert.equal(res.status,200,JSON.stringify(res.data));
+   assert.equal(res.data.find(d=>d.id===id).no, prefix[type]+'001/'+year);
+   body=res.data;
+  }
+ }
+});
+test('published reference rows leave the pending catalog review', {timeout:90000}, async t=>{
+ const {base,headers}=await boot(t);
+ const before=await (await fetch(base+'/finance/v5/workspace',{headers})).json();
+ const row=(before.referenceReview||[])[0];
+ assert.ok(row&&row.id, 'seed review is loaded');
+ const published=await fetch(base+'/finance/v5/catalog/apply',{method:'POST',headers,body:JSON.stringify({confirmed:true,items:[{...row,selected:true}]})});
+ const body=await published.json();
+ assert.equal(published.status,200,JSON.stringify(body));
+ assert.equal(body.referenceReview.some(item=>item.id===row.id), false);
+ const after=await (await fetch(base+'/finance/v5/workspace',{headers})).json();
+ assert.equal(after.referenceReview.some(item=>item.id===row.id), false);
+ assert.ok(after.referenceReview.length<body.referenceReview.length+1);
+});
+test('pdf download name uses type, number, and customer', {timeout:90000}, async t=>{
+ const {base,headers,put}=await boot(t);
+ const issued=await put([doc('pdf1',{status:'Izdano',no:'X',date:'2026-03-03',customer:{name:'Novak'}})]);
+ assert.equal(issued.status,200,JSON.stringify(issued.data));
+ const res=await fetch(base+'/finance/docs/pdf1/pdf',{headers:{Authorization:headers.Authorization}});
+ const disposition=res.headers.get('content-disposition')||'';
+ assert.equal(res.status,200,disposition);
+ assert.match(disposition, /filename="Racun_001-2026_Novak\.pdf"/);
+ assert.match(disposition, /filename\*=UTF-8''Racun_001-2026_Novak\.pdf/);
+ const bytes=Buffer.from(await res.arrayBuffer());
+ assert.equal(bytes.subarray(0,4).toString(),'%PDF');
+ assert.equal(bytes.includes(Buffer.from('OSNUTEK')), false);
+});
+test('FIN-P1i an edited predračun keeps lines, price, customer and predmet', {timeout:90000}, async t=>{
+ const {base, headers}=await boot(t);
+ const customers=await fetch(base+'/finance/customers',{method:'PUT', headers, body:JSON.stringify([
+  {id:'c1', name:'Stara', address:'A 1', post:'1000 Ljubljana', country:'SI', vatStatus:'unverified'},
+  {id:'c2', name:'Nova', address:'B 2', post:'2000 Maribor', country:'SI', vatStatus:'consumer'}
+ ])});
+ assert.equal(customers.status, 200);
+ const line=(price, name)=>({id:'line-1', name, desc:name, qty:2, price, discount:0, vat:22, uom:'kos', taxCategory:'service'});
+ const proforma=(extra)=>({id:'pf1', type:'proforma', status:'Izdano', no:'P001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer:{id:'c1', name:'Stara', address:'A 1', post:'1000 Ljubljana'}, items:[line(10,'Stara postavka')], totals:{net:20, vat:4.4, gross:24.4}, notes:'star predmet', taxProfile:{issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'}, ...extra});
+ const created=await fetch(base+'/finance/docs',{method:'PUT', headers, body:JSON.stringify([proforma()])});
+ assert.equal(created.status, 200, JSON.stringify(await created.clone().json()));
+ const edited=proforma({customer:{id:'c2', name:'Nova', address:'B 2', post:'2000 Maribor'}, items:[line(12,'Nova postavka')], totals:{net:24, vat:5.28, gross:29.28}, notes:'nov predmet'});
+ const saved=await fetch(base+'/finance/docs',{method:'PUT', headers, body:JSON.stringify([edited])});
+ const body=await saved.json();
+ assert.equal(saved.status, 200, JSON.stringify(body));
+ const row=body.find(d=>d.id==='pf1');
+ assert.equal(row.items[0].price, 12);
+ assert.equal(row.items[0].name, 'Nova postavka');
+ assert.equal(row.customer.name, 'Nova');
+ assert.equal(row.notes, 'nov predmet');
+ assert.equal(row.no, 'P001/2026');
+ const reloaded=await (await fetch(base+'/finance/docs',{headers:{Authorization:headers.Authorization}})).json();
+ const again=reloaded.find(d=>d.id==='pf1');
+ assert.equal(again.items[0].price, 12);
+ assert.equal(again.customer.name, 'Nova');
+ assert.equal(again.notes, 'nov predmet');
+});
+test('a manual customer saves when the FURS check is unavailable', {timeout:90000}, async t=>{
+ const {base, headers, data}=await boot(t);
+ const lookup=await fetch(base+'/finance/v5/customers/lookup',{method:'POST', headers, body:JSON.stringify({query:'12'})});
+ const lookupBody=await lookup.json();
+ assert.equal(lookup.status, 400);
+ assert.match(lookupBody.error, /ročno|davčn|4 znake/);
+ const saved=await fetch(base+'/finance/customers',{method:'PUT', headers, body:JSON.stringify([{id:'c1', name:'Ročna stranka', address:'Cesta 1', post:'1000 Ljubljana', vatId:'', country:'SI', vatStatus:'unverified', projectIds:[]}] )});
+ const rows=await saved.json();
+ assert.equal(saved.status, 200, JSON.stringify(rows));
+ assert.equal(rows[0].name, 'Ročna stranka');
+ assert.equal(rows[0].vatStatus, 'unverified');
+ const disk=JSON.parse(fs.readFileSync(path.join(data,'finance_customers.json'),'utf8'));
+ assert.equal(disk.find(row=>row.id==='c1').name, 'Ročna stranka');
+ const projects=await (await fetch(base+'/projects',{headers:{Authorization:headers.Authorization}})).json();
+ assert.ok(Array.isArray(projects));
+});

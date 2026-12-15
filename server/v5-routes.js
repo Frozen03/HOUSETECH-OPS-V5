@@ -24,6 +24,38 @@ module.exports=function installV5(app,c){
  const register=require('./customer-register').create(c.dataDir);
  router.post('/customers/lookup',wrap(async(req,res)=>res.json(await register.lookup(req.body.query))));
  router.get('/workspace',(req,res)=>res.json(state()));
+ // Local OCR only: image bytes never go to an external AI service.
+ let photoOcrBusy=false;
+ router.post('/document-photo',c.upload.single('photo'),wrap(async(req,res)=>{
+  const f=req.file;
+  if(!f)throw new Error('Izberi fotografijo popisa.');
+  let busy=false;
+  try{
+   if(photoOcrBusy)throw new Error('Prepoznavanje že poteka. Poskusi znova.');
+   if(f.size>10*1024*1024)throw new Error('Fotografija je lahko velika največ 10 MB.');
+   photoOcrBusy=true;busy=true;
+   const sharp=require('sharp');
+   const image=sharp(f.path,{limitInputPixels:24000000});
+   const meta=await image.metadata();
+   if(!['jpeg','png','webp'].includes(meta.format))throw new Error('Podprte so fotografije JPG, PNG in WEBP.');
+   const bytes=await image.rotate().resize({width:2200,height:2600,fit:'inside',withoutEnlargement:false}).grayscale().normalize().png().toBuffer();
+   const {spawn}=require('node:child_process');
+   const text=await new Promise((resolve,reject)=>{
+    const child=spawn('tesseract',['stdin','stdout','-l','slv+eng','--psm','6'],{stdio:['pipe','pipe','pipe']});
+    let out='',err='',done=false;
+    const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);error?reject(error):resolve(value);};
+    const timer=setTimeout(()=>{child.kill('SIGKILL');finish(new Error('Prepoznavanje fotografije je trajalo predolgo.'));},45000);
+    child.on('error',()=>finish(new Error('Lokalni OCR ni nameščen. Na strežnik namesti Tesseract in jezika slv ter eng.')));
+    child.stdout.on('data',b=>{out+=b.toString();if(out.length>100000){child.kill('SIGKILL');finish(new Error('Prepoznano besedilo je predolgo.'));}});
+    child.stderr.on('data',b=>{if(err.length<2000)err+=b.toString();});
+    child.stdin.on('error',()=>{});
+    child.on('close',code=>finish(code===0?null:new Error('Lokalni OCR ni uspel. Preveri namestitev in jezika slv/eng.'),out.trim()));
+    child.stdin.end(bytes);
+   });
+   if(!text)throw new Error('Na fotografiji ni bilo mogoče prepoznati besedila.');
+   res.json({text});
+  }finally{if(busy)photoOcrBusy=false;try{fs.unlinkSync(f.path);}catch{}}
+ }));
  router.post('/document-plan',wrap(async(req,res)=>{
   if(!['offer','proforma'].includes(req.body.type))throw new Error('Spisek načrtovanih del je namenjen ponudbi ali predračunu.');
   const pzi=req.body.pziId?space.pzi.find(p=>p.id===req.body.pziId):null;
@@ -46,14 +78,17 @@ module.exports=function installV5(app,c){
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
   const review=require('./material-review'),materials=structuredClone(c.materials()),catalog=structuredClone(context().catalog);
   const revision=review.revision(materials,catalog),raw=review.exactGroups(materials,catalog);
-  const proposals=review.proposals(raw,materials,catalog),record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,proposals};
+  const proposals=review.proposals(raw,materials,catalog),record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,proposals,possibleMatches:review.possibleMatches(materials,catalog),counts:{materials:materials.length,catalog:catalog.filter(i=>i.kind==='MATERIAL').length,journals:c.jobs().length}};
   await c.storage.exclusive(()=>{if(review.revision(c.materials(),context().catalog)!==revision)throw new Error('Med pregledom se je spremenila zaloga ali cenik. Ponovi pregled.');space.materialReview=record;save();});res.json(record);
  }));
  router.post('/materials/apply',wrap(async(req,res)=>{
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
   const review=space.materialReview;if(req.body.confirmed!==true||!review||review.id!==req.body.reviewId)throw new Error('Najprej pripravi in potrdi pregled materiala.');
   if(require('./material-review').revision(c.materials(),context().catalog)!==review.revision)throw new Error('Zaloga ali cenik se je spremenil. Ponovi pregled.');
-  const ids=new Set(req.body.selectedIds||[]),rows=review.proposals.filter(r=>ids.has(r.id));if(!rows.length||rows.length!==ids.size)throw new Error('Izberi veljavne predloge.');
+  const ids=new Set(req.body.selectedIds||[]),rows=review.proposals.filter(r=>ids.has(r.id)).map(r=>({...r}));if(!rows.length||rows.length!==ids.size)throw new Error('Izberi veljavne predloge.');
+  const edits=req.body.edits||[];if(!Array.isArray(edits)||edits.length>rows.length||new Set(edits.map(e=>e.id)).size!==edits.length)throw new Error('Neveljavni popravki.');
+  for(const edit of edits){const row=rows.find(r=>r.id===edit.id);if(!row)throw new Error('Popravek ne pripada izbranemu predlogu.');const name=String(edit.name||'').trim();if(!name||name.length>300)throw new Error('Vnesi veljaven naziv.');if(edit.price!==null&&(typeof edit.price!=='number'||!Number.isFinite(edit.price)||edit.price<0))throw new Error('Vnesi veljavno ceno.');row.name=name;row.price=edit.price;}
+
   const result=c.applyMaterialReview(rows,req.user.email),aliases=result.catalogAliases;
   function remap(value){if(!value||typeof value!=='object')return;for(const [key,v]of Object.entries(value)){if(key==='catalogId'&&aliases[v])value[key]=aliases[v];else if(v&&typeof v==='object')remap(v);}}
   for(const key of ['recipes','pzi','meetings'])remap(space[key]);
@@ -77,7 +112,7 @@ module.exports=function installV5(app,c){
  router.post('/catalog/apply',wrap(async(req,res)=>{
   if(req.body.confirmed!==true)throw new Error('Potrdi pregled cenika.');
   const items=req.body.items||[];for(const row of items){if(row.selected!==true)continue;if(!row.name?.trim()||typeof row.uom!=='string'||!row.uom.trim()||row.proposedPrice==null||row.proposedPrice===''||!['MATERIAL','STORITVE','DELO','PREVOZ','MERITVE','PROGRAMIRANJE','OSTALO'].includes(row.kind)||!Number.isFinite(Number(row.proposedPrice))||Number(row.proposedPrice)<0)throw new Error('Neveljavna postavka cenika.');}
-  const result=c.applyCatalog(items.filter(i=>i.selected===true),req.user.email);space.referenceReview=(space.referenceReview||[]).filter(row=>!items.some(i=>i.selected===true&&i.id===row.id));save();res.json(result);
+  const selected=items.filter(i=>i.selected===true);const result=c.applyCatalog(selected,req.user.email);const gone=new Set(selected.map(i=>i.id).filter(Boolean));space.referenceReview=(space.referenceReview||[]).filter(row=>{if(row.id&&gone.has(row.id))return false;return !selected.some(i=>!i.id&&i.name===row.name&&i.uom===row.uom&&String(i.sourceRow)===String(row.sourceRow));});save();res.json({...result,referenceReview:space.referenceReview});
  }));
  router.post('/interpret',c.upload.single('image'),wrap(async(req,res)=>{
   const text=String(req.body.text||'').slice(0,120000),catalog=context().catalog;

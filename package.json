@@ -30,6 +30,7 @@
     "pg": "^8.23.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
+    "qrcode": "^1.5.4",
     "sharp": "^0.35.6"
   },
   "devDependencies": {

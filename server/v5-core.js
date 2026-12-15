@@ -56,6 +56,12 @@ function composeQuote(rows,{includeLabour,recipes=[],catalog=[]}){
  return {items:result,questions,includeLabour};
 }
 function taxForLine(item,profile){
+ const supply=profile?.supplyType;
+ // A selected overall supply classifies unclassified lines; individually classified
+ // lines remain authoritative for genuinely mixed supplies.
+ if(!['goods','service','construction','housing-installation'].includes(item.taxCategory)&&['goods','service','construction'].includes(supply)){
+  item={...item,taxCategory:supply==='construction'&&profile.housingReducedConfirmed?'housing-installation':supply};
+ }
  const {issuerStatus,recipientStatus,country='SI',construction76a=false,housingReducedConfirmed=false}=profile||{};
  if(country!=='SI')return {vat:null,mode:'review',reason:'Čezmejna dobava potrebuje pregled kraja obdavčitve in vrste dobave.'};
  if(issuerStatus==='exempt94-confirmed')return {vat:0,mode:'exempt',reason:'Oprostitev po 94. členu ZDDV-1; potrjen status izdajatelja.'};
@@ -71,19 +77,25 @@ function taxForLine(item,profile){
  if(!['goods','service','construction'].includes(item.taxCategory))return {vat:null,mode:'review',reason:'Izberi vrsto dobave za postavko.'};
  return {vat:22,mode:'standard',reason:'DDV obračunan po splošni stopnji v skladu z 41. členom ZDDV-1.'};
 }
-function evaluateTax(items,profile){return items.map(i=>({...i,tax:taxForLine(i,profile)}));}
+function evaluateTax(items,profile){return items.map(i=>{
+ if(i.type==='section')return {...i,tax:{vat:0,mode:'section'}};
+ const supply=profile?.supplyType;
+ const category=['goods','service','construction','housing-installation'].includes(i.taxCategory)?i.taxCategory:
+  ['goods','service','construction'].includes(supply)?(supply==='construction'&&profile.housingReducedConfirmed?'housing-installation':supply):i.taxCategory;
+ const row={...i,taxCategory:category};return {...row,tax:taxForLine(row,profile)};
+});}
 // Only explicitly selected advanceDocIds are applied; no automatic selection.
 function applyAdvances(doc,documents){
  const items=(doc.items||[]).filter(i=>!i.advanceDeduction),ids=[...new Set(doc.advanceDocIds||[])];
  if(ids.length&&doc.type!=='invoice')throw new Error('Avanse je mogoče odšteti samo na končnem računu.');
- const available=new Map();for(const row of items){const rate=Number(row.vat)+':'+Number(row.tax?.underlyingRate??row.vat),net=Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100);available.set(rate,(available.get(rate)||0)+net);}
+ const available=new Map();for(const row of items){if(row.type==='section')continue;const rate=Number(row.vat)+':'+Number(row.tax?.underlyingRate??row.vat),net=Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100);available.set(rate,(available.get(rate)||0)+net);}
  for(const id of ids){
   const advance=documents.find(d=>d.id===id);
   if(!advance||advance.type!=='advance'||!['plačano','paid','poravnano'].includes(String(advance.status||'').toLowerCase())||advance.customer?.id!==doc.customer?.id||advance.projectId!==doc.projectId)throw new Error('Izbrani avans ni plačan ali ne pripada isti stranki in projektu.');
   if(documents.some(d=>d.id!==doc.id&&d.type==='invoice'&&!/^storn/i.test(d.status||'')&&(d.advanceDocIds||[]).includes(id)))throw new Error('Avans je že vključen v drug račun ali osnutek.');
-  const groups=new Map();for(const row of advance.items||[]){const rate=Number(row.vat)+':'+Number(row.tax?.underlyingRate??row.vat),net=Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100);if(!Number.isFinite(net)||net<0)throw new Error('Avans ima neveljavne postavke.');groups.set(rate,(groups.get(rate)||0)+net);}
+  const groups=new Map();for(const row of advance.items||[]){if(row.type==='section')continue;const rate=Number(row.vat)+':'+Number(row.tax?.underlyingRate??row.vat),net=Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100);if(!Number.isFinite(net)||net<0)throw new Error('Avans ima neveljavne postavke.');groups.set(rate,(groups.get(rate)||0)+net);}
   for(const [rate,value]of groups){const [vat,underlyingRate]=rate.split(':').map(Number);const net=Math.round(value*100)/100;if(net>(available.get(rate)||0)+0.005)throw new Error('Avans presega osnovo računa pri isti stopnji DDV; potreben je pregled delne porabe avansa.');available.set(rate,(available.get(rate)||0)-net);
-   items.push({id:crypto.randomUUID(),desc:'Odšteti plačani avans '+(advance.no||advance.id),description:'Odšteti plačani avans '+(advance.no||advance.id),qty:1,uom:'kpl',price:-net,discount:0,vat,advanceDeduction:true,sourceAdvanceDocId:id,taxCategory:'advance',tax:{vat,underlyingRate,mode:'advance',reason:'Odšteti že plačani avans '+(advance.no||advance.id)}});
+   items.push({id:crypto.randomUUID(),desc:'Odšteti plačani avans '+(advance.no||advance.id),description:'Odšteti plačani avans '+(advance.no||advance.id),qty:1,uom:'kpl',price:-net,discount:0,vat,advanceDeduction:true,sourceAdvanceDocId:id,taxCategory:'advance',reverseCharge:vat===0&&underlyingRate>0,tax:{vat,underlyingRate,mode:vat===0&&underlyingRate>0?'reverse':'advance',reason:'Odšteti že plačani avans '+(advance.no||advance.id)}});
   }
  }return {...doc,items,advanceDocIds:ids};
 }

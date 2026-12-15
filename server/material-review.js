@@ -22,10 +22,41 @@ function proposals(raw,materials,catalog){
    variants:records.map(x=>({id:x.id,name:x.name,qty:x.qty??null,price:x.activePrice??x.price??null})),qty:mats.reduce((s,m)=>s+Number(m.qty||0),0),selected:false};
  });
 }
+// Conservative local matching: normalize punctuation and dimension formatting,
+ // never remove model numbers, brands, electrical ratings or decimal values.
+function identity(name){
+ return norm(name).replace(/[×✕]/g,'x').replace(/(\d)\s*x\s*(?=\d)/g,'$1x').replace(/(\d),(?=\d)/g,'$1.').replace(/\s*mm[²2]\b/g,' mm2').replace(/\s+/g,' ').trim();
+}
 function exactGroups(materials,catalog){
- const groups=new Map();for(const m of materials){const key=norm(m.name)+'|'+unit(m.uom||'kos');if(!groups.has(key))groups.set(key,{materialIds:[],catalogIds:[],name:m.name});groups.get(key).materialIds.push(m.id);}
- for(const c of catalog.filter(c=>c.kind==='MATERIAL')){const m=materials.find(m=>m.id===c.materialId),key=norm(m?.name||c.name)+'|'+unit(c.uom||'kos');if(!groups.has(key))groups.set(key,{materialIds:[],catalogIds:[],name:c.name});groups.get(key).catalogIds.push(c.id);}
- return [...groups.values()].sort((a,b)=>norm(a.name).replace(/[^a-z0-9čšž]/g,'').localeCompare(norm(b.name).replace(/[^a-z0-9čšž]/g,''))).map(g=>({...g,reason:'Uskladitev materiala in cenika; preveri tehnične oznake pred združitvijo.'}));
+ const groups=new Map(),byId=new Map(materials.map(m=>[m.id,m]));
+ const keyFor=(name,uom)=>identity(name)+'|'+unit(uom||'kos');
+ const ensure=(key,name)=>{if(!groups.has(key))groups.set(key,{materialIds:[],catalogIds:[],name});return groups.get(key);};
+ for(const m of materials)ensure(keyFor(m.name,m.uom),m.name).materialIds.push(m.id);
+ for(const c of catalog.filter(c=>c.kind==='MATERIAL')){
+  const m=byId.get(c.materialId);
+  const sameUnit=m&&unit(m.uom||'kos')===unit(c.uom||'kos');
+  ensure(keyFor(sameUnit?m.name:c.name,c.uom),c.name).catalogIds.push(c.id);
+ }
+ return [...groups.values()].sort((a,b)=>norm(a.name).localeCompare(norm(b.name),'sl')).map(g=>({...g,reason:g.materialIds.length>1||g.catalogIds.length>1?'Ujemanje normaliziranega naziva in enote. Pred združitvijo preveri proizvajalca, model, mere in cene.':'Uskladitev povezave materiala in cenika.'}));
+}
+function possibleMatches(materials,catalog){
+ const entries=[...materials.map(m=>({id:m.id,name:m.name,uom:m.uom,kind:'material'})),...catalog.filter(c=>c.kind==='MATERIAL'&&!materials.some(m=>m.id===c.materialId)).map(c=>({id:c.id,name:c.name,uom:c.uom,kind:'catalog'}))];
+ const buckets=new Map(),pairs=[],seen=new Set();
+ const tokens=s=>identity(s).match(/[a-zčšž0-9.]+/g)||[];
+ const signature=s=>tokens(s).filter(t=>/\d/.test(t)).sort().join('|');
+ for(const e of entries){
+  const words=[...new Set(tokens(e.name))].sort();
+  const key=unit(e.uom||'kos')+'|'+signature(e.name)+'|'+words.join(' ');
+  const bucket=buckets.get(key)||[];
+  for(const other of bucket.slice(0,30)){
+   if(identity(other.name)===identity(e.name))continue;
+   const pair=[other.id,e.id].sort().join('|');if(seen.has(pair))continue;seen.add(pair);
+   pairs.push({left:other,right:e,reason:'Enake besede in tehnične številke v drugačnem vrstnem redu; potreben ročni pregled.'});
+   if(pairs.length>=300)return pairs;
+  }
+  bucket.push(e);buckets.set(key,bucket);
+ }
+ return pairs;
 }
 function apply(rows,{materials,catalog,prices},email){
  materials=structuredClone(materials);catalog=structuredClone(catalog);prices=structuredClone(prices);
@@ -47,4 +78,4 @@ function apply(rows,{materials,catalog,prices},email){
  }
  return {materials,catalog,prices,materialAliases,catalogAliases,archived};
 }
-module.exports={revision,proposals,exactGroups,apply};
+module.exports={revision,proposals,exactGroups,possibleMatches,identity,apply};
