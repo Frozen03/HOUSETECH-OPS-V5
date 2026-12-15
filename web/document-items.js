@@ -144,7 +144,7 @@
    return `<tr class="document-item-row${missing?' price-missing':''}${suggested?' price-suggested':''}" data-item-index="${i}">
     <td class="col-drag" data-label="Premakni"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni postavko" title="Premakni postavko">⋮⋮</button></td>
     <td class="item-no" data-label="Zap.">${zap}</td>
-    <td class="item-name-cell" data-label="Postavka"><div class="name-line"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">${alts.add}</div><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea>${alts.chips?`<div class="alt-list">${alts.chips}</div>`:''}</td>
+    <td class="item-name-cell" data-label="Postavka"><div class="name-line"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">${detail?'':`<button type="button" class="text-btn alt-link" data-add-description aria-label="Dodaj opis">+ Opis</button>`}${alts.add}</div><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea>${alts.chips?`<div class="alt-list">${alts.chips}</div>`:''}</td>
     <td data-label="Količina"><input data-item-field="qty" inputmode="decimal" value="${row.qty??''}" aria-label="Količina"></td>
     <td data-label="EM"><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
     <td data-label="Cena"><input data-item-field="price" inputmode="decimal" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
@@ -483,7 +483,7 @@
   const row=api.items()[Number(el.closest('[data-item-index]')?.dataset.itemIndex)];if(!row)return;
   const field=el.dataset.itemField;
   if(field==='name'){const previous=lineName(row);row.name=el.value;row.desc=el.value;if(row.refId&&fold(el.value)!==fold(previous)){row.refKind='manual';row.refId='';}if(el===document.activeElement)openPicker(el, el.value, 'row', Number(el.closest('[data-item-index]').dataset.itemIndex));}
-  else if(field==='description'){row.description=el.value;el.classList.toggle('has-text',!!el.value);if(el.value)growOpis(el);else el.style.height='';}
+  else if(field==='description'){row.description=el.value;row.detail=el.value;el.classList.toggle('has-text',!!el.value);const line=el.closest('tr')?.querySelector('.name-line');let add=line?.querySelector('[data-add-description]');if(el.value){add?.remove();growOpis(el);}else{if(line&&!add){add=document.createElement('button');add.type='button';add.className='text-btn alt-link';add.setAttribute('data-add-description','');add.setAttribute('aria-label','Dodaj opis');add.textContent='+ Opis';line.insertBefore(add,line.querySelector('[data-add-alternative]'));}el.style.height='';}}
   else if(field==='uom')row.uom=el.value;
   else if(field==='vat')row.vat=parseAmount(el.value);
   else{row[field]=parseAmount(el.value);if(field==='price'){row.priceSuggested=false;row.priceConfirmed=row[field]!=null;}}
@@ -504,6 +504,7 @@
     const drop=e.target.closest('[data-section-remove]');if(drop){api.items().splice(Number(drop.dataset.sectionRemove),1);api.changed();return;}
     const save=e.target.closest('[data-save-catalog]');if(save){api.saveTier?.(api.items()[Number(save.dataset.saveCatalog)]);return;}
     const remove=e.target.closest('[data-remove-item]');if(remove){api.items().splice(Number(remove.dataset.removeItem),1);api.changed();return;}
+    const addDescription=e.target.closest('[data-add-description]');if(addDescription){const el=addDescription.closest('tr')?.querySelector('[data-item-field="description"]');if(el){el.focus();growOpis(el);}return;}
     const addAlt=e.target.closest('[data-add-alternative]');if(addAlt){const index=Number(addAlt.dataset.addAlternative);if(!isSection(api.items()[index]))api.editAlternative?.(index);return;}
     const editAlt=e.target.closest('[data-edit-alternative]');if(editAlt){api.editAlternative?.(Number(editAlt.dataset.editAlternative),Number(editAlt.dataset.altIndex));return;}
     const dropAlt=e.target.closest('[data-remove-alternative]');if(dropAlt){const row=api.items()[Number(dropAlt.dataset.removeAlternative)];row?.alternatives?.splice(Number(dropAlt.dataset.altIndex),1);api.changed();return;}
@@ -517,7 +518,7 @@
    }
    $('itemsBody').oninput=onItemEdit;
    $('itemsBody').addEventListener('change',onItemEdit);
-   $('itemsBody').addEventListener('focusout',e=>{const el=e.target.closest?.('[data-item-field]');if(el&&['qty','price','discount'].includes(el.dataset.itemField))onItemEdit({target:el,type:'change'});});
+   $('itemsBody').addEventListener('focusout',e=>{const el=e.target.closest?.('[data-item-field]');if(el?.dataset.itemField==='description'&&!el.value)el.style.height='';if(el&&['qty','price','discount'].includes(el.dataset.itemField))onItemEdit({target:el,type:'change'});});
    $('itemsBody').addEventListener('dragstart',e=>{
     const handle=e.target.closest('[data-drag-handle]');
     if(!handle){e.preventDefault();return;}
