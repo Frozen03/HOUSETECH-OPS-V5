@@ -491,6 +491,10 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 .tv-kiosk.hidden{display:none}
 body.tv-kiosk-active{overflow:hidden}
 body.tv-kiosk-active #appRoot{display:none !important}
+#tvRoot .tv-auto-scroll{min-height:0;overscroll-behavior:contain;scroll-behavior:auto;}
+#tvRoot:fullscreen,#tvRoot:-webkit-full-screen{width:100%;height:100%;background:var(--bg);}
+#tvRoot .tv-auto-scroll::-webkit-scrollbar{width:6px;}
+#tvRoot .tv-auto-scroll::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px;}
 .tv-kiosk-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;border-bottom:2px solid var(--text);padding-bottom:.75rem}
 .tv-kiosk-title{margin:0;font-size:clamp(2rem,4.2vw,3.6rem);font-weight:850;letter-spacing:.04em;line-height:1;color:var(--text)}
 .tv-kiosk-meta{display:flex;flex-direction:column;gap:.15rem;margin-top:.35rem;font-size:clamp(1.05rem,2vw,1.55rem);font-weight:650}
@@ -1726,6 +1730,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
         <div id="tvMeta" class="text-sm" style="color:var(--muted)"></div>
       </div>
       <div class="flex items-center gap-2">
+        <button id="tvFullscreenBtn" type="button" class="btn btn-outline" aria-pressed="false" title="Celozaslonski prikaz"><i class="fas fa-expand"></i> Fullscreen</button>
         <button id="tvRefreshBtn" class="btn btn-outline"><i class="fas fa-rotate"></i></button>
         <button id="tvExitBtn" class="btn btn-danger"><i class="fas fa-xmark"></i> Zapri</button>
       </div>
@@ -1734,7 +1739,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
     <!-- layout: levo ekipe, desno mesec + teden -->
     <div class="grid grid-cols-12 gap-4 h-[calc(100vh-92px)]">
       <!-- LEFT: ekipe -->
-      <div class="col-span-12 lg:col-span-4 overflow-auto">
+      <div class="col-span-12 lg:col-span-4 overflow-auto tv-auto-scroll">
         <div class="card mb-3">
           <div class="flex items-center justify-between">
             <h2 class="text-lg font-semibold"><i class="fas fa-people-group mr-2 text-blue-500"></i>Ekipe</h2>
@@ -1746,14 +1751,14 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 
       <!-- RIGHT: month + week -->
       <div class="col-span-12 lg:col-span-8 grid grid-rows-2 gap-4 overflow-hidden">
-        <div class="card overflow-auto">
+        <div class="card overflow-auto tv-auto-scroll">
           <div class="flex items-center justify-between mb-2">
             <h2 class="text-lg font-semibold"><i class="fas fa-calendar-alt mr-2 text-blue-500"></i>Mesečni plan</h2>
             <div id="tvMonthLabel" class="text-sm" style="color:var(--muted)"></div>
           </div>
           <div id="tvMonth" class="grid grid-cols-7 gap-2"></div>
         </div>
-        <div class="card overflow-auto">
+        <div class="card overflow-auto tv-auto-scroll">
           <div class="flex items-center justify-between mb-2">
             <h2 class="text-lg font-semibold"><i class="fas fa-calendar-week mr-2 text-blue-500"></i>Tedenski plan (vsi)</h2>
             <div id="tvWeekLabel" class="text-sm" style="color:var(--muted)"></div>
@@ -2524,41 +2529,64 @@ function tvTargetDayKey(){
   return z0.toISOString().slice(0,10);
 }
 
+let tvScrollFrame=0,tvScrollLast=0,tvRefreshBusy=false,tvStatus='',tvEpoch=0;
+const tvScrollState=new WeakMap();
+function tvVisible(){return !document.getElementById('tvOverlay')?.classList.contains('hidden');}
+function tvSyncFullscreen(){
+ const button=document.getElementById('tvFullscreenBtn');if(!button)return;
+ const active=!!(document.fullscreenElement||document.webkitFullscreenElement);
+ button.innerHTML='<i class="fas '+(active?'fa-compress':'fa-expand')+'"></i> '+(active?'Izhod iz fullscreen':'Fullscreen');
+ button.setAttribute('aria-pressed',String(active));
+}
+async function tvToggleFullscreen(){
+ const el=document.getElementById('tvRoot');
+ try{
+  if(document.fullscreenElement||document.webkitFullscreenElement){const exit=document.exitFullscreen||document.webkitExitFullscreen;if(exit)await exit.call(document);}
+  else{const enter=el.requestFullscreen||el.webkitRequestFullscreen;if(!enter)throw Error('Brskalnik ne podpira fullscreen. Uporabi F11, če je na voljo.');await enter.call(el);}
+  tvSyncFullscreen();
+ }catch(e){tvStatus='Fullscreen ni na voljo: '+(e.message||'poskusi F11');tvSetMeta();}
+}
+function tvStopScroll(){if(tvScrollFrame)cancelAnimationFrame(tvScrollFrame);tvScrollFrame=0;tvScrollLast=0;}
+function tvStartScroll(){
+ tvStopScroll();
+ function tick(now){
+  if(!tvVisible()){tvStopScroll();return;}
+  const elapsed=tvScrollLast?Math.min(now-tvScrollLast,100):0;tvScrollLast=now;
+  for(const el of document.querySelectorAll('#tvRoot .tv-auto-scroll')){
+   const max=el.scrollHeight-el.clientHeight;
+   if(max<=2){tvScrollState.delete(el);continue;}
+   let state=tvScrollState.get(el);
+   if(!state){state={pos:el.scrollTop,dir:1,until:now+2500};tvScrollState.set(el,state);}
+   if(Math.abs(el.scrollTop-state.pos)>2){state.pos=el.scrollTop;state.until=now+3500;}
+   if(now<state.until)continue;
+   state.pos=Math.max(0,Math.min(max,state.pos+state.dir*elapsed*.018));
+   el.scrollTop=state.pos;
+   if(state.pos>=max){state.dir=-1;state.until=now+3000;}
+   else if(state.pos<=0){state.dir=1;state.until=now+3000;}
+  }
+  tvScrollFrame=requestAnimationFrame(tick);
+ }
+ tvScrollFrame=requestAnimationFrame(tick);
+}
 async function tvOpen(){
-  if(!isTvUser())return;
-  if(isTvKioskUser(me))document.getElementById('tvOverlay')?.classList.remove('hidden');
-  try{await fetchJSON('/tv/access');}catch{if(isTvKioskUser(me)){tvSetMeta('Povezava ni na voljo');return;}tvClose();return;}
-  const ov = document.getElementById('tvOverlay');
-  if (!ov) return;
-  ov.classList.remove('hidden');
-
-  // fullscreen (če browser dovoli)
-  try{
-    const el = document.getElementById('tvRoot') || document.documentElement;
-    if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen();
-  }catch(e){ /* ignore */ }
-
-  await tvRefresh();
-
-  // periodični refresh
-  clearInterval(__tvInterval);
-  __tvInterval = setInterval(()=>{ try{ tvRefresh(); }catch{} }, 5*60*1000);
-
-  // ura v headerju
-  clearInterval(__tvClockInterval);
-  __tvClockInterval = setInterval(()=>{ try{ tvSetMeta(); }catch{} }, 1000);
-  tvSetMeta();
+ if(!isTvUser())return;
+ const ov=document.getElementById('tvOverlay');if(!ov)return;
+ ov.classList.remove('hidden');tvStatus='Nalagam plan';tvSetMeta();tvSyncFullscreen();
+ clearInterval(__tvInterval);clearInterval(__tvClockInterval);
+ __tvInterval=setInterval(()=>{void tvRefresh();},5*60*1000);
+ __tvClockInterval=setInterval(()=>{tvSetMeta();},1000);
+ tvStartScroll();
+ await tvRefresh();
 }
-
 function tvClose(){
-  const ov = document.getElementById('tvOverlay');
-  if (ov) ov.classList.add('hidden');
-  clearInterval(__tvInterval); __tvInterval = null;
-  clearInterval(__tvClockInterval); __tvClockInterval = null;
-  try{ if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); }catch(e){}
+ tvEpoch++;
+ const ov=document.getElementById('tvOverlay');if(ov)ov.classList.add('hidden');
+ clearInterval(__tvInterval);__tvInterval=null;
+ clearInterval(__tvClockInterval);__tvClockInterval=null;
+ tvStopScroll();tvStatus='';
+ try{if(document.fullscreenElement&&document.exitFullscreen)Promise.resolve(document.exitFullscreen()).catch(()=>{});else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();}catch(e){}
 }
-
-function tvSetMeta(extra=''){
+function tvSetMeta(extra=tvStatus){
   const el = document.getElementById('tvMeta');
   if (!el) return;
   const now = new Date();
@@ -2793,25 +2821,35 @@ function tvRenderWeekAll(wp, dayKey){
 }
 
 async function tvRefresh(){
-  if(!isTvUser()){tvClose();return;}
-  try{await fetchJSON('/tv/access');}catch{if(isTvKioskUser(me)){tvSetMeta('Povezava ni na voljo');return;}tvClose();return;}
-  if (!accessToken || !me) return;
-  if(isTvKioskUser(me)){[usersDir,projects,window.planningTeams]=await Promise.all([fetchJSON('/users'),fetchJSON('/projects'),fetchJSON('/teams')]);}
-  const dayKey = tvTargetDayKey();
-  const monthStart = dayKey.slice(0,7) + '-01';
-  tvSetMeta('osvežujem');
-  const wp = await tvFetchMonth(monthStart);
-  const dayItems = (wp.days && wp.days[dayKey]) || [];
-  tvRenderTeams(dayItems);
-  // ToDo (async po ekipah)
-  tvFillTodosForTeams(dayItems);
-  tvRenderMonth(wp, monthStart);
-  tvRenderWeekAll(wp, dayKey);
-  tvSetMeta();
+ if(tvRefreshBusy||!tvVisible())return;
+ if(!isTvUser()){tvClose();return;}
+ tvRefreshBusy=true;const epoch=tvEpoch;
+ try{
+  await fetchJSON('/tv/access',{toastError:false});
+  if(epoch!==tvEpoch||!isTvUser())return;
+  if(isTvKioskUser(me)){
+   const [people,items,teams]=await Promise.all(['/users','/projects','/teams'].map(url=>fetchJSON(url,{toastError:false})));
+   if(epoch!==tvEpoch||!isTvUser())return;
+   usersDir=people;projects=items;window.planningTeams=teams;
+  }
+  const dayKey=tvTargetDayKey(),monthStart=dayKey.slice(0,7)+'-01';
+  tvStatus='Osvežujem';tvSetMeta();
+  const monthKeys=[...new Set([monthStart,...tvWeekRangeFromKey(dayKey).map(d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,7)+'-01')])];
+  const months=await Promise.all(monthKeys.map(start=>fetchJSON('/workplan/month?'+new URLSearchParams({start}),{toastError:false})));
+  if(epoch!==tvEpoch||!isTvUser())return;
+  const wp={days:Object.assign({},...months.map(m=>m.days||{}))};
+  const items=wp.days[dayKey]||[];
+  tvRenderTeams(items);tvRenderMonth(wp,monthStart);tvRenderWeekAll(wp,dayKey);
+  void tvFillTodosForTeams(items).catch(()=>{});
+  tvStatus='';tvSetMeta();
+ }catch(e){if(epoch===tvEpoch&&isTvUser()){tvStatus='Napaka pri nalaganju: '+e.message;tvSetMeta();}}
+ finally{tvRefreshBusy=false;}
 }
-
 // gumbi
 document.getElementById('tvExitBtn')?.addEventListener('click', ()=>{if(isTvKioskUser(me))tvKioskLogout();else tvClose();});
+document.getElementById('tvFullscreenBtn')?.addEventListener('click',tvToggleFullscreen);
+document.addEventListener('fullscreenchange',tvSyncFullscreen);
+document.addEventListener('webkitfullscreenchange',tvSyncFullscreen);
 document.getElementById('tvRefreshBtn')?.addEventListener('click', ()=>{ try{ tvRefresh(); }catch{} });
 document.addEventListener('keydown', (e)=>{
   if (e.key === 'Escape' && !isTvKioskUser(me)){
@@ -2937,14 +2975,7 @@ function isTvKioskUser(user){
 }
 async function loadBootstrapData(){
   me=await fetchJSON('/auth/session');localStorage.setItem('me',JSON.stringify(me));
-  if(isTvKioskUser(me)){
-    usersDir = await fetchJSON('/users');
-    window.planningTeams = await fetchJSON('/teams');
-    projects = await fetchJSON('/projects');
-    window.usersDir = usersDir;
-    window.projects = projects;
-    return;
-  }
+  if(isTvKioskUser(me))return; // TV refresh loads its own data and reports failures without leaving the display.
   usersDir = await fetchJSON("/users");
   window.planningTeams=await fetchJSON('/teams');
   projects = await fetchJSON("/projects");
