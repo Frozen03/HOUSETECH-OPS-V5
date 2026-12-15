@@ -6,7 +6,7 @@
   invoice:['Račun','Izberi izvedena dela in porabljeni material iz projekta ali vnesi postavke. Pred izdajo preveri prejemnika in datum storitve.'],
   advance:['Avansni račun','Izberi podlago in vnesi znesek avansa ali pripravi postavke ročno oziroma iz prilog.'],
   credit:['Dobropis','Izberi originalni račun in pripravi postavke za dobropis. Ročno ali z AI lahko dopolniš obseg in razlog popravka.'],
-  internal:['Interni obračun','Pripravi obračun projekta ali ljudi za izbrano obdobje. Na voljo sta tudi ročni vnos in priprava iz prilog.']
+  internal:['Obračun','Pripravi obračun projekta ali ljudi za izbrano obdobje. Na voljo sta tudi ročni vnos in priprava iz prilog.']
  };
  let api,lastType='',generation=0,running=false,planRunning=false,currentDoc={};
  function sourceDoc(){return api.documents().find(d=>d.id===$('builderSourceSelect').value);}

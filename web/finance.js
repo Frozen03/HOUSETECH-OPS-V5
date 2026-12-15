@@ -6,7 +6,7 @@
     ["offer","Ponudba"],
     ["proforma","Predračun"],
     ["advance","Avansni račun"],
-    ["internal","Interni obračun"],
+    ["internal","Obračun"],
     ["invoice","Račun"],
     ["credit","Dobropis"]
   ];
@@ -583,7 +583,7 @@
     const yearFilter=$('#docFilterYear'),year=yearFilter.value||'all';yearFilter.innerHTML='<option value="all">Vsa leta</option>'+[...new Set([String(new Date().getFullYear()),...state.docs.map(d=>String(d.date||'').slice(0,4)).filter(y=>/^\d{4}$/.test(y))])].sort().reverse().map(y=>`<option value="${y}">${y}</option>`).join('');yearFilter.value=year;
     if((state.docsFocus||"all")==="settlement"){
       const rows=(state.settlements||[]).slice();
-      $("#docsBody").innerHTML=rows.map(s=>`<tr><td>${esc(s.createdAt?new Date(s.createdAt).toLocaleDateString("sl-SI"):s.from||"")}</td><td><span class="pill">Obračun</span></td><td><b>${esc(s.number||s.id||"")}</b></td><td>${esc(s.title||"")}</td><td>${esc((s.from||"")+" – "+(s.to||""))}</td><td><span class="pill">Shranjeno</span></td><td class="num">${money(s.totals?.gross??s.totals?.net??0)}</td><td></td></tr>`).join("")||`<tr><td colspan="8" class="muted">Ni obračunov.</td></tr>`;
+      $("#docsBody").innerHTML=rows.map(s=>`<tr><td>${esc(s.createdAt?new Date(s.createdAt).toLocaleDateString("sl-SI"):s.from||"")}</td><td><span class="pill">Obračun</span></td><td><b>${esc(s.number||s.id||"")}</b></td><td>${esc(s.title||"")}</td><td>${esc((s.from||"")+" – "+(s.to||""))}</td><td><span class="pill">Shranjeno</span></td><td class="num">${money(s.totals?.gross??s.totals?.net??0)}</td><td></td></tr>`).join("")||`<tr><td colspan="8" class="muted">Ni obračunov. <button type="button" class="btn btn-primary" data-new-document="internal">+ Nov dokument</button></td></tr>`;
       return;
     }
     let list = state.docs.slice().reverse();if(year!=='all')list=list.filter(d=>String(d.date||'').startsWith(year+'-'));
@@ -598,7 +598,7 @@
       <td>${esc(d.customer?.name || "")}</td><td>${esc(d.project || "")}</td><td>${statusPill(d)}</td><td class="num"><b>${money(signForDoc(d)*toNum(d.totals?.gross))}</b></td>
       <td class="num"><button class="icon-btn" data-edit="${d.id}" title="Uredi"><i class="fa-solid fa-pen"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button>${normalizeType(d.type)!=="invoice"?`<button class="btn" data-chain="advance" data-doc="${d.id}" type="button">Avans</button>`:""}${normalizeType(d.type)==='offer'?`<button class="btn" data-chain="proforma" data-doc="${d.id}" type="button">Predračun</button>`:''}${!["invoice","credit"].includes(normalizeType(d.type))?`<button class="btn" data-chain="invoice" data-doc="${d.id}" type="button">Pretvori v račun</button>`:""}<button class="btn" data-chain="credit" data-doc="${d.id}" type="button">Dobropis</button><button class="icon-btn" data-paid="${d.id}" title="Plačano"><i class="fa-solid fa-check"></i></button></td>
     </tr>`).join(""):`<tr><td colspan="8" class="docs-empty"><b>Ni dokumentov</b><button type="button" class="btn btn-primary" id="docsEmptyNew">+ Nov dokument</button></td></tr>`;
-    $("#docsEmptyNew")?.addEventListener("click",()=>{resetBuilder();switchView("builder");});
+    $("#docsEmptyNew")?.addEventListener("click",()=>{if(state.items.some(i=>String(i.desc||"").trim())&&!confirm("Odpreš nov dokument? Trenutni osnutek bo zamenjan."))return;resetBuilder(state.docsFocus==="settlement"?"internal":state.docsFocus==="all"?"":state.docsFocus);switchView("builder");});
     const filtersOn=["docFilterYear","docFilterType","docFilterStatus","docFilterCustomer","docFilterProject"].some(id=>$("#"+id)&&$("#"+id).value&&$("#"+id).value!=="all");
     $("#docFiltersClear")?.classList.toggle("hidden", !filtersOn);
     $("#docSearchClear")?.classList.toggle("hidden", !String($("#docSearch")?.value||"").trim());
@@ -938,7 +938,7 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
     window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView});
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);
-    document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder(create.dataset.newDocument || (currentView==='docs' ? (state.docsFocus==='settlement'?'internal':state.docsFocus) : ''));switchView('builder');scheduleDraft();}});
+    document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder(create.dataset.newDocument || "");switchView('builder');scheduleDraft();}});
     $('#builderApplyAdvances').onclick=async()=>{try{const result=await fetchJSON('/finance/v5/advance-preview',{method:'POST',body:collectForm()});state.items=result.items;formDoc={...formDoc,advanceDocIds:result.advanceDocIds,advancesConfirmed:false};renderItems();scheduleDraft();toast('Izbrani avansi so prikazani kot ločene odbitne postavke.');}catch(e){toast(e.message,true);}};
     window.HTV5.init({fetchJSON,toast,customers:()=>state.customers,reload:loadAll,openDocument:doc=>{editingDocId=doc.id;formDoc={...emptyDoc(),...doc};state.items=doc.items.map(i=>({...i}));if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
     window.HTDocumentWorkflow.init({fetchJSON,toast,documents:()=>state.docs,chain:(id)=>chainDocument(id,'invoice'),projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
