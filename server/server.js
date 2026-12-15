@@ -2362,6 +2362,28 @@ function siHolidays(year){
   return Array.from(H).sort().map(d => ({ date: d, name: "Praznik" }));
 }
 
+
+const collectiveLeave=require('./collective-leave');
+const collectiveAdmin=requireRole(['Owner','CEO']);
+function collectiveGroups(){const groups=new Map();for(const row of leaves){if(row.collectiveId&&row.collectiveGroup)groups.set(row.collectiveId,row.collectiveGroup);}return [...groups.values()];}
+app.get('/collective-leaves',authRequired,collectiveAdmin,(req,res)=>res.json({groups:collectiveGroups(),people:Object.entries(users).filter(([,u])=>collectiveLeave.eligible(u)).map(([email,u])=>({email,name:u.name||email})),teams:teams.map(t=>({id:t.id,name:t.name,members:t.members||[]}))}));
+function saveCollective(req,res){
+ try{
+ const body=req.body||{},id=req.params.id||crypto.randomUUID();
+ if(req.params.id&&!collectiveGroups().some(g=>g.id===id))return res.status(404).json({error:'Kolektivni dopust ne obstaja.'});
+ if(!validDate(body.from)||!validDate(body.to)||body.to<body.from||(Date.parse(body.to)-Date.parse(body.from))/86400000>366)return res.status(400).json({error:'Neveljavno obdobje.'});
+ const hol=new Set();for(let y=Number(body.from.slice(0,4));y<=Number(body.to.slice(0,4));y++){const stored=holidays.filter(h=>String(h.date).startsWith(String(y)));for(const h of (stored.length?stored:siHolidays(y)))hol.add(h.date);}
+ const result=collectiveLeave.prepare(body,{users,leaves,holidays:hol,plan:readPlanRange(body.from,body.to),id,actor:req.user.email,uuid:()=>crypto.randomUUID(),now:Date.now()});
+ if(result.conflicts.length&&body.confirmConflicts!==true)return res.status(409).json({error:'Obstoječi plan vsebuje delo za izbrane zaposlene.',code:'COLLECTIVE_PLAN_CONFLICT',conflicts:result.conflicts});
+ const next=leaves.filter(l=>l.collectiveId!==id).concat(result.rows.map((r,i)=>i===0?{...r,collectiveGroup:result.group}:r));
+ writeJSON(P.leaves,next);leaves=next;
+ res.json({group:result.group,count:result.rows.length,skipped:result.skipped,conflicts:result.conflicts});
+ }catch(e){res.status(400).json({error:e.message});}
+}
+app.post('/collective-leaves',authRequired,collectiveAdmin,saveCollective);
+app.put('/collective-leaves/:id',authRequired,collectiveAdmin,saveCollective);
+app.delete('/collective-leaves/:id',authRequired,collectiveAdmin,(req,res)=>{if(!collectiveGroups().some(g=>g.id===req.params.id))return res.status(404).json({error:'Kolektivni dopust ne obstaja.'});const next=leaves.filter(l=>l.collectiveId!==req.params.id);writeJSON(P.leaves,next);leaves=next;res.json({ok:true});});
+
 app.post("/leaves", authRequired, (req, res) => {
   if (noLeave(req.user)) return res.status(403).json({error:'Študenti in sodelavci s.p. ne morejo oddati dopusta ali bolniške.'});
   const { type, from, to, reason } = req.body || {};
@@ -2379,7 +2401,7 @@ app.get("/leaves", authRequired, (req, res) => {
   let list = leaves.filter(l=>teamAccess.person(req.user,l.email));
   if (status) list = list.filter(l => l.status === status);
   list.sort((a,b)=> b.ts - a.ts);
-  res.json(list);
+  res.json(list.map(({collectiveGroup,...row})=>row));
 });
 
 app.patch("/leaves/:id", authRequired, requireRole(["Owner","CEO","vodja"]), (req,res) => {
@@ -2390,6 +2412,8 @@ app.patch("/leaves/:id", authRequired, requireRole(["Owner","CEO","vodja"]), (re
   const i = leaves.findIndex(l => l.id === id);
   if (i === -1) return res.status(404).json({ error: "Ni proĹˇnje" });
   if(!teamAccess.person(req.user,leaves[i].email))return res.status(403).json({error:'Odsotnost ne pripada tvoji ekipi.'});
+  if(leaves[i].collectiveId)return res.status(400).json({error:'Kolektivni dopust uredi kot skupino.'});
+  if(status==='approved'&&leaves.some((l,j)=>j!==i&&l.collectiveId&&l.email===leaves[i].email&&l.status==='approved'&&l.from<=(leaves[i].to||leaves[i].from)&&(l.to||l.from)>=leaves[i].from))return res.status(409).json({error:'Obdobje se prekriva s kolektivnim dopustom.'});
   leaves[i].status = status;
   leaves[i].moderatedBy = req.user.email;
   leaves[i].moderatedTs = Date.now();

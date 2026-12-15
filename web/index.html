@@ -1395,7 +1395,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
       <div><h2 class="text-lg font-semibold"><i class="fas fa-umbrella-beach mr-2 text-blue-500"></i>Odsotnosti</h2><p>Pregled odsotnosti in obravnava prošenj.</p></div>
       <div class="leaves-toolbar"><button id="leavesNewRequest" type="button" class="btn btn-primary" onclick="openLeaveRequest('leave')">Prošnja za dopust</button><button id="leavesRefresh" type="button" class="btn btn-outline">Osveži</button></div>
     </div>
-    <div class="leaves-summary" aria-label="Povzetek prošenj"><div><span>V obravnavi</span><strong id="leavesPendingCount">0</strong></div><div><span>Odobreno</span><strong id="leavesApprovedCount">0</strong></div><div><span>Zavrnjeno</span><strong id="leavesRejectedCount">0</strong></div></div>
+    <div id="collectivePanel" class="hidden mb-4"><button id="collectiveNew" type="button" class="btn btn-primary">+ Kolektivni dopust</button><div id="collectiveGroups" class="space-y-2 mt-3"></div></div><div class="leaves-summary" aria-label="Povzetek prošenj"><div><span>V obravnavi</span><strong id="leavesPendingCount">0</strong></div><div><span>Odobreno</span><strong id="leavesApprovedCount">0</strong></div><div><span>Zavrnjeno</span><strong id="leavesRejectedCount">0</strong></div></div>
     <div class="leaves-filters">
       <label for="leavesStatusFilter">Status<select id="leavesStatusFilter"><option value="">Vsi statusi</option><option value="pending">V obravnavi</option><option value="approved">Odobreno</option><option value="rejected">Zavrnjeno</option></select></label>
       <label for="leavesTypeFilter">Vrsta<select id="leavesTypeFilter"><option value="">Dopust in bolniška</option><option value="leave">Dopust</option><option value="sick">Bolniška</option></select></label>
@@ -1415,6 +1415,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 
   
  <!-- ===== Poročila ===== -->
+<dialog id="collectiveDialog" class="project-edit-dialog" style="width:min(760px,94vw);max-height:90vh;overflow:auto;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:16px;padding:20px"><form id="collectiveForm"><h2 class="text-xl font-bold mb-3">Kolektivni dopust</h2><label>Naziv<input id="collectiveTitle" required maxlength="150"></label><div class="grid grid-cols-2 gap-3 my-3"><label>Od<input id="collectiveFrom" type="date" required></label><label>Do<input id="collectiveTo" type="date" required></label></div><div class="flex gap-2 flex-wrap mb-3"><button type="button" class="btn btn-outline" id="collectiveAll">Izberi vse zaposlene</button><button type="button" class="btn btn-outline" id="collectiveNone">Počisti izbor</button><select id="collectiveTeam"><option value="">Dodaj ekipo</option></select></div><div id="collectivePeople" style="display:grid;gap:8px;max-height:300px;overflow:auto"></div><p class="text-sm my-3" style="color:var(--muted)">Vikendi in prazniki se izključijo samodejno. Pri izbranih zaposlenih lahko navedeš datume izjem (YYYY-MM-DD, ločeno z vejico).</p><p id="collectiveError" role="alert" style="color:var(--danger)"></p><div class="flex gap-2 justify-end mt-4"><button type="button" class="btn btn-outline" id="collectiveCancel">Prekliči</button><button type="submit" class="btn btn-primary" id="collectiveSave">Potrdi dopust</button></div></form></dialog>
 <section id="tab-reports" class="hidden section-center">
   <div class="card">
     <!-- Export gumbi zgoraj – enako kot pri Dnevnikih -->
@@ -7342,7 +7343,7 @@ function renderLeavesRows(){
   const manager=(me?.roles||[]).some(role=>['Owner','CEO','vodja'].includes(role));
   table.innerHTML=visibleRows.map(row=>`<tr class="leave-row">
     <td class="leave-person" data-label="Zaposleni"><strong>${escapeHtml(row.name||row.email)}</strong><small>${escapeHtml(row.email||'')}</small></td>
-    <td data-label="Vrsta">${row.type==='leave'?'Dopust':'Bolniška'}</td>
+    <td data-label="Vrsta">${row.collectiveId?'Kolektivni dopust':row.type==='leave'?'Dopust':'Bolniška'}</td>
     <td class="leave-period" data-label="Obdobje"><span>${leaveDateLabel(row.from)}</span><span>do ${leaveDateLabel(row.to||row.from)}</span></td>
     <td class="leave-reason" data-label="Opomba">${escapeHtml(row.reason||'—')}</td>
     <td data-label="Status"><span class="leave-status leave-status-${['pending','approved','rejected'].includes(row.status)?row.status:'pending'}">${labels[row.status]||'V obravnavi'}</span></td>
@@ -7367,11 +7368,40 @@ async function refreshLeavesPanel(){
   const people=[...new Map(leavesPanelRows.map(row=>[row.email,row.name||row.email])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
   select.innerHTML='<option value="">Vsi zaposleni</option>'+people.map(([email,name])=>`<option value="${escapeHtml(email)}">${escapeHtml(name)}</option>`).join('');select.value=people.some(([email])=>email===previous)?previous:'';
   renderLeavesRows();
+  refreshCollectivePanel().catch(e=>toast(e.message,true));
 }
 async function setLeaveStatus(id,status){
   try{await fetchJSON('/leaves/'+encodeURIComponent(id),{method:'PATCH',body:{status}});toast(status==='approved'?'Prošnja je odobrena.':'Prošnja je zavrnjena.');await Promise.allSettled([refreshLeavesPanel(),refreshAuthKpis(),refreshLeavesBadge()]);}
   catch(error){toast(error.message||'Sprememba statusa ni uspela.',true);}
 }
+
+
+let collectiveData={people:[],groups:[],teams:[]},collectiveEditing=null;
+const collectiveEl=id=>document.getElementById(id);
+async function refreshCollectivePanel(){
+ const allowed=isOwnerOrCeo();collectiveEl('collectivePanel').classList.toggle('hidden',!allowed);if(!allowed)return;
+ collectiveData=await fetchJSON('/collective-leaves');const root=collectiveEl('collectiveGroups');root.replaceChildren();
+ for(const group of collectiveData.groups){const row=document.createElement('div');row.className='card flex items-center justify-between gap-2 flex-wrap';const label=document.createElement('span');label.textContent=group.title+' · '+group.from+' – '+group.to+' · '+group.people.length+' oseb';row.append(label);
+ for(const [label,action] of [['Uredi',()=>openCollective(group)],['Prekliči dopust',async()=>{if(!confirm('Prekličem celoten kolektivni dopust?'))return;try{await fetchJSON('/collective-leaves/'+encodeURIComponent(group.id),{method:'DELETE'});await refreshLeavesPanel();await refreshAuthKpis();}catch(e){toast(e.message,true);}}]]){const b=document.createElement('button');b.type='button';b.className='btn btn-outline';b.textContent=label;b.onclick=action;row.append(b);}root.append(row);}
+}
+function openCollective(group=null){
+ collectiveEditing=group?.id||null;collectiveEl('collectiveTitle').value=group?.title||'';collectiveEl('collectiveFrom').value=group?.from||leaveToday();collectiveEl('collectiveTo').value=group?.to||leaveToday();collectiveEl('collectiveError').textContent='';
+ const root=collectiveEl('collectivePeople');root.replaceChildren();
+ for(const p of collectiveData.people){const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--border);padding:10px;border-radius:10px';const check=document.createElement('input');check.type='checkbox';check.value=p.email;check.checked=group?group.people.includes(p.email):true;check.style.cssText='width:18px;height:18px;min-height:18px';const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:8px;flex:1';label.append(check,document.createTextNode(p.name));const dates=document.createElement('input');dates.placeholder='Datumi izjem';dates.value=(group?.exceptions?.[p.email]||[]).join(', ');dates.style.cssText='width:min(260px,100%)';dates.disabled=!check.checked;check.onchange=()=>dates.disabled=!check.checked;row.append(label,dates);root.append(row);}
+ const team=collectiveEl('collectiveTeam');team.replaceChildren(new Option('Dodaj ekipo',''));for(const t of collectiveData.teams)team.add(new Option(t.name,t.id));collectiveEl('collectiveDialog').showModal();
+}
+function collectiveSelect(predicate){for(const c of collectiveEl('collectivePeople').querySelectorAll('input[type=checkbox]')){c.checked=predicate(c);c.onchange();}}
+collectiveEl('collectiveAll').onclick=()=>collectiveSelect(()=>true);
+collectiveEl('collectiveNone').onclick=()=>collectiveSelect(()=>false);
+collectiveEl('collectiveTeam').onchange=e=>{const t=collectiveData.teams.find(t=>t.id===e.target.value);if(t)collectiveSelect(c=>c.checked||t.members.includes(c.value));e.target.value='';};
+collectiveEl('collectiveNew').onclick=()=>openCollective();
+collectiveEl('collectiveCancel').onclick=()=>collectiveEl('collectiveDialog').close();
+collectiveEl('collectiveForm').onsubmit=async e=>{e.preventDefault();const button=collectiveEl('collectiveSave');if(button.disabled)return;button.disabled=true;const error=collectiveEl('collectiveError');error.textContent='';
+ const body={title:collectiveEl('collectiveTitle').value,from:collectiveEl('collectiveFrom').value,to:collectiveEl('collectiveTo').value,people:[],exceptions:{}};
+ for(const row of collectiveEl('collectivePeople').children){const [check,dates]=row.querySelectorAll('input');if(check.checked){body.people.push(check.value);body.exceptions[check.value]=dates.value.split(',').map(s=>s.trim()).filter(Boolean);}}
+ const url='/collective-leaves'+(collectiveEditing?'/'+encodeURIComponent(collectiveEditing):''),method=collectiveEditing?'PUT':'POST';
+ try{let result;try{result=await fetchJSON(url,{method,body,toastError:false});}catch(err){if(err.status!==409||!confirm('V obdobju obstaja planirano delo. Potrdi dopust brez brisanja plana?'))throw err;result=await fetchJSON(url,{method,body:{...body,confirmConflicts:true}});}collectiveEl('collectiveDialog').close();toast('Kolektivni dopust shranjen: '+result.count+' dni. Že evidentiranih: '+result.skipped.length);await refreshLeavesPanel();await refreshAuthKpis();}catch(err){error.textContent=err.message;}finally{button.disabled=false;}
+};
 
 /* ===== Leaves badge (pending) ===== */
 async function refreshLeavesBadge(){
