@@ -6,7 +6,7 @@
         <img src="./img/logo.png" alt="HOUSETECH" />
         <div><div class="brand-name">HOUSETECH</div><div class="brand-sub">Manager PRO</div></div>
       </div>
-      <button id="financeMenuToggle" class="btn" type="button" aria-controls="sideNav" aria-expanded="false"><i class="fa-solid fa-bars"></i> Meni</button><nav id="sideNav" class="nav" aria-label="Manager PRO"><button type="button" class="nav-btn active" data-view="dashboard" title="Pregled" aria-label="Pregled"><i class="fa-solid fa-chart-line"></i><span>Pregled</span></button><button type="button" class="nav-btn" data-view="fleet" title="Vozila in GPS" aria-label="Vozila in GPS"><i class="fa-solid fa-truck"></i><span>Vozila in GPS</span></button><button type="button" class="nav-btn" data-view="projects" title="Projekti" aria-label="Projekti"><i class="fa-solid fa-diagram-project"></i><span>Projekti</span></button><button type="button" class="nav-btn" data-view="business" title="Poslovanje" aria-label="Poslovanje"><i class="fa-solid fa-briefcase"></i><span>Poslovanje</span></button><button type="button" class="nav-btn" data-view="team" title="Ekipa" aria-label="Ekipa"><i class="fa-solid fa-people-group"></i><span>Ekipa</span></button><details class="nav-sub" id="adminSub"><summary class="nav-btn" title="Admin"><i class="fa-solid fa-user-shield"></i><span>Admin</span></summary><div class="nav-flyout"><button class="nav-sub-btn" type="button" data-view="users">Uporabniki</button><button class="nav-sub-btn" type="button" data-view="teams">Ekipe</button></div></details></nav>
+      <button id="financeMenuToggle" class="btn" type="button" aria-controls="sideNav" aria-expanded="false"><i class="fa-solid fa-bars"></i> Meni</button><nav id="sideNav" class="nav" aria-label="Manager PRO"><button type="button" class="nav-btn active" data-view="dashboard" title="Pregled" aria-label="Pregled"><i class="fa-solid fa-chart-line"></i><span>Pregled</span></button><button type="button" class="nav-btn" data-view="fleet" title="Vozila in GPS" aria-label="Vozila in GPS"><i class="fa-solid fa-truck"></i><span>Vozila in GPS</span></button><button type="button" class="nav-btn" data-view="projects" title="Projekti" aria-label="Projekti"><i class="fa-solid fa-diagram-project"></i><span>Projekti</span></button><button type="button" class="nav-btn" data-view="business" title="Poslovanje" aria-label="Poslovanje"><i class="fa-solid fa-briefcase"></i><span>Poslovanje</span></button><details class="nav-sub" id="adminSub"><summary class="nav-btn" title="Admin"><i class="fa-solid fa-user-shield"></i><span>Admin</span></summary><div class="nav-flyout"><button class="nav-sub-btn" type="button" data-view="users">Uporabniki</button><button class="nav-sub-btn" type="button" data-view="teams">Ekipe</button></div></details></nav>
       <div class="sidebar-foot">
 <div class="nav-group">Aplikacije</div>
 <a class="nav-btn" href="./index.html" title="Evidenca" aria-label="Evidenca"><i class="fa-solid fa-clipboard-list"></i><span>Evidenca</span></a>
@@ -23,29 +23,13 @@
 <section id="view-fleet" class="view"><article class="panel"><div class="panel-head"><h2>Vozila in GPS</h2><span class="pill">V pripravi</span></div><p class="muted">GPS sledilniki še niso povezani.</p></article></section>
 <section id="view-projects" class="view"><article class="panel"><div class="panel-head"><h2>Projekti</h2><a class="btn" href="./index.html">Odpri Evidenco</a></div><div id="projectList" class="compact-list"></div></article></section>
 <section id="view-business" class="view"><article class="panel"><h2>Poslovanje</h2><p class="muted">Finančni podatki so na voljo v Finance PRO.</p><a class="btn btn-primary" href="./Finance.html">Odpri Finance PRO</a></article></section>
-<section id="view-team" class="view"><article class="panel"><h2>Ekipa</h2><p class="muted">Upravljanje ekip je v Admin panelu.</p><button class="btn" data-go="teams">Odpri ekipe</button></article></section>
+
 <section id="view-admin" class="view"><section id="tab-admin" class="manager-admin">
     <div class="admin-page-switch" role="group" aria-label="Admin pregled"><button type="button" class="btn btn-primary" id="adminUsersTab" onclick="adminShowPage('users')">Uporabniki</button><button type="button" class="btn btn-outline" id="adminTeamsTab" onclick="adminShowPage('teams')">Ekipe</button></div>
     <div class="admin-columns">
       <div class="panel admin-users-panel">
         <h2 class="text-lg font-semibold mb-3"><i class="fas fa-users-cog mr-2 text-blue-500"></i>Uporabniki</h2>
-        <div class="admin-user-form grid grid-cols-1 md:grid-cols-4 gap-2 mb-3">
-          <input id="admUserEmail" placeholder="email@domena.si" />
-          <input id="admUserName" placeholder="Ime in priimek" />
-          <div class="admin-user-roles flex flex-wrap gap-2 text-sm">
-            <label><input id="roleOwner" type="checkbox" class="mr-1">Owner</label>
-            <label><input id="roleCEO" type="checkbox" class="mr-1">CEO</label>
-            <label><input id="roleManager" type="checkbox" class="mr-1">vodja</label>
-            <label><input id="roleEmployee" type="checkbox" class="mr-1">zaposlen</label>
-            <label><input id="roleStudent" type="checkbox" class="mr-1">študent</label>
-            <label><input id="roleContractor" type="checkbox" class="mr-1">s.p. / zunanji sodelavec</label>
-            <label><input id="roleTV" type="checkbox" class="mr-1">TV</label>
-            <label><input id="roleTvZaslon" type="checkbox" class="mr-1">TV zaslon</label>
-            <label><input id="roleAccountant" type="checkbox" class="mr-1">računovodja</label>
-          </div>
-          <button id="admAddUser" class="btn btn-primary"><i class="fas fa-user-plus"></i> Shrani</button>
-        </div>
-        <ul id="admUserList" class="space-y-2 text-sm"></ul>
+        <div class="manager-user-toolbar"><label class="field"><span>Iskanje uporabnikov</span><input id="admUserSearch" type="search" placeholder="Ime, e-pošta ali vloga"></label><button id="admNewUser" class="btn btn-primary" type="button"><i class="fa-solid fa-user-plus"></i> Dodaj uporabnika</button></div><ul id="admUserList" class="space-y-2 text-sm"></ul>
       </div>
       <div class="panel admin-teams-panel">
         <div class="admin-teams-heading"><div><h2 class="text-lg font-semibold"><i class="fas fa-people-group mr-2 text-blue-500"></i>Ekipe</h2><p>Vodja, člani in projekti posamezne ekipe.</p></div><button type="button" class="btn btn-primary" onclick="openTeamEditor()">+ Dodaj ekipo</button></div>
@@ -66,4 +50,20 @@
     </div>
     <footer class="project-edit-footer"><button type="button" class="btn btn-outline" onclick="closeTeamEditor()">Prekliči</button><button id="teamEditSave" type="submit" class="btn btn-primary">Shrani ekipo</button></footer>
   </form>
-</dialog></body></html>
+</dialog><dialog id="admUserDialog" class="manager-user-dialog"><form id="admUserForm"><div class="panel-head"><div><div class="eyebrow">Admin / Uporabniki</div><h2 id="admEditorTitle">Dodaj uporabnika</h2></div></div><div class="manager-editor-fields">
+          <label class="field"><span>E-poštni naslov</span><input id="admUserEmail" type="email" placeholder="email@domena.si" required></label>
+          <label class="field"><span>Ime in priimek</span><input id="admUserName" placeholder="Ime in priimek" required></label>
+          <div class="admin-user-roles flex flex-wrap gap-2 text-sm">
+            <label><input id="roleOwner" type="checkbox" class="mr-1">Owner</label>
+            <label><input id="roleCEO" type="checkbox" class="mr-1">CEO</label>
+            <label><input id="roleManager" type="checkbox" class="mr-1">vodja</label>
+            <label><input id="roleEmployee" type="checkbox" class="mr-1">zaposlen</label>
+            <label><input id="roleStudent" type="checkbox" class="mr-1">študent</label>
+            <label><input id="roleContractor" type="checkbox" class="mr-1">s.p. / zunanji sodelavec</label>
+            <label><input id="roleTV" type="checkbox" class="mr-1">TV</label>
+            <label><input id="roleTvZaslon" type="checkbox" class="mr-1">TV zaslon</label>
+            <label><input id="roleAccountant" type="checkbox" class="mr-1">računovodja</label>
+          </div>
+          <div class="manager-editor-actions"><button id="admCancelUser" class="btn" type="button">Prekliči</button><button id="admAddUser" class="btn btn-primary" type="submit"><i class="fas fa-check"></i> Shrani uporabnika</button></div>
+        </div>
+        <p id="admEditorError" role="alert" hidden></p></form></dialog></body></html>
