@@ -1,0 +1,26 @@
+[
+  {
+    "id": "standard",
+    "netCents": 10000,
+    "rateBasisPoints": 2200,
+    "vatCents": 2200
+  },
+  {
+    "id": "reduced",
+    "netCents": 10000,
+    "rateBasisPoints": 950,
+    "vatCents": 950
+  },
+  {
+    "id": "rounding",
+    "netCents": 5,
+    "rateBasisPoints": 2200,
+    "vatCents": 1
+  },
+  {
+    "id": "credit",
+    "netCents": -5,
+    "rateBasisPoints": 2200,
+    "vatCents": -1
+  }
+]
