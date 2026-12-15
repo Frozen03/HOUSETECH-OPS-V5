@@ -26,12 +26,12 @@
   document.querySelectorAll('[name="documentMode"]').forEach(r=>r.checked=r.value===selected);
   $('builderPreparationQuestions').textContent=(doc.preparationQuestions||[]).join(' ');$('preparationTitle').textContent=definition[0];$('preparationHelp').textContent=definition[1];
   const sourceBased=['credit','advance','invoice'].includes(type),planned=['offer','proforma'].includes(type);
-  $('documentPreparation').classList.toggle('hidden',selected!=='auto'||(sourceBased&&type!=='invoice')||planned);
+  $('documentPreparation').classList.toggle('hidden',type!=='internal'&&(selected!=='auto'||(sourceBased&&type!=='invoice')||planned));
   $('builderPlanPreparation').classList.toggle('hidden',selected!=='auto'||!planned);
   $('documentAutoDescription').textContent=planned?'Uporabim spisek načrtovanih del ali PZI.':type==='internal'?'Uporabim projekte ali ljudi.':sourceBased?'Uporabim obstoječi dokument.':'Uporabim izvedena dela iz projekta.';
   $('builderSourceDocument').classList.toggle('hidden',selected!=='auto'||!sourceBased);
   $('builderAI').classList.toggle('hidden',selected!=='ai');
-  $('builderEditor').classList.toggle('hidden',selected!=='manual'&&!api.hasItems());
+  $('builderEditor').classList.toggle('hidden',type==='internal'||(selected!=='manual'&&!api.hasItems()));
   $('builderReferenceField').classList.toggle('hidden',type!=='credit');
   $('builderDueField').classList.toggle('hidden',['credit','internal','advance'].includes(type));
   $('builderPaidField').hidden=type!=='advance';$('builderPaidField').classList.toggle('hidden',type!=='advance');document.querySelector('.builder-days')?.classList.toggle('hidden',type==='advance');

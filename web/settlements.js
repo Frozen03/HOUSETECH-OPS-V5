@@ -54,7 +54,7 @@
       ['settleFrom','settleTo','settlePerson'].forEach(id=>$(id).onchange=invalidate);
       $('settleAllObjects').onchange=()=>{$('settleObjects').classList.toggle('hidden',$('settleAllObjects').checked);invalidate();};
       $('settleObjects').onchange=invalidate;
-      $('settleBuild').onclick=()=>busy(async()=>{if(await preview())api.useItems(draft);});
+      $('settleBuild').onclick=()=>busy(async()=>{if(await preview()&&$('docType').value!=='internal')api.useItems(draft);});
       $('settleAnalyzeAI').onclick=()=>busy(async()=>{if(!draft||draft.kind!=='projects')throw new Error('Najprej pripravi projektne postavke.');const result=await api.fetchJSON('/finance/v5/journal-analysis',{method:'POST',body:{jobIds:[...new Set(draft.work.map(w=>w.jobId))],useAI:true}});workOverrides=result.items;workPrices={};workQuantities={};$('settleAIConfirmed').checked=false;await preview();});
       $('settleAIConfirmed').onchange=()=>busy(preview);
 
@@ -72,6 +72,7 @@
       if(!people&&$('settleKind').value!=='projects'){$('settleKind').value='projects';toggleKind();}
       $('settleAnalyzeAI').classList.toggle('hidden',$('settleKind').value==='people');if(draft)render();
     },
+    async open(id,download=false){await busy(async()=>{saved=await api.fetchJSON('/finance/work-settlements/'+encodeURIComponent(id));draft=saved;render();if(download)await pdf();});},
     async load(){options=await api.fetchJSON('/finance/work-settlements/options');
       $('settleProject').innerHTML='<option value="">Vsi projekti</option>'+options.projects.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
       $('settlePerson').innerHTML='<option value="">Vsi ljudje</option>'+options.people.map(p=>`<option value="${esc(p.email)}">${esc(p.name)}${p.contractor?' · s.p.':''}</option>`).join('');
