@@ -515,7 +515,7 @@ body.tv-kiosk-active #appRoot{display:none !important}
 body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 </style>
 <link rel="stylesheet" href="./day-theme.css">
-<script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script><script src="./missing-journals.js"></script>
+<script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script>
 </head>
 <body>
 <!-- Toast obvestilo o shranjevanju -->
@@ -544,8 +544,6 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
   </div>
   <!-- vrstica z informacijami o prijavljenem -->
   <p id="authInfo" class="text-sm mb-4" style="color:var(--muted)"></p>
-  <div id="journalAlertPreviewControls" class="journal-alert-preview-controls hidden"><strong>Lokalni predogled opozoril</strong><p>Izmišljeni primeri, ki se ne shranjujejo in niso na voljo online.</p><div><button type="button" class="btn btn-outline" onclick="previewJournalAlerts('personal')">Opozorilo sodelavcu</button><button type="button" class="btn btn-outline" onclick="previewJournalAlerts('organization')">Pregled CEO / Owner</button><button type="button" id="journalAlertPreviewClose" class="btn btn-outline hidden" onclick="closeJournalAlertPreview()">Zapri predogled</button></div></div>
-  <details id="missingJournalAlert" class="missing-journal-alert hidden" open><summary id="missingJournalTitle">Neoddani dnevniki</summary><p id="missingJournalDemo" class="hidden">TESTNI PREDOGLED – izmišljeni podatki</p><p id="missingJournalInfo"></p><ul id="missingJournalList"></ul><button type="button" id="missingJournalAction" class="btn btn-primary" onclick="openJournalReminder()">Vpiši dnevnik</button><button type="button" class="btn btn-outline" onclick="refreshMissingJournalAlert(true)">Osveži prikaz</button></details><details id="dismissedJournalAlerts" class="journal-dismissed-panel hidden"><summary id="dismissedJournalTitle">Prezrta opozorila</summary><ul id="dismissedJournalList"></ul></details>
   <div id="testRolePanel" class="hidden mb-4" style="border:1px solid var(--border);border-radius:12px;padding:12px">
     <label for="testRoleSelect" class="text-sm font-semibold">Testiranje vlog</label>
     <select id="testRoleSelect" onchange="switchTestRole(this)" style="width:100%;margin-top:8px;font-size:16px">
@@ -2878,7 +2876,6 @@ async function switchTestRole(select){
 }
 function showAppAfterLogin(){
   if(isTvKioskUser(me)) return;
-  document.getElementById('journalAlertPreviewControls')?.classList.toggle('hidden',!me?.canPreviewJournalAlerts);
   document.getElementById('testRolePanel')?.classList.toggle('hidden',!me?.canTestRoles);
   document.getElementById('testRoleSelect').value=me?.testRole||'';
   document.getElementById('testRoleNotice').textContent=me?.testRole
@@ -2925,8 +2922,6 @@ function showLoggedOut(){
   document.body?.classList.remove('tv-kiosk-active');
   const kiosk=document.getElementById('tvKiosk');
   if(kiosk){kiosk.classList.add('hidden');kiosk.hidden=true;}
-  document.getElementById('missingJournalAlert')?.classList.add('hidden');
-  document.getElementById('journalAlertPreviewControls')?.classList.add('hidden');
   document.getElementById('testRolePanel')?.classList.add('hidden');
   document.getElementById('myHoursPanel')?.classList.add('hidden');
   document.getElementById('Prijava')?.classList.remove('hidden');
@@ -7278,7 +7273,6 @@ function openMaterialFromAlert(){
 
 async function refreshAuthKpis(){
   if(!accessToken || isTvKioskUser(me)) return;
-  refreshMissingJournalAlert();
 
   // uporabi filter 'Moje ure' (če obstaja); drugače 5->5
   let fEl=document.getElementById('mhFrom'), tEl=document.getElementById('mhTo');
