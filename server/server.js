@@ -173,9 +173,9 @@ require('./sandbox-auth.cjs').mount(app,{
 function isTvOnly(user){
   if(!Array.isArray(user?.roles)) return false;
   const roles=user.roles.filter(role=>typeof role==='string'&&role.trim());
-  return roles.length===1&&roles[0].trim().toLowerCase()==='tv zaslon';
+  return roles.length>0&&roles.every(role=>['tv','tv zaslon'].includes(role.trim().toLowerCase()));
 }
-const TV_ROUTES=new Set(['GET /auth/session','POST /auth/logout','GET /workplan/month','GET /projects','GET /users','GET /teams']);
+const TV_ROUTES=new Set(['GET /auth/session','POST /auth/logout','GET /tv/access','GET /tv/todos','GET /workplan/month','GET /projects','GET /users','GET /teams']);
 function tvRequestAllowed(req){
   const path=String(req.originalUrl||req.url||'').split('?')[0];
   return TV_ROUTES.has(req.method+' '+path);
@@ -681,8 +681,14 @@ app.post('/auth/test-role',authRequired,(req,res)=>{
 });
 app.post('/auth/logout',authRequired,(req,res)=>{users[req.user.email].authVersion=(users[req.user.email].authVersion||0)+1;saveUsers();res.clearCookie('housetech_session',{path:'/'});res.clearCookie('housetech_finance',{path:'/'});res.json({ok:true});});
 app.get('/tv/access',authRequired,(req,res)=>{
-  const allowed=(req.user.roles||[]).includes('TV');
+  const allowed=isTvOnly(req.user)||(req.user.roles||[]).includes('TV');
   res.status(allowed?200:403).json({allowed});
+});
+app.get('/tv/todos',authRequired,(req,res)=>{
+  if(!isTvOnly(req.user))return res.status(403).json({error:'TV_READ_ONLY'});
+  const project=projects.find(p=>p.id===req.query.projectId&&!p.locked);
+  if(!project)return res.json([]);
+  res.json(todos.filter(t=>t.projectId===project.id&&!t.done&&t.audience==='workers').slice(0,3).map(t=>({text:String(t.text||t.title||'').slice(0,500)})));
 });
 app.get("/users",authRequired,(req,res)=>{
   if(isTvOnly(req.user))return res.json(Object.fromEntries(Object.entries(users).filter(([,u])=>u&&!u.disabled).map(([email,u])=>[email,{email,name:u.name||''}])));

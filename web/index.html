@@ -490,7 +490,7 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 .tv-kiosk{position:fixed;inset:0;z-index:260;display:flex;flex-direction:column;gap:1.25rem;overflow:auto;padding:1.25rem 1.5rem 2rem;background:var(--bg);color:var(--text)}
 .tv-kiosk.hidden{display:none}
 body.tv-kiosk-active{overflow:hidden}
-body.tv-kiosk-active #appRoot,body.tv-kiosk-active #tvOverlay{display:none !important}
+body.tv-kiosk-active #appRoot{display:none !important}
 .tv-kiosk-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;border-bottom:2px solid var(--text);padding-bottom:.75rem}
 .tv-kiosk-title{margin:0;font-size:clamp(2rem,4.2vw,3.6rem);font-weight:850;letter-spacing:.04em;line-height:1;color:var(--text)}
 .tv-kiosk-meta{display:flex;flex-direction:column;gap:.15rem;margin-top:.35rem;font-size:clamp(1.05rem,2vw,1.55rem);font-weight:650}
@@ -2214,7 +2214,7 @@ function initGoogle(){
   }catch(e){googleSignInError('Google prijave ni mogoče pripraviti: '+e.message);return false;}
 }
 window.addEventListener('load', async ()=>{
-  if(!isTvKioskUser(me))try{
+  try{
     const response=await fetch(apiUrl('/auth/config'),{cache:'no-store'});
     if(!response.ok){const failure=await response.json().catch(()=>({}));throw new Error(failure.error||'/auth/config: HTTP '+response.status);}
     const config=await response.json(),id=String(config.googleClientId||'').trim();
@@ -2509,7 +2509,7 @@ let __tvInterval = null;
 let __tvClockInterval = null;
 
 function isTvUser(){
-  return !!accessToken && !!me && (me.roles||[]).includes('TV');
+  return !!accessToken && !!me && (isTvKioskUser(me)||(me.roles||[]).includes('TV'));
 }
 
 function tvTargetDayKey(){
@@ -2525,7 +2525,8 @@ function tvTargetDayKey(){
 
 async function tvOpen(){
   if(!isTvUser())return;
-  try{await fetchJSON('/tv/access');}catch{tvClose();return;}
+  if(isTvKioskUser(me))document.getElementById('tvOverlay')?.classList.remove('hidden');
+  try{await fetchJSON('/tv/access');}catch{if(isTvKioskUser(me)){tvSetMeta('Povezava ni na voljo');return;}tvClose();return;}
   const ov = document.getElementById('tvOverlay');
   if (!ov) return;
   ov.classList.remove('hidden');
@@ -2601,7 +2602,7 @@ async function tvFetchMonth(yearMonthStart){
 async function tvFetchTodos(projectId){
   if (!projectId) return [];
   try {
-    const list = await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos`);
+    const list = await fetchJSON(isTvKioskUser(me)?'/tv/todos?projectId='+encodeURIComponent(projectId):`/projects/${encodeURIComponent(projectId)}/todos`);
     return Array.isArray(list) ? list : [];
   } catch (e) {
     return [];
@@ -2619,7 +2620,7 @@ function tvRenderTeams(dayItems){
   // group by leader
   const groups = {};
   dayItems.forEach(it=>{
-    const leader = tvFindLeader(it.people) || 'neznano';
+    const leader = (window.planningTeams||[]).find(t=>t.id===it.teamId)?.leaderEmail || tvFindLeader(it.people) || 'neznano';
     (groups[leader] ||= []).push(it);
   });
 
@@ -2792,8 +2793,9 @@ function tvRenderWeekAll(wp, dayKey){
 
 async function tvRefresh(){
   if(!isTvUser()){tvClose();return;}
-  try{await fetchJSON('/tv/access');}catch{tvClose();return;}
+  try{await fetchJSON('/tv/access');}catch{if(isTvKioskUser(me)){tvSetMeta('Povezava ni na voljo');return;}tvClose();return;}
   if (!accessToken || !me) return;
+  if(isTvKioskUser(me)){[usersDir,projects,window.planningTeams]=await Promise.all([fetchJSON('/users'),fetchJSON('/projects'),fetchJSON('/teams')]);}
   const dayKey = tvTargetDayKey();
   const monthStart = dayKey.slice(0,7) + '-01';
   tvSetMeta('osvežujem');
@@ -2808,10 +2810,10 @@ async function tvRefresh(){
 }
 
 // gumbi
-document.getElementById('tvExitBtn')?.addEventListener('click', tvClose);
+document.getElementById('tvExitBtn')?.addEventListener('click', ()=>{if(isTvKioskUser(me))tvKioskLogout();else tvClose();});
 document.getElementById('tvRefreshBtn')?.addEventListener('click', ()=>{ try{ tvRefresh(); }catch{} });
 document.addEventListener('keydown', (e)=>{
-  if (e.key === 'Escape'){
+  if (e.key === 'Escape' && !isTvKioskUser(me)){
     const ov = document.getElementById('tvOverlay');
     if (ov && !ov.classList.contains('hidden')) tvClose();
   }
@@ -2930,7 +2932,7 @@ function isTvKioskUser(user){
   const person = user === undefined ? me : user;
   if(person?.tvOnly === true) return true;
   const roles = (person?.roles || []).filter(role => typeof role === 'string' && role.trim());
-  return roles.length === 1 && roles[0].trim().toLowerCase() === 'tv zaslon';
+  return roles.length > 0 && roles.every(role=>['tv','tv zaslon'].includes(role.trim().toLowerCase()));
 }
 async function loadBootstrapData(){
   me=await fetchJSON('/auth/session');localStorage.setItem('me',JSON.stringify(me));
@@ -2952,7 +2954,8 @@ async function loadBootstrapData(){
 }
 async function startSignedInApp(){
   if(isTvKioskUser(me)){
-    await enterTvKiosk();
+    document.body.classList.add('tv-kiosk-active');
+    await tvOpen();
     return;
   }
   applyRoleUI();
@@ -3225,9 +3228,9 @@ async function enterTvKiosk(){
 }
 async function tvKioskLogout(){
   clearTvKioskTimers();
-  const button=document.getElementById('tvKioskLogout');
+  const button=document.getElementById('tvExitBtn');
   if(button) button.disabled=true;
-  try{ await fetchJSON('/auth/logout',{method:'POST', toastError:false}); }catch(e){}
+  try{ await fetchJSON('/auth/logout',{method:'POST', toastError:false}); }catch(e){if(e.status!==401){if(button)button.disabled=false;tvSetMeta('Odjava ni uspela');return;}}
   localStorage.removeItem('finance_token');
   try{ window.google?.accounts?.id?.disableAutoSelect?.(); }catch(e){}
   localStorage.removeItem('jwt');
@@ -3235,6 +3238,7 @@ async function tvKioskLogout(){
   accessToken=null;
   me=null;
   showLoggedOut();
+  location.reload();
 }
 
 /* ===== Projekti (selecti) ===== */
