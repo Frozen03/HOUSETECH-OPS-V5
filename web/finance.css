@@ -497,3 +497,7 @@ body.dark-mode .sidebar .nav-btn.active,body.dark-mode .sidebar .nav-sub-btn.act
 /* Hide the sidebar scrollbar while preserving native scrolling. */
 .sidebar { scrollbar-width: none; -ms-overflow-style: none; }
 .sidebar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Full-screen-size preview fallback for drafts and blocked popups. */
+#pdfPreviewDialog{box-sizing:border-box;width:96vw;max-width:96vw;max-height:96dvh;margin:auto;overflow:auto}
+#pdfPreviewDialog .pdf-frame{display:block;width:100%;height:84dvh;min-height:240px;border:0}

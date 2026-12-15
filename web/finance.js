@@ -1275,18 +1275,25 @@ location.replace('./index.html');
     const dialog=$("#pdfPreviewDialog"); if(!dialog) return;
     const id=editingDocId||formDoc.id;
     if(id && state.docs.some(d=>d.id===id)){
+      // Open synchronously from the click to avoid popup blocking after fetch.
+      const tab=window.open("about:blank","_blank");
+      if(tab){tab.opener=null;tab.document.title="Predogled PDF";tab.document.body.textContent="Priprava predogleda PDF …";}
       try{
         const headers={};
         if(accessToken) headers.Authorization="Bearer "+accessToken;
         if(financeToken) headers["X-Finance-Token"]=financeToken;
-        const res=await fetch("/finance/docs/"+encodeURIComponent(id)+"/pdf", {headers});
+        const res=await fetch("/finance/docs/"+encodeURIComponent(id)+"/pdf", {headers,credentials:"include"});
         if(res.ok){
-          const url=URL.createObjectURL(await res.blob());
+          const blob=await res.blob();
+          const url=URL.createObjectURL(blob);
+          if(tab&&!tab.closed){tab.location.replace(url);return;}
           $("#pdfPreviewBody").innerHTML=`<iframe class="pdf-frame" title="Predogled PDF" src="${url}"></iframe>`;
           dialog.showModal();
           return;
         }
-      }catch{}
+      }catch(e){console.warn("PDF preview failed",e);}
+      if(tab&&!tab.closed)tab.close();
+      toast("PDF ni na voljo. Prikazan je trenutni osnutek.",true);
     }
     renderLivePreview();
     dialog.showModal();
