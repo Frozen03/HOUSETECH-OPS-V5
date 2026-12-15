@@ -67,5 +67,8 @@ Status: open unless explicitly marked partial. This is a development roadmap, no
 - [ ] FIN-F5 Bank import and matching (coordinate with F7).
 - [ ] FIN-CLEAN Safe production catalog/material cleanup workflow; preserve historical quantities, preview and rollback; never execute deletion without explicit authorization.
 
+## Search
+- [ ] SEARCH-01 Full-content document search: line items, descriptions, models, SKU, parties, projects, notes, amounts and extracted PDF text; local synonyms, typo tolerance, ranked snippets, contextual opening, existing filters and server-side authorization; index lifecycle and tests. Preserve existing top search UI.
+
 ## Release gate
 Each implementation commit must identify phase, tests and remaining limitations. Reconcile this backlog against actual code before implementation; avoid duplicating completed features. No real business data or credentials in Git. Sandbox testing only. No merge to main without explicit approval.
