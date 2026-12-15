@@ -515,11 +515,10 @@ function create({dataDir,webDir,drive}){const font=fs.readFileSync(path.join(web
 }
 
 function downloadName(record){
-  const labels={invoice:'Racun',proforma:'Predracun',offer:'Ponudba',advance:'Avansni racun',credit:'Dobropis',internal:'Obracun'};
-  const part=(value,max=65)=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[/\\]/g,'-').replace(/[^A-Za-z0-9 ._-]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max).replace(/[. ]+$/g,'');
+  const part=(value,max=100)=>String(value||'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').replace(/\s+/g,' ').trim().slice(0,max).replace(/[. ]+$/g,'');
+  const no=part(record.no||record.number,60)||'Brez-stevilke';
   const customer=part(record.customer?.name||record.customerName)||'Brez stranke';
-  const project=part(typeof record.project==='string'?record.project:record.project?.name||record.projectName);
-  return ['HOUSETECH',labels[record.type]||'Dokument',part(record.no||record.number,40)||'Brez stevilke',customer,project&&project!==customer?project:''].filter(Boolean).join(' - ')+'.pdf';
+  return no+'-'+customer+'.pdf';
 }
 function contentDisposition(name){
   const ascii=String(name).replace(/[^\x20-\x7E]/g,'_').replace(/"/g,'');
