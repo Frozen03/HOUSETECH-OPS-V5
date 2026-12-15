@@ -3,7 +3,7 @@ const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').
 const unit=s=>({kom:'kos',pcs:'kos',meter:'m',metri:'m'}[norm(s)]||norm(s));
 function revision(materials,catalog){return crypto.createHash('sha256').update(JSON.stringify({materials,catalog})).digest('hex');}
 function proposals(raw,materials,catalog){
- if(!Array.isArray(raw)||raw.length>1000)throw new Error('Neveljaven predlog AI.');
+ if(!Array.isArray(raw))throw new Error('Neveljaven predlog AI.');
  const seen=new Set();return raw.map(r=>{
   const materialIds=[...new Set(r.materialIds||[])],catalogIds=[...new Set(r.catalogIds||[])];
   const mats=materialIds.map(id=>materials.find(m=>m.id===id)),cats=catalogIds.map(id=>catalog.find(c=>c.id===id&&c.kind==='MATERIAL'));
@@ -27,6 +27,10 @@ function proposals(raw,materials,catalog){
 function identity(name){
  return norm(name).replace(/[×✕]/g,'x').replace(/(\d)\s*x\s*(?=\d)/g,'$1x').replace(/(\d),(?=\d)/g,'$1.').replace(/\s*mm[²2]\b/g,' mm2').replace(/\s+/g,' ').trim();
 }
+function unitConflicts(materials,catalog){
+ const byId=new Map(materials.map(m=>[m.id,m]));
+ return catalog.filter(c=>c.kind==='MATERIAL'&&byId.has(c.materialId)).flatMap(c=>{const m=byId.get(c.materialId);return unit(m.uom||'kos')===unit(c.uom||'kos')?[]:[{left:{id:m.id,name:m.name,uom:m.uom,kind:'material'},right:{id:c.id,name:c.name,uom:c.uom,kind:'catalog'},reason:'Različni merski enoti – ročno uskladi material in cenik; združitev ni dovoljena.'}];});
+}
 function exactGroups(materials,catalog){
  const groups=new Map(),byId=new Map(materials.map(m=>[m.id,m]));
  const keyFor=(name,uom)=>identity(name)+'|'+unit(uom||'kos');
@@ -37,11 +41,13 @@ function exactGroups(materials,catalog){
   const sameUnit=m&&unit(m.uom||'kos')===unit(c.uom||'kos');
   ensure(keyFor(sameUnit?m.name:c.name,c.uom),c.name).catalogIds.push(c.id);
  }
- return [...groups.values()].sort((a,b)=>norm(a.name).localeCompare(norm(b.name),'sl')).map(g=>({...g,reason:g.materialIds.length>1||g.catalogIds.length>1?'Ujemanje normaliziranega naziva in enote. Pred združitvijo preveri proizvajalca, model, mere in cene.':'Uskladitev povezave materiala in cenika.'}));
+ const conflicts=unitConflicts(materials,catalog),blockedM=new Set(conflicts.map(p=>p.left.id)),blockedC=new Set(conflicts.map(p=>p.right.id));
+ for(const c of catalog)if(blockedM.has(c.materialId))blockedC.add(c.id);
+ return [...groups.values()].filter(g=>!g.materialIds.some(id=>blockedM.has(id))&&!g.catalogIds.some(id=>blockedC.has(id))).sort((a,b)=>norm(a.name).localeCompare(norm(b.name),'sl')).map(g=>({...g,reason:g.materialIds.length>1||g.catalogIds.length>1?'Ujemanje normaliziranega naziva in enote. Pred združitvijo preveri proizvajalca, model, mere in cene.':'Uskladitev povezave materiala in cenika.'}));
 }
 function possibleMatches(materials,catalog){
  const entries=[...materials.map(m=>({id:m.id,name:m.name,uom:m.uom,kind:'material'})),...catalog.filter(c=>c.kind==='MATERIAL'&&!materials.some(m=>m.id===c.materialId)).map(c=>({id:c.id,name:c.name,uom:c.uom,kind:'catalog'}))];
- const buckets=new Map(),pairs=[],seen=new Set();
+ const buckets=new Map(),pairs=unitConflicts(materials,catalog),seen=new Set();
  const tokens=s=>identity(s).match(/[a-zčšž0-9.]+/g)||[];
  const signature=s=>tokens(s).filter(t=>/\d/.test(t)).sort().join('|');
  for(const e of entries){
