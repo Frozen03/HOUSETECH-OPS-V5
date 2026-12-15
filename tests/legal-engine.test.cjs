@@ -1,0 +1,10 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {calculateVat,review}=require("../server/legal/engine");
+const {checkDocument}=require("../server/legal/document-check");
+const {snapshot,verify}=require("../server/legal/snapshot");
+for(const e of require("../server/legal/examples.json"))test(e.id,()=>assert.equal(calculateVat(e.netCents,e.rateBasisPoints).vatCents,e.vatCents));
+test("draft rules cannot authorize issuance",()=>assert.equal(review({jurisdiction:"SI",date:"2026-12-15",topic:"vat"}).canIssue,false));
+test("expired rules excluded",()=>assert.equal(review({jurisdiction:"SI",date:"2027-01-01",topic:"vat"}).sources.length,0));
+test("reverse charge arithmetic",()=>assert.equal(checkDocument({jurisdiction:"SI",date:"2026-12-15",kind:"invoice",groups:[{mode:"reverse",netCents:10000,rateBasisPoints:2200}]}).totals[0].grossCents,10000));
+test("snapshot integrity",()=>assert.equal(verify(snapshot({date:"2026-12-15"})),true));
