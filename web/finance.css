@@ -479,3 +479,11 @@ body.dark-mode .sidebar .nav-btn.active,body.dark-mode .sidebar .nav-sub-btn.act
 @media(prefers-reduced-motion:reduce) {
   .sidebar .nav-btn,.sidebar .nav-sub-btn {transition:none}
 }
+
+/* Application switcher and account actions */
+.sidebar .sidebar-foot{display:flex;flex-direction:column;gap:.2rem;flex-shrink:0}
+.sidebar .sidebar-foot .nav-btn{width:100%;text-decoration:none;padding:.55rem .75rem;min-height:42px}
+.sidebar .sidebar-foot .nav-btn:disabled{opacity:.55;cursor:not-allowed;box-shadow:none;background:transparent}
+.sidebar .finance-logout{color:var(--danger)}
+@media(min-width:1101px){.sidebar-collapsed .sidebar-foot .nav-btn{padding:.55rem .2rem}}
+@media(max-width:1100px){.sidebar .sidebar-foot{display:none}.sidebar.mobile-menu-open .sidebar-foot{display:flex}}

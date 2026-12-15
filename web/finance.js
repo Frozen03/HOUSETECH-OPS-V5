@@ -939,7 +939,17 @@
     const toggle=$('#sidebarToggle');
     function setSidebar(collapsed){$('#appShell').classList.toggle('sidebar-collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));toggle.title=toggle.ariaLabel=collapsed?'Razširi navigacijo':'Zoži navigacijo';toggle.innerHTML='<i class="fa-solid '+(collapsed?'fa-angles-right':'fa-angles-left')+'"></i>';}
     $('#sideNav').querySelectorAll('[data-view]').forEach(button=>{button.title=button.textContent.trim();button.setAttribute('aria-label',button.title);});
-    $('.sidebar-foot a').title='Operativa';$('.sidebar-foot a').setAttribute('aria-label','Operativa');
+    $('#financeLogout').onclick=async()=>{
+if(!confirm('Se želiš odjaviti iz HOUSETECH OPS? Neshranjen lokalni osnutek bo odstranjen.'))return;
+const button=$('#financeLogout');button.disabled=true;
+try{await fetchJSON('/auth/logout',{method:'POST',finance:false,local401:true});}
+catch(e){if(e.status!==401){toast('Odjava strežnika ni uspela: '+e.message,true);button.disabled=false;return;}}
+clearTimeout(draftTimer);
+[DRAFT_KEY,DOCFLOW_PREVIEW_KEY,'finance_token','jwt','me'].forEach(key=>localStorage.removeItem(key));
+accessToken='';financeToken='';me=null;
+window.google?.accounts?.id?.disableAutoSelect?.();
+location.replace('./index.html');
+};
     setSidebar(localStorage.getItem('financeSidebarCollapsed')==='true');
     toggle.onclick=()=>{const collapsed=!$('#appShell').classList.contains('sidebar-collapsed');setSidebar(collapsed);localStorage.setItem('financeSidebarCollapsed',String(collapsed));};
     
@@ -947,7 +957,7 @@
     $("#twofaCode").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); verify2FA(); } });
     $("#twofaSetup").onclick = setup2FA;
     $("#twofaCopy").onclick = async()=>{ await navigator.clipboard.writeText($("#twofaOtpAuth").value || ""); toast("Kopirano."); };
-    document.querySelectorAll("#sideNav [data-view]").forEach(b=>b.addEventListener("click", ()=>{
+    document.querySelectorAll("#financeSidebar [data-view]").forEach(b=>b.addEventListener("click", ()=>{
       if(b.dataset.docType){state.docsFocus=b.dataset.docType; state.newDocType=["all","settlement"].includes(b.dataset.docType)?"":b.dataset.docType;}
       switchView(b.dataset.view);
     }));
