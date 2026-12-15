@@ -1,0 +1,67 @@
+[
+  {
+    "id": "SI-vat-rates",
+    "jurisdiction": "SI",
+    "topic": "vat",
+    "article": "41",
+    "summary": "Stopnje 22, 9.5 in 5; upravičenost se preverja ločeno.",
+    "source": "https://pisrs.si/pregledNpb?idPredpisa=ZAKO4701",
+    "guidance": "https://www.fu.gov.si/davki_in_druge_dajatve/podrocja/davek_na_dodano_vrednost_ddv",
+    "validFrom": "2026-01-01",
+    "validUntil": "2026-12-31",
+    "status": "draft",
+    "reviewedOn": "2026-12-15"
+  },
+  {
+    "id": "SI-reverse-charge",
+    "jurisdiction": "SI",
+    "topic": "vat",
+    "article": "76.a",
+    "summary": "Prejemnik je plačnik pri zakonsko določenih dobavah; preveriti identifikacijo in vrsto dobave.",
+    "source": "https://pisrs.si/pregledNpb?idPredpisa=ZAKO4701",
+    "guidance": "https://www.fu.gov.si/davki_in_druge_dajatve/podrocja/davek_na_dodano_vrednost_ddv",
+    "validFrom": "2026-01-01",
+    "validUntil": "2026-12-31",
+    "status": "draft",
+    "reviewedOn": "2026-12-15"
+  },
+  {
+    "id": "SI-invoice-fields",
+    "jurisdiction": "SI",
+    "topic": "invoice",
+    "article": "82",
+    "summary": "Preveri obvezne podatke računa glede na režim.",
+    "source": "https://pisrs.si/pregledNpb?idPredpisa=ZAKO4701",
+    "guidance": "https://www.fu.gov.si/davki_in_druge_dajatve/podrocja/davek_na_dodano_vrednost_ddv",
+    "validFrom": "2026-01-01",
+    "validUntil": "2026-12-31",
+    "status": "draft",
+    "reviewedOn": "2026-12-15"
+  },
+  {
+    "id": "SI-advance",
+    "jurisdiction": "SI",
+    "topic": "advance",
+    "article": "33",
+    "summary": "Preveriti trenutek nastanka obveznosti pri predplačilu.",
+    "source": "https://pisrs.si/pregledNpb?idPredpisa=ZAKO4701",
+    "guidance": "https://www.fu.gov.si/davki_in_druge_dajatve/podrocja/davek_na_dodano_vrednost_ddv",
+    "validFrom": "2026-01-01",
+    "validUntil": "2026-12-31",
+    "status": "draft",
+    "reviewedOn": "2026-12-15"
+  },
+  {
+    "id": "SI-correction",
+    "jurisdiction": "SI",
+    "topic": "credit",
+    "article": "39",
+    "summary": "Preveriti pogoje popravka davčne osnove.",
+    "source": "https://pisrs.si/pregledNpb?idPredpisa=ZAKO4701",
+    "guidance": "https://www.fu.gov.si/davki_in_druge_dajatve/podrocja/davek_na_dodano_vrednost_ddv",
+    "validFrom": "2026-01-01",
+    "validUntil": "2026-12-31",
+    "status": "draft",
+    "reviewedOn": "2026-12-15"
+  }
+]
