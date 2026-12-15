@@ -17,7 +17,9 @@ function match(name,catalog,kind){
 function category(s){
  const n=norm(s);
  if(/ajax|alarm|fibra|vlom/.test(n))return 'Alarmni sistem';
- if(/kamera|videonadzor|nvr|dahua/.test(n))return 'Videonadzor';
+ if(/domofon|dom enot/.test(n))return 'Domofonski sistem';
+ if(/poe|switch|utp|cat6|nym|kanal|montazni material/.test(n))return 'Omrežje in inštalacijski material';
+ if(/kamera|videonadzor|nvr|sd kartic/.test(n))return 'Videonadzor';
  if(/ubiquiti|unifi|wifi|omrez|switch|router/.test(n))return 'Omrežje';
  if(/svetil|razsvet|dali|led trak/.test(n))return 'Razsvetljava';
  if(/knx|shelly|pametn/.test(n))return 'Pametne inštalacije';
@@ -46,14 +48,15 @@ function prepare(text,catalog=[],materials=[]){
  if(!line)continue;
  const q=line.match(/^(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h|ur|x)\s*(?=\S)(.+)$/i)||null;
  const tail=!q&&line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h|ur)$/i);
- let name=q?q[3]:tail?tail[1]:line,qty=q?Number(q[1].replace(',','.')):tail?Number(tail[2].replace(',','.')):null,uom=q?q[2]:tail?tail[3]:null;
+ let name=(q?q[3]:tail?tail[1]:line).replace(/\bdahu\b/ig,'Dahua').replace(/\bdom enota\b/ig,'domofonska enota'),qty=q?Number(q[1].replace(',','.')):tail?Number(tail[2].replace(',','.')):null,uom=q?q[2]:tail?tail[3]:null;
  let alternatives=[],detail='';
  name=name.replace(/\(([^()]*)\)/g,(_,p)=>{const a=p.replace(/^(?:ali|alternativa\s*:?)\s*/i,'').trim();if(/^(ali\b|alternativa\b)/i.test(p)||match(a,pool,'MATERIAL').item){alternatives.push(a);}else{detail+=(detail?'; ':'')+p;if(!/^\d|^(?:barva|dimenzija|opomba|tip)\b/i.test(p))questions.push('Preveri, ali je oklepaj alternativa ali opomba: '+p);}return ' ';});
- const parts=name.split(/\s+ali\s+/i).map(s=>s.trim()).filter(Boolean);name=parts.shift()||line;alternatives.push(...parts);
+ const parts=name.split(/\s+ali\s+/i).map(s=>s.trim()).filter(Boolean);name=parts.shift()||line;alternatives.push(...parts.map(a=>/^\d+\s*MP$/i.test(a)&&/\d+\s*MP$/i.test(name)?name.replace(/\d+\s*MP$/i,a):a));
+ const extra=/\s+\+\s+monta[zž]ni material$/i.test(name);if(extra)name=name.replace(/\s+\+\s+monta[zž]ni material$/i,'');
  const kind=service(name)?'STORITVE':'MATERIAL',g=group(explicit||category(name)),item=row(name,kind,qty,uom);
  if(detail)item.detail=[item.detail,detail].filter(Boolean).join('; ');
- if(alternatives.length)item.alternatives=[...new Set(alternatives)].map(a=>{const alt=row(a,kind,qty,uom);return {id:id(),name:alt.description,description:alt.detail||alt.description,price:alt.price,refId:alt.refId,catalogId:alt.catalogId};});
- g.rows.push(item);if(install)g.install=true;
+ if(alternatives.length)item.alternatives=[...new Set(alternatives)].map(a=>{const alt=row(a,kind,qty,uom);return {id:id(),name:alt.description,description:alt.detail||alt.description,price:alt.price==null||qty==null?null:Math.round(alt.price*qty*100)/100,refId:alt.refId,catalogId:alt.catalogId};});
+ g.rows.push(item);if(extra)g.rows.push(row('Drobni montažni material','MATERIAL',null,'kpl'));if(install)g.install=true;
  }
  const items=[];
  for(const g of groups){

@@ -919,7 +919,19 @@
     renderBuilderRefs();renderBuilder();scheduleDraft();$('#docForm').scrollIntoView({behavior:'smooth'});toast('Predlog je pripravljen. Preglej podatke in postavke.');return true;
   }
   function bind(){
-    window.HTDocumentItems.init({items:()=>state.items,catalog:priceOptions,calculate:recalcItem,defaultVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value)?0:state.settings.defaultVat??22,zeroVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value),tierPrice:closestTier,saveTier:saveCatalogTier,changed:(options)=>{renderItems(options);scheduleDraft();},allowAlternatives:()=>["offer","proforma"].includes(normalizeType($("#docType")?.value||formDoc.type)),editAlternative:(index)=>{const row=state.items[index];if(!row||row.type==='section')return;openEntity("Alternativa",[{id:"altName",label:"Naziv"},{id:"altOpis",label:"Opis",type:"textarea",wide:true},{id:"altPrice",label:"Cena neto",type:"number"}],async()=>{const name=$("#altName").value.trim();const price=Number(String($("#altPrice").value).replace(",","."));if(!name||!Number.isFinite(price))throw new Error("Vnesi naziv in ceno alternative.");row.alternatives=[...(row.alternatives||[]),{id:uid(),name,description:$("#altOpis").value.trim(),price}];renderItems();});}});
+    window.HTDocumentItems.init({items:()=>state.items,catalog:priceOptions,calculate:recalcItem,defaultVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value)?0:state.settings.defaultVat??22,zeroVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value),tierPrice:closestTier,saveTier:saveCatalogTier,changed:(options)=>{renderItems(options);scheduleDraft();},allowAlternatives:()=>["offer","proforma"].includes(normalizeType($("#docType")?.value||formDoc.type)),editAlternative:(index,altIndex=null)=>{
+const row=state.items[index];if(!row||row.type==='section')return;
+const alt=altIndex==null?{}:row.alternatives?.[altIndex];if(!alt)return;
+let selected=null;
+openEntity(altIndex==null?"Nova alternativa":"Uredi alternativo",[{id:"altSearch",label:"Iskanje po ceniku",wide:true},{id:"altName",label:"Naziv",value:alt.name},{id:"altOpis",label:"Opis",type:"textarea",wide:true,value:alt.description},{id:"altPrice",label:"Skupna neto cena alternative",value:alt.price==null?"":String(alt.price)}],async()=>{
+const name=$("#altName").value.trim(),raw=$("#altPrice").value.trim(),price=Number(raw.replace(",","."));
+if(!name||!raw||!Number.isFinite(price)||price<0)throw Error("Vnesi naziv in veljavno ceno alternative.");
+const next={...alt,id:alt.id||uid(),name,description:$("#altOpis").value.trim(),price,...(selected?{refId:selected.id,catalogId:selected.catalogId||"",refKind:selected.kind}:{})};
+row.alternatives=[...(row.alternatives||[])];if(altIndex==null)row.alternatives.push(next);else row.alternatives[altIndex]=next;renderItems();scheduleDraft();
+});
+const results=document.createElement("div");results.className="field wide";$("#altSearch").closest("label").after(results);
+$("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.searchCatalog(priceOptions(),$("#altSearch").value).slice(0,20).forEach(({item})=>{const btn=document.createElement("button");btn.type="button";btn.className="btn";btn.textContent=item.label+" · "+(item.price==null?"brez cene":money(item.price)+" / "+item.uom);btn.onclick=()=>{selected=item;$("#altName").value=item.desc;$("#altOpis").value=item.description||"";$("#altPrice").value=item.price==null?"":String(Math.round(item.price*(Number(row.qty)||1)*100)/100);results.replaceChildren();};results.appendChild(btn);});};
+}});
     window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView});
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);

@@ -463,7 +463,7 @@
  }
  function altBits(row, index){
   const alts=Array.isArray(row.alternatives)?row.alternatives:[];
-  const chips=alts.map((alt,n)=>`<span class="alt-chip">${esc(alt.name||'Alternativa')} · ${money(Number(alt.price)||0)} <button type="button" data-remove-alternative="${index}" data-alt-index="${n}" aria-label="Odstrani alternativo">×</button></span>`).join('');
+  const chips=alts.map((alt,n)=>`<span class="alt-chip"><button type="button" class="text-btn" data-edit-alternative="${index}" data-alt-index="${n}">${esc(alt.name||'Alternativa')} · ${alt.price==null?'brez cene':money(Number(alt.price)||0)}</button> <button type="button" data-remove-alternative="${index}" data-alt-index="${n}" aria-label="Odstrani alternativo">×</button></span>`).join('');
   const add=!isSection(row)&&api&&api.allowAlternatives?.()?`<button type="button" class="text-btn alt-link" data-add-alternative="${index}">+ Alternativa</button>`:'';
   return {chips, add, list:(chips||add)?`<div class="alt-list">${chips}${add}</div>`:''};
  }
@@ -503,6 +503,7 @@
     const save=e.target.closest('[data-save-catalog]');if(save){api.saveTier?.(api.items()[Number(save.dataset.saveCatalog)]);return;}
     const remove=e.target.closest('[data-remove-item]');if(remove){api.items().splice(Number(remove.dataset.removeItem),1);api.changed();return;}
     const addAlt=e.target.closest('[data-add-alternative]');if(addAlt){const index=Number(addAlt.dataset.addAlternative);if(!isSection(api.items()[index]))api.editAlternative?.(index);return;}
+    const editAlt=e.target.closest('[data-edit-alternative]');if(editAlt){api.editAlternative?.(Number(editAlt.dataset.editAlternative),Number(editAlt.dataset.altIndex));return;}
     const dropAlt=e.target.closest('[data-remove-alternative]');if(dropAlt){const row=api.items()[Number(dropAlt.dataset.removeAlternative)];row?.alternatives?.splice(Number(dropAlt.dataset.altIndex),1);api.changed();return;}
    };
    function onItemEdit(e){
