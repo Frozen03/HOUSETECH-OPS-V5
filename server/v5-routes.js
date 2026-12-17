@@ -22,7 +22,12 @@ module.exports=function installV5(app,c){
  }));
  router.get('/status',(req,res)=>res.json({version:'5.0.0',ai:{configured:false,visionConfigured:false,speechConfigured:false,provider:'none',label:'Ni na voljo'},storage:c.storage.status(),onedrive:c.drive.status(),taxRulesVersion:'SI-2026-reviewed-input-v1',taxSources:['https://spot.gov.si/sl/dejavnosti-in-poklici/dejavnosti/gradnja-stanovanjskih-in-nestanovanjskih-stavb','https://www.fu.gov.si/e_storitve/seznami_davcnih_zavezancev'],templates:'existing-housetech'}));
  const register=require('./customer-register').create(c.dataDir);
+ if(process.env.NODE_ENV!=='test') register.start();
  router.post('/customers/lookup',wrap(async(req,res)=>res.json(await register.lookup(req.body.query))));
+ router.get('/customers/register-status',(req,res)=>{
+  if(!(req.user.roles||[]).some(r=>['Owner','CEO','finance'].includes(r)))return res.sendStatus(403);
+  res.json(register.status());
+ });
  router.get('/workspace',(req,res)=>res.json(state()));
  // Local OCR only: image bytes never go to an external AI service.
  let photoOcrBusy=false;

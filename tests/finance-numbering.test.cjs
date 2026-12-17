@@ -6,7 +6,7 @@ function item(id){return {id:'line-'+id, desc:'Delo', qty:1, price:10, discount:
 function doc(id, extra={}){return {id, type:'invoice', status:'Osnutek', no:'CLIENT-'+id, date:'2026-11-01', customer:{name:'Kupec'}, items:[item(id)], totals:{net:10, vat:2.2, gross:12.2}, taxProfile:taxProfile(), ...extra};}
 async function boot(t, files={}){
  const data=fs.mkdtempSync(path.join(os.tmpdir(),'fin-num-')), secret='synthetic-fin-number-secret-123456789', port=await freePort();
- fs.writeFileSync(path.join(data,'users.json'), JSON.stringify({'owner@example.invalid':{roles:['Owner']}, worker:{name:'Worker', roles:['zaposlen']}}));
+ fs.writeFileSync(path.join(data,'users.json'), JSON.stringify({'owner@example.invalid':{roles:['Owner']}, worker:{name:'Worker', roles:['zaposlen']}, 'finance@example.invalid':{roles:['finance']}, 'books@example.invalid':{roles:['računovodja']}}));
  fs.writeFileSync(path.join(data,'projects.json'), JSON.stringify([{id:'p', name:'Projekt', objects:[]}]));
  for(const [name, value] of Object.entries(files)) fs.writeFileSync(path.join(data, name), JSON.stringify(value));
  const child=spawn(process.execPath,['server/start.cjs'],{cwd:root, env:{...process.env, PORT:String(port), DATA_DIR:data, DATA_BACKEND:'local-json', NODE_ENV:'test', RENDER:'false', JWT_SECRET:secret, FINANCE_REQUIRE_2FA:'false', HT_SANDBOX:'', V5_IMPORT_REFERENCE_CATALOG:'false', ONEDRIVE_CLIENT_ID:'', ONEDRIVE_CLIENT_SECRET:'', ONEDRIVE_REFRESH_TOKEN:'', ONEDRIVE_DRIVE_ID:'', DATABASE_URL:''}, stdio:['ignore','pipe','pipe']});
@@ -18,7 +18,7 @@ async function boot(t, files={}){
  const base='http://127.0.0.1:'+port;
  async function put(body){const res=await fetch(base+'/finance/docs',{method:'PUT', headers, body:JSON.stringify(body)}); return {status:res.status, data:await res.json()};}
  function stored(name='finance_docs.json'){const file=path.join(data, name); return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):null;}
- return {data, base, headers, put, stored};
+ return {data, base, headers, put, stored, secret};
 }
 test('official numbers are previewed without writing and assigned only when a draft is issued', {timeout:90000}, async t=>{
  const {data, base, headers, put, stored}=await boot(t);
@@ -173,11 +173,20 @@ test('FIN-P1i an edited predračun keeps lines, price, customer and predmet', {t
  assert.equal(again.notes, 'nov predmet');
 });
 test('a manual customer saves when the FURS check is unavailable', {timeout:90000}, async t=>{
- const {base, headers, data}=await boot(t);
+ const {base, headers, data, secret}=await boot(t);
  const lookup=await fetch(base+'/finance/v5/customers/lookup',{method:'POST', headers, body:JSON.stringify({query:'12'})});
  const lookupBody=await lookup.json();
  assert.equal(lookup.status, 400);
- assert.match(lookupBody.error, /ročno|davčn|4 znake/);
+ assert.match(lookupBody.error, /ročno|davčn|4 znake|3 znake/);
+ const statusRes=await fetch(base+'/finance/v5/customers/register-status',{headers});
+ assert.equal(statusRes.status, 200);
+ assert.deepEqual(await statusRes.json(), {ready:false, updatedAt:null, count:0});
+ const booksToken=jwt.sign({sub:'books@example.invalid', scope:'access', ver:0}, secret, {expiresIn:'5m', algorithm:'HS256'});
+ const books=await fetch(base+'/finance/v5/customers/register-status',{headers:{Authorization:'Bearer '+booksToken}});
+ assert.equal(books.status, 403);
+ const financeJwt=jwt.sign({sub:'finance@example.invalid', scope:'access', ver:0}, secret, {expiresIn:'5m', algorithm:'HS256'});
+ const financeStatus=await fetch(base+'/finance/v5/customers/register-status',{headers:{Authorization:'Bearer '+financeJwt}});
+ assert.equal(financeStatus.status, 200);
  const saved=await fetch(base+'/finance/customers',{method:'PUT', headers, body:JSON.stringify([{id:'c1', name:'Ročna stranka', address:'Cesta 1', post:'1000 Ljubljana', vatId:'', country:'SI', vatStatus:'unverified', projectIds:[]}] )});
  const rows=await saved.json();
  assert.equal(saved.status, 200, JSON.stringify(rows));
