@@ -3220,6 +3220,7 @@ const saveFinMaterialPrices = () => writeJSON(FIN.materialPrices, finMaterialPri
 const saveFinDocs = () => writeJSON(FIN.docs, finDocs);
 const financePdfLib=require('./finance-pdf');const financePdf=financePdfLib.create({dataDir:DATA_DIR,webDir:WEB_DIR,drive:driveArchive});
 const upnQr=require('./upn-qr');
+const documentCheck=require('./legal/document-check');
 async function archiveFinancePdf(kind,record){try{return await financePdf.prepare(kind,record);}catch(e){record.pdfArchive={status:'error',error:e.message};return null;}}
 const saveFinSettings = () => writeJSON(FIN.settings, finSettings);
 const saveFinTransactions = () => writeJSON(FIN.transactions, finTransactions);
@@ -3386,6 +3387,8 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
       const type=normalizeFinDocType(d.type),prefix=FIN_DOC_SERIES[type]||'';
       d.no=formatFinDocNo(type, maxSeriesSeq(incoming, prefix, year, freshIssue)+1, year);
       freshIssue.delete(d.id);
+      const legalBlock=documentCheck.financeIssueGate(d);
+      if(legalBlock)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Dokumenta ni dovoljeno izdati.',documentCheck:legalBlock});
     }
   }
   for(const d of incoming)if(finDocDraft(d))d.no='';

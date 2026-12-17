@@ -1,6 +1,7 @@
 const express=require('express'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const core=require('./v5-core'),documents=require('./v5-documents');
 const legalAdvisory=require('./legal/advisory');
+const documentCheck=require('./legal/document-check');
 module.exports=function installV5(app,c){
  const router=express.Router(),file=path.join(c.dataDir,'v5-workspace.json');
  let space=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):({pzi:[],meetings:[],recipes:[],plans:[],resources:{workers:{},locations:{}},catalogReviews:[]});
@@ -28,6 +29,22 @@ module.exports=function installV5(app,c){
  function safeLegal(kind,body,profile){
   try{return legalAdvisory.legalContext(kind,legalCallOptions(body,profile));}
   catch{return {ok:false,canIssue:false,requiresReview:true,source:null,sources:[],excerpt:'',citations:[],uncertainty:'Pravni pregled ni na voljo. Pregled je obvezen.',ruleVersion:'SI-2026'};}
+ }
+ function previewDocument(body,items,profile){
+  const source=body&&typeof body==='object'&&!Array.isArray(body)?body:{};
+  const kind=['invoice','advance','credit_note','proforma'].includes(source.documentKind)?source.documentKind:'invoice';
+  const preview={documentKind:kind,items,taxProfile:profile||{}};
+  for(const key of ['date','jurisdiction','dueDate','paidDate','reference','paymentReference']){
+    if(typeof source[key]==='string')preview[key]=source[key];
+  }
+  for(const key of ['context','customer','previewTotals','pdfTotals','totals']){
+    if(source[key]&&typeof source[key]==='object')preview[key]=source[key];
+  }
+  return preview;
+ }
+ function safeDocumentCheck(body){
+  try{return documentCheck.checkDocument(body||{}, {purpose:'preview'});}
+  catch{return {ok:false,canIssue:false,requiresReview:true,jurisdiction:null,date:null,documentKind:null,blockers:[{code:'invalid-query',ruleId:null,message:'Neveljavno povpraševanje.'}],warnings:[],legalText:'',legalClauses:[],totalsByRate:[],totals:{netCents:0,vatCents:0,grossCents:0,informativeVatCents:0},advisory:{ok:false,canIssue:false,requiresReview:true,source:null,sources:[],excerpt:'',citations:[],uncertainty:'Pravni pregled ni na voljo. Pregled je obvezen.',ruleVersion:'SI-2026'}};}
  }
  const context=()=>({catalog:c.catalog().items||[],projects:c.projects(),users:c.users(),settings:c.settings()});
  const state=()=>{const planned=new Set(c.plannedTasks());return ({...space,approvedLeaves:c.leaves().filter(l=>l.status==='approved').map(({email,from,to})=>({email,from,to})),settingsSummary:{vatIssuerStatus:c.settings().vatIssuerStatus||''},catalog:c.catalog().items,projects:c.projects(),people:Object.entries(c.users()).map(([email,u])=>({email,name:u.name||email,roles:u.roles||[]})),todos:c.todos().filter(t=>!t.done&&!t.planId&&t.audience!=='accountant'&&!planned.has(t.id))});};
@@ -120,7 +137,24 @@ module.exports=function installV5(app,c){
   for(const key of ['recipes','pzi','meetings'])remap(space[key]);
   space.materialReview=null;save();res.json({published:rows.length});
  }));
- router.post('/tax-preview',wrap(async(req,res)=>{const profile=req.body.taxProfile||{};res.json({items:core.evaluateTax(req.body.items||[],profile),legalAdvisory:safeLegal(legalKind(profile),req.body,profile)});}));
+ router.post('/tax-preview',wrap(async(req,res)=>{
+  const profile=req.body.taxProfile||{};
+  const items=core.evaluateTax(req.body.items||[],profile);
+  res.json({items,legalAdvisory:safeLegal(legalKind(profile),req.body,profile),documentCheck:safeDocumentCheck(previewDocument(req.body,items,profile))});
+ }));
+ router.post('/document-check',wrap(async(req,res)=>{
+  res.json(safeDocumentCheck(req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{}));
+ }));
+ router.post('/document-issue',wrap(async(req,res)=>{
+  const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+  try{
+    const result=documentCheck.assertDocumentCanIssue(body);
+    res.json({ok:true,documentCheck:result});
+  }catch(error){
+    if(error&&(error.code==='document-blocked'||error.code==='immutable-document'))return res.status(400).json({error:error.code,documentCheck:error.result});
+    throw error;
+  }
+ }));
  router.post('/advance-preview',wrap(async(req,res)=>res.json(core.applyAdvances(req.body,c.docs()))));
  router.post('/archive-existing',(req,res,next)=>{if(!req.user.roles.some(r=>['Owner','CEO'].includes(r)))return res.sendStatus(403);next();},wrap(async(req,res)=>{if(req.body.confirmed!==true)throw new Error('Potrdi kopiranje datotek v OneDrive.');res.json(await c.drive.archiveExisting());}));
  router.get('/backup',wrap(async(req,res)=>{if(!(req.user.roles||[]).some(r=>['Owner','CEO'].includes(r)))return res.sendStatus(403);res.attachment('housetech-v5-backup.json').json(await c.storage.backup());}));

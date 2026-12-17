@@ -42,4 +42,7 @@ function catalogProposal(rows,current){
    note:authoritative.length?'Predlog iz izrecnega cenika v Excelu; ohranjena cena pred popustom.':'Zgodovinska prodajna cena; preveri veljavnost, popust in opis.'};
  });
 }
-module.exports={extract,catalogProposal};
+function previewDocument(document){
+ return require('./legal/document-check').checkDocument(document,{purpose:'preview'});
+}
+module.exports={extract,catalogProposal,previewDocument};
