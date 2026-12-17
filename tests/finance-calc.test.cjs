@@ -172,10 +172,14 @@ test('classic browser script receives HTFinanceCalc without a module loader', ()
   assert.equal(issued.gross, 0.39);
 });
 
-test('PDF line math stays in finance-pdf.js and is not routed through the calculation module', () => {
+test('PDF line math stays in finance-pdf.js; advance footer totals use finance-calc', () => {
   const pdf = fs.readFileSync(path.join(root, 'server/finance-pdf.js'), 'utf8');
-  assert.equal(pdf.includes('finance-calc'), false);
+  assert.match(pdf, /function pdfLineNet/);
   assert.match(pdf, /Number\(i\.qty\)\*Number\(i\.price\)\*\(1-Number\(i\.discount\|\|0\)\/100\)/);
+  assert.match(pdf, /require\('\.\.\/web\/finance-calc'\)/);
+  assert.match(pdf, /calc\.documentTotals\(lines\)/);
+  assert.equal(pdf.includes('browserLine'), false);
+  assert.equal(pdf.includes('issuedDocumentTotals'), false);
 });
 
 test('call sites keep the path that was there before the move', () => {
@@ -780,7 +784,8 @@ test('FIN-P2a classic PDFs cover every customer type, sklopi, discount, reverse 
   const manyText = await textOf(many);
   assert.match(manyText, /Stran 2 \/ /);
   assert.equal(manyText.includes('Page '), false);
-  assert.equal(downloadName({type:'invoice', no:'001/2026', customer:{name:'Novak'}}), 'Racun_001-2026_Novak.pdf');
+  assert.equal(downloadName({type:'invoice', no:'001/2026', customer:{name:'Novak'}}), '001-2026-Novak.pdf');
+  assert.equal(downloadName({type:'offer', no:'O001/2026', customer:{name:'Novak'}}), 'O001-2026-Novak.pdf');
   const internal = await documentPdf({type:'internal', no:'I001/2026', date:'2026-05-09', customer, totals, settingsSnapshot:settings, items:[line(1)]}, font, null);
   assert.ok(internal.getNumberOfPages() >= 1);
 });
@@ -821,7 +826,8 @@ test('FIN-P1h alternatives belong to lines and a sklop alternative moves to its 
   assert.match(src, /if\(!isSection\(api\.items\(\)\[index\]\)\)api\.editAlternative\?\.\(index\)/);
   const finance = fs.readFileSync(path.join(root, 'web/finance.js'), 'utf8');
   assert.match(finance, /if\(!row\|\|row\.type==='section'\)return/);
-  assert.match(finance, /openEntity\("Alternativa"/);
+  assert.match(finance, /openEntity\(altIndex==null\?"Nova alternativa":"Uredi alternativo"/);
+  assert.match(finance, /Iskanje po ceniku/);
 });
 
 test('FIN-P1f document header keeps one stable grid', () => {
@@ -926,12 +932,16 @@ test('FIN-P2b fits the logo and prices equipment swaps once per VAT rate', async
     return result.text || '';
   }
   const swapped = await textOf(await documentPdf({type:'offer', no:'O001/2026', date:'2026-05-09', dueDate:'2026-06-09', customer, totals:baseTotals, settingsSnapshot:{...settings, logoDataUrl:png(40, 10)}, items:offer}));
-  assert.match(swapped, /1\. Osnovna konfiguracija/);
+  assert.equal(swapped.includes('Osnovna konfiguracija'), false);
   assert.match(swapped, /2\. Možnosti zamenjave opreme/);
   assert.match(swapped, /3\. Končni zneski glede na izbiro/);
   assert.match(swapped, /Kabel XL/);
   assert.match(swapped, /Doplačilo/);
-  assert.match(swapped, /A \+ B/);
+  assert.match(swapped, /Kabel \+ Stikalo/);
+  assert.match(swapped, /Kabel XL \+ Stikalo/);
+  assert.match(swapped, /Kabel \+ Stikalo LED/);
+  assert.match(swapped, /Kabel XL \+ Stikalo LED/);
+  assert.equal(swapped.includes('A + B'), false);
   assert.equal(swapped.includes('UPN QR'), false);
   const plain = await textOf(await documentPdf({type:'invoice', no:'001/2026', date:'2026-05-09', customer, totals:{net:100, vat:22, gross:122, vatBreakdown:[{rate:22, net:100, vat:22}]}, settingsSnapshot:settings, items:[{name:'Kabel', qty:1, price:100, discount:0, vat:22, uom:'kos'}]}));
   assert.equal(plain.includes('Osnovna konfiguracija'), false);
@@ -958,8 +968,10 @@ test('FIN-P2b fits the logo and prices equipment swaps once per VAT rate', async
   assert.match(finance, /Izbira konfiguracije/);
   assert.match(finance, /applyConfiguration/);
   assert.match(finance, /data-chain="proforma"/);
-  assert.equal(pdf.includes('finance-calc'), false);
+  assert.match(pdf, /require\('\.\.\/web\/finance-calc'\)/);
+  assert.match(pdf, /calc\.documentTotals\(lines\)/);
   assert.match(pdf, /Number\(i\.qty\)\*Number\(i\.price\)\*\(1-Number\(i\.discount\|\|0\)\/100\)/);
+  assert.equal(pdf.includes('browserLine'), false);
   const qr = pdf.slice(pdf.indexOf('function drawUpnQr'), pdf.indexOf('function classicDocumentPdf'));
   assert.match(qr, /function upnMatrix/);
   assert.doesNotMatch(qr, /fitLogoPixels|Osnovna konfiguracija/);

@@ -139,15 +139,16 @@ test('published reference rows leave the pending catalog review', {timeout:90000
  assert.equal(after.referenceReview.some(item=>item.id===row.id), false);
  assert.ok(after.referenceReview.length<body.referenceReview.length+1);
 });
-test('pdf download name uses type, number, and customer', {timeout:90000}, async t=>{
+test('pdf download name uses the document number and customer', {timeout:90000}, async t=>{
  const {base,headers,put}=await boot(t);
  const issued=await put([doc('pdf1',{status:'Izdano',no:'X',date:'2026-03-03',customer:{name:'Novak'}})]);
  assert.equal(issued.status,200,JSON.stringify(issued.data));
  const res=await fetch(base+'/finance/docs/pdf1/pdf',{headers:{Authorization:headers.Authorization}});
  const disposition=res.headers.get('content-disposition')||'';
  assert.equal(res.status,200,disposition);
- assert.match(disposition, /filename="Racun_001-2026_Novak\.pdf"/);
- assert.match(disposition, /filename\*=UTF-8''Racun_001-2026_Novak\.pdf/);
+ assert.match(disposition, /filename="001-2026-Novak\.pdf"/);
+ assert.match(disposition, /filename\*=UTF-8''001-2026-Novak\.pdf/);
+ assert.equal(disposition.includes('Racun_'), false);
  const bytes=Buffer.from(await res.arrayBuffer());
  assert.equal(bytes.subarray(0,4).toString(),'%PDF');
  assert.equal(bytes.includes(Buffer.from('OSNUTEK')), false);
