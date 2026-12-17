@@ -1796,6 +1796,7 @@ const API_BASE = String(
 
 let accessToken = localStorage.getItem("jwt") || null;
 let me = localStorage.getItem("me") ? JSON.parse(localStorage.getItem("me")) : null;
+let sessionViaCookie = false;
 let usersDir = {}; let projects = [];
 let materialsCatalog = {}; let materials = [];
 
@@ -1862,7 +1863,9 @@ async function handleGoogleCredentialResponse(response){
       auth:false,
       body:{ credential: response.credential }
     });
+    clearClientSession();
     accessToken = data.access_token; me = data.user;
+    sessionViaCookie = false;
     localStorage.setItem("jwt", accessToken);
     localStorage.setItem("me", JSON.stringify(me));
 
@@ -1891,11 +1894,9 @@ function toast(message, isError=false) {
 }
 
 async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toastError=true } = {}) {
-  const h = { ...headers };
+  const h = applyAuthHeader({ ...headers }, auth);
   // Only these two create routes opt in to server-side replay protection.
   if(method==='POST'&&(/^\/projects$/.test(url)||/^\/projects\/[^/]+\/todos$/.test(url)))h['Idempotency-Key']=h['Idempotency-Key']||HTSaveGuard.key();
-  if (auth) h.Authorization = h.Authorization || ('Bearer ' + (accessToken || ''));
-  const finToken=localStorage.getItem('finance_token');if(finToken)h['X-Finance-Token']=finToken;
   let b = body;
   if (b && !(b instanceof FormData)) {
     h['Content-Type'] = h['Content-Type'] || 'application/json';
@@ -1912,8 +1913,7 @@ async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toast
   }
 
   if (res.status === 401) {
-    localStorage.removeItem('jwt'); localStorage.removeItem('me');
-    accessToken = null; me = null; showLoggedOut();
+    clearClientSession(); showLoggedOut();
     const err = new Error('Prijava je potekla. Prijavi se znova.');
     err.status = 401;
     if (toastError) toast(err.message, true);
@@ -1975,20 +1975,17 @@ function confirmJournalMaterials(conflicts){
 }
 
 async function fetchBlob(url, { method='GET', headers={}, body, auth=true, toastError=true } = {}) {
-  const h = { ...headers };
-  if (auth) h.Authorization = h.Authorization || ('Bearer ' + (accessToken || ''));
-  const finToken=localStorage.getItem('finance_token');if(finToken)h['X-Finance-Token']=finToken;
+  const h = applyAuthHeader({ ...headers }, auth);
   let res;
   try {
-    res = await fetch(apiUrl(url), { method, headers: h, body });
+    res = await fetch(apiUrl(url), { method, headers: h, body, credentials:'include' });
   } catch (e) {
     const err = new Error('Omrežna napaka: ' + (e.message || e));
     if (toastError) toast(err.message, true);
     throw err;
   }
   if (res.status === 401) {
-    localStorage.removeItem('jwt'); localStorage.removeItem('me');
-    accessToken = null; me = null; showLoggedOut();
+    clearClientSession(); showLoggedOut();
     const err = new Error('Prijava je potekla. Prijavi se znova.');
     err.status = 401;
     if (toastError) toast(err.message, true);
@@ -2223,6 +2220,7 @@ function initGoogle(){
   }catch(e){googleSignInError('Google prijave ni mogoče pripraviti: '+e.message);return false;}
 }
 window.addEventListener('load', async ()=>{
+  try{await reconcileClientSession();}catch(e){}
   if(!isTvKioskUser(me))try{
     const response=await fetch(apiUrl('/auth/config'),{cache:'no-store'});
     if(!response.ok){const failure=await response.json().catch(()=>({}));throw new Error(failure.error||'/auth/config: HTTP '+response.status);}
@@ -2231,7 +2229,7 @@ window.addEventListener('load', async ()=>{
     GOOGLE_CLIENT_ID=id;
     let tries=0;const t=setInterval(()=>{if(initGoogle())clearInterval(t);else if(++tries>40){clearInterval(t);googleSignInError('Googlova knjižnica za prijavo se ni naložila. Preverite povezavo ali blokiranje accounts.google.com.');}},100);
   }catch(e){googleSignInError('Google prijava ni na voljo: '+e.message);}
-  if(accessToken && me){
+  if(me && (accessToken || sessionViaCookie)){
     loadBootstrapData().then(()=>startSignedInApp()).catch(()=>showLoggedOut());
   } else {
     if (getNfcMaterialIdFromPath()) storeLocalPendingNfcMaterialId(getNfcMaterialIdFromPath());
@@ -2921,7 +2919,8 @@ function showAppAfterLogin(){
   document.getElementById('todoObjectCard')?.classList.toggle('hidden', isAcc);
 }
 
-window.addEventListener('storage',e=>{if(e.key==='jwt'&&!e.newValue){accessToken=null;me=null;showLoggedOut();}});
+window.addEventListener('storage', onSessionStorage);
+window.addEventListener('pageshow', onSessionPageShow);
 function showLoggedOut(){
   if(typeof clearTvKioskTimers==='function') clearTvKioskTimers();
   document.body?.classList.remove('tv-kiosk-active');
@@ -2957,10 +2956,9 @@ function showLoggedOut(){
 document.getElementById('signOut')?.addEventListener('click', async ()=>{
   const button=document.getElementById('signOut');button.disabled=true;
   try{await fetchJSON('/auth/logout',{method:'POST'});}catch(e){toast('Odjava strežnika ni uspela: '+e.message,true);}finally{button.disabled=false;}
-  localStorage.removeItem('finance_token');window.google?.accounts?.id?.disableAutoSelect?.();
-  localStorage.removeItem('jwt');
-  localStorage.removeItem('me');
-  accessToken=null; me=null; showLoggedOut();
+  clearClientSession();
+  window.google?.accounts?.id?.disableAutoSelect?.();
+  showLoggedOut();
 });
 
 /* ===== Bootstrap data ===== */
@@ -2969,12 +2967,98 @@ function mapMaterialsToCatalog(list){
 }
 function isTvKioskUser(user){
   const person = user === undefined ? me : user;
-  if(person?.tvOnly === true) return true;
-  const roles = (person?.roles || []).filter(role => typeof role === 'string' && role.trim());
-  return roles.length === 1 && roles[0].trim().toLowerCase() === 'tv zaslon';
+  if (typeof person?.tvOnly === 'boolean') return person.tvOnly;
+  if(!Array.isArray(person?.roles)) return false;
+  const roles = person.roles.filter(role => typeof role === 'string' && role.trim());
+  return roles.length > 0 && roles.every(r => ['tv', 'tv zaslon'].includes(r.trim().toLowerCase()));
+}
+function clearClientSession(){
+  localStorage.removeItem('jwt');
+  localStorage.removeItem('finance_token');
+  localStorage.removeItem('me');
+  accessToken=null;
+  me=null;
+  sessionViaCookie=false;
+}
+function applyAuthHeader(h, auth){
+  if(auth && accessToken && !h.Authorization) h.Authorization='Bearer '+accessToken;
+  const finToken=localStorage.getItem('finance_token');
+  if(finToken) h['X-Finance-Token']=finToken;
+  return h;
+}
+function jwtSubject(token){
+  try{
+    const part=String(token||'').split('.')[1];
+    if(!part) return '';
+    const padded=part.replace(/-/g,'+').replace(/_/g,'/');
+    const pad=padded.length%4?padded+'='.repeat(4-(padded.length%4)):padded;
+    const json=JSON.parse(atob(pad));
+    return String(json.sub||'').trim().toLowerCase();
+  }catch{return '';}
+}
+function sessionRecord(raw){
+  try{
+    const user=JSON.parse(raw||'null');
+    if(!user||typeof user!=='object'||!user.email) return '';
+    const roles=Array.isArray(user.roles)?user.roles.filter(role=>typeof role==='string').map(role=>role.trim().toLowerCase()).join(','):'';
+    const tv=typeof user.tvOnly==='boolean'?String(user.tvOnly):'';
+    return String(user.email).trim().toLowerCase()+'|'+tv+'|'+roles;
+  }catch{return '';}
+}
+async function readCookieSession(){
+  if(typeof fetch!=='function'||typeof apiUrl!=='function') return null;
+  const res=await fetch(apiUrl('/auth/session'),{method:'GET',credentials:'include',cache:'no-store',headers:{Accept:'application/json'}});
+  if(!res||!res.ok) return null;
+  const data=typeof res.json==='function'?await res.json().catch(()=>null):null;
+  return data&&data.email?data:null;
+}
+async function reconcileClientSession(){
+  const storedToken=localStorage.getItem('jwt')||'';
+  let storedUser=null;
+  try{storedUser=JSON.parse(localStorage.getItem('me')||'null');}catch{storedUser=null;}
+  if(!storedUser||typeof storedUser!=='object') storedUser=null;
+  let cookieUser=null;
+  try{cookieUser=await readCookieSession();}catch{cookieUser=null;}
+  if(cookieUser&&cookieUser.email){
+    const cookieEmail=String(cookieUser.email).trim().toLowerCase();
+    const tokenEmail=jwtSubject(storedToken);
+    const storedEmail=storedUser&&storedUser.email?String(storedUser.email).trim().toLowerCase():'';
+    const switched=(!!tokenEmail&&tokenEmail!==cookieEmail)||(!!storedEmail&&storedEmail!==cookieEmail);
+    if(switched) clearClientSession();
+    accessToken=(!switched&&storedToken)?storedToken:null;
+    sessionViaCookie=!accessToken;
+    me=cookieUser;
+    const encoded=JSON.stringify(me);
+    if(localStorage.getItem('me')!==encoded) localStorage.setItem('me', encoded);
+    return me;
+  }
+  if(storedToken){
+    accessToken=storedToken;
+    sessionViaCookie=false;
+    me=storedUser;
+    return me;
+  }
+  clearClientSession();
+  return null;
+}
+function onSessionStorage(e){
+  if(!e||(e.key!=='jwt'&&e.key!=='me'&&e.key!=='finance_token')) return;
+  if(e.key==='jwt'){
+    const before=jwtSubject(e.oldValue||''), after=jwtSubject(e.newValue||'');
+    if((before||after)&&before===after) return;
+    if(!before&&!after&&(e.oldValue||'')===(e.newValue||'')) return;
+  }else if(e.key==='me'){
+    if(sessionRecord(e.oldValue)===sessionRecord(e.newValue)) return;
+  }else if((e.oldValue||'')===(e.newValue||'')) return;
+  location.reload();
+}
+function onSessionPageShow(e){
+  if (e.persisted) location.reload();
 }
 async function loadBootstrapData(){
-  me=await fetchJSON('/auth/session');localStorage.setItem('me',JSON.stringify(me));
+  try{await reconcileClientSession();}catch(e){}
+  if(!sessionViaCookie) me=await fetchJSON('/auth/session');
+  if(me) localStorage.setItem('me', JSON.stringify(me));
   if(isTvKioskUser(me))return; // TV refresh loads its own data and reports failures without leaving the display.
   usersDir = await fetchJSON("/users");
   window.planningTeams=await fetchJSON('/teams');
@@ -3233,7 +3317,7 @@ async function renderTvKiosk(){
   if(refreshed) refreshed.textContent='Zadnja osvežitev: '+new Date().toLocaleTimeString('sl-SI',{hour:'2-digit', minute:'2-digit'});
 }
 async function refreshTvKiosk(){
-  if(!isTvKioskUser(me) || !accessToken) return;
+  if(!isTvKioskUser(me) || (!accessToken && !sessionViaCookie)) return;
   try{
     usersDir=await fetchJSON('/users',{toastError:false});
     window.planningTeams=await fetchJSON('/teams',{toastError:false});
@@ -3263,12 +3347,8 @@ async function tvKioskLogout(){
   const button=document.getElementById('tvExitBtn');
   if(button) button.disabled=true;
   try{ await fetchJSON('/auth/logout',{method:'POST', toastError:false}); }catch(e){if(e.status!==401){if(button)button.disabled=false;tvSetMeta('Odjava ni uspela');return;}}
-  localStorage.removeItem('finance_token');
+  clearClientSession();
   try{ window.google?.accounts?.id?.disableAutoSelect?.(); }catch(e){}
-  localStorage.removeItem('jwt');
-  localStorage.removeItem('me');
-  accessToken=null;
-  me=null;
   showLoggedOut();
   location.reload();
 }

@@ -1325,7 +1325,7 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
     return Array.from({length:6}, (_, index)=>{const day=new Date(monday); day.setDate(monday.getDate()+index); return day;});
   }
   const monday=dayKey(weekDays()[0]);
-  const store={};
+  const store={jwt:'token'};
   let loggedOut=false;
   const sandbox={
     document:{
@@ -1372,11 +1372,13 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
   vm.createContext(sandbox);
   vm.runInContext(slice(html, 'function isTvKioskUser', 'function renderProjects(){'), sandbox);
   assert.equal(sandbox.isTvKioskUser({tvOnly:true, roles:['zaposlen']}), true);
+  assert.equal(sandbox.isTvKioskUser({tvOnly:true, roles:['TV']}), true);
   assert.equal(sandbox.isTvKioskUser({roles:['TV zaslon']}), true);
   assert.equal(sandbox.isTvKioskUser({roles:['TV ZASLON']}), true);
+  assert.equal(sandbox.isTvKioskUser({roles:['TV']}), true);
   assert.equal(sandbox.isTvKioskUser({roles:['TV zaslon', 'zaposlen']}), false);
-  assert.equal(sandbox.isTvKioskUser({roles:['TV']}), false);
   assert.equal(sandbox.isTvKioskUser({tvOnly:false, roles:['zaposlen']}), false);
+  assert.equal(sandbox.isTvKioskUser({tvOnly:false, roles:['TV']}), false);
   await sandbox.loadBootstrapData();
   await sandbox.startSignedInApp();
   const urls=calls.map(call=>call.method+' '+call.url);
@@ -1398,8 +1400,14 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
   assert.match(joined, /08:00-16:00/);
   assert.match(joined, /V teku/);
   assert.doesNotMatch(joined, /<img src=x onerror=alert\(1\)>/);
+  sandbox.localStorage.setItem('jwt','token');
+  sandbox.localStorage.setItem('finance_token','finance-session');
+  sandbox.localStorage.setItem('me','{"email":"tv@example.invalid"}');
   await sandbox.tvKioskLogout();
   assert.equal(loggedOut, true);
+  assert.equal(sandbox.localStorage.getItem('jwt'), null);
+  assert.equal(sandbox.localStorage.getItem('finance_token'), null);
+  assert.equal(sandbox.localStorage.getItem('me'), null);
   assert.equal(calls.some(call=>call.method==='POST' && call.url==='/auth/logout'), true);
   assert.equal(sandbox.accessToken, null);
   assert.equal(sandbox.me, null);
