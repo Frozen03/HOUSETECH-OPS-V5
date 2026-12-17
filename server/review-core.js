@@ -22,4 +22,34 @@ function review(kind,row,validDate){
  return issues;
 }
 function assertReview(kind,row,validDate){const issues=review(kind,row,validDate);if(issues.length)throw new Error(issues.map(i=>i.field+': '+i.message).join(' '));}
-module.exports={review,assertReview};
+const CONTEXT_FIELDS=['paymentReceivedDate','originalDocNumber','originalRuleVersion','customerVatId','fursStatus','propertyAddress','supplyType','customerCountry','isInvestor','isSubcontractor','permanentResidence','buildingType','areaM2','workType','materialSharePct'];
+function ownRow(row,key){return row!==null&&typeof row==='object'&&Object.prototype.hasOwnProperty.call(row,key)?row[key]:undefined;}
+function legalOptionsFor(row,legalOptions){
+ const extra=legalOptions!==null&&typeof legalOptions==='object'&&!Array.isArray(legalOptions)?legalOptions:{};
+ const options={};
+ ['jurisdiction','date','context','sourcesDir','sourcePath','netCents','rateBps'].forEach(key=>{
+  if(Object.prototype.hasOwnProperty.call(extra,key))options[key]=extra[key];
+ });
+ if(!Object.prototype.hasOwnProperty.call(options,'date')){const date=ownRow(row,'date');if(typeof date==='string')options.date=date;}
+ if(!Object.prototype.hasOwnProperty.call(options,'jurisdiction')){const jurisdiction=ownRow(row,'jurisdiction');options.jurisdiction=typeof jurisdiction==='string'?jurisdiction:'SI';}
+ if(!Object.prototype.hasOwnProperty.call(options,'context')){
+  const context={};let any=false;
+  if(row!==null&&typeof row==='object'){
+   for(const key of CONTEXT_FIELDS){if(Object.prototype.hasOwnProperty.call(row,key)){context[key]=row[key];any=true;}}
+   if(!any&&Object.prototype.hasOwnProperty.call(row,'paidDate')&&typeof row.paidDate==='string'){context.paymentReceivedDate=row.paidDate;any=true;}
+  }
+  if(any)options.context=context;
+ }
+ return options;
+}
+function reviewWithLegal(kind,row,validDate,legalOptions){
+ const issues=review(kind,row,validDate).map(issue=>({field:issue.field,message:issue.message,severity:issue.severity}));
+ const advisory=require('./legal/advisory').legalContext(kind,legalOptionsFor(row,legalOptions));
+ const parts=[];
+ if(advisory.uncertainty)parts.push(advisory.uncertainty);
+ if(issues.length)parts.push(issues.map(issue=>issue.field+': '+issue.message).join(' '));
+ const uncertainty=parts.join(' ');
+ const requiresReview=issues.length>0||advisory.requiresReview!==false||advisory.canIssue!==true||advisory.ok!==true;
+ return Object.freeze({ok:!requiresReview,issues,advisory,requiresReview,source:advisory.source,excerpt:advisory.excerpt,uncertainty});
+}
+module.exports={review,assertReview,reviewWithLegal};

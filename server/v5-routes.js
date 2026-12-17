@@ -1,5 +1,6 @@
 const express=require('express'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const core=require('./v5-core'),documents=require('./v5-documents');
+const legalAdvisory=require('./legal/advisory');
 module.exports=function installV5(app,c){
  const router=express.Router(),file=path.join(c.dataDir,'v5-workspace.json');
  let space=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):({pzi:[],meetings:[],recipes:[],plans:[],resources:{workers:{},locations:{}},catalogReviews:[]});
@@ -8,6 +9,26 @@ module.exports=function installV5(app,c){
  const referenceReview=path.join(__dirname,'seeds','catalog-review-v5.json');
  if(!space.referenceReviewVersion&&fs.existsSync(referenceReview)){space.referenceReview=JSON.parse(fs.readFileSync(referenceReview,'utf8')).items;space.referenceReviewVersion=5;c.writeJSON(file,space);}
  const save=()=>c.writeJSON(file,space),wrap=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){res.status(400).json({error:e.message});}};
+ function legalCallOptions(body,profile){
+  const options={jurisdiction:'SI'};
+  const country=profile&&typeof profile.country==='string'?profile.country:(body&&typeof body.country==='string'?body.country:'');
+  if(/^[A-Z]{2}$/.test(country))options.jurisdiction=country;
+  if(body&&typeof body.jurisdiction==='string'&&/^[A-Z]{2}$/.test(body.jurisdiction))options.jurisdiction=body.jurisdiction;
+  if(body&&typeof body.date==='string')options.date=body.date;
+  return options;
+ }
+ function legalKind(profile){
+  if(!profile||typeof profile!=='object'||Array.isArray(profile))return 'vat';
+  if(typeof profile.country==='string'&&profile.country!=='SI')return 'cross_border';
+  if(profile.issuerStatus==='exempt94-confirmed')return 'exempt';
+  if(profile.construction76a===true)return 'reverse_charge';
+  if(profile.housingReducedConfirmed===true)return 'reduced_95';
+  return 'vat';
+ }
+ function safeLegal(kind,body,profile){
+  try{return legalAdvisory.legalContext(kind,legalCallOptions(body,profile));}
+  catch{return {ok:false,canIssue:false,requiresReview:true,source:null,sources:[],excerpt:'',citations:[],uncertainty:'Pravni pregled ni na voljo. Pregled je obvezen.',ruleVersion:'SI-2026'};}
+ }
  const context=()=>({catalog:c.catalog().items||[],projects:c.projects(),users:c.users(),settings:c.settings()});
  const state=()=>{const planned=new Set(c.plannedTasks());return ({...space,approvedLeaves:c.leaves().filter(l=>l.status==='approved').map(({email,from,to})=>({email,from,to})),settingsSummary:{vatIssuerStatus:c.settings().vatIssuerStatus||''},catalog:c.catalog().items,projects:c.projects(),people:Object.entries(c.users()).map(([email,u])=>({email,name:u.name||email,roles:u.roles||[]})),todos:c.todos().filter(t=>!t.done&&!t.planId&&t.audience!=='accountant'&&!planned.has(t.id))});};
  app.get('/finance/onedrive/callback',wrap(async(req,res)=>{
@@ -99,7 +120,7 @@ module.exports=function installV5(app,c){
   for(const key of ['recipes','pzi','meetings'])remap(space[key]);
   space.materialReview=null;save();res.json({published:rows.length});
  }));
- router.post('/tax-preview',wrap(async(req,res)=>res.json({items:core.evaluateTax(req.body.items||[],req.body.taxProfile||{})})));
+ router.post('/tax-preview',wrap(async(req,res)=>{const profile=req.body.taxProfile||{};res.json({items:core.evaluateTax(req.body.items||[],profile),legalAdvisory:safeLegal(legalKind(profile),req.body,profile)});}));
  router.post('/advance-preview',wrap(async(req,res)=>res.json(core.applyAdvances(req.body,c.docs()))));
  router.post('/archive-existing',(req,res,next)=>{if(!req.user.roles.some(r=>['Owner','CEO'].includes(r)))return res.sendStatus(403);next();},wrap(async(req,res)=>{if(req.body.confirmed!==true)throw new Error('Potrdi kopiranje datotek v OneDrive.');res.json(await c.drive.archiveExisting());}));
  router.get('/backup',wrap(async(req,res)=>{if(!(req.user.roles||[]).some(r=>['Owner','CEO'].includes(r)))return res.sendStatus(403);res.attachment('housetech-v5-backup.json').json(await c.storage.backup());}));
@@ -109,7 +130,7 @@ module.exports=function installV5(app,c){
    if(!rows.length)errors.push({file:f.originalname,error:'Ni razpoznavnih tabel. Dopolni popis ročno.'});
    all.push(...rows);
   }catch(e){errors.push({file:f.originalname,error:e.message});}}
-  res.json({items:all,proposals:documents.catalogProposal(all,context().catalog),errors});
+  res.json({items:all,proposals:documents.catalogProposal(all,context().catalog),errors,legalAdvisory:safeLegal('received',req.body)});
  }));
  router.post('/catalog/review',wrap(async(req,res)=>{
   const proposals=documents.catalogProposal(req.body.items||[],context().catalog);space.catalogReviews.push({id:crypto.randomUUID(),at:Date.now(),by:req.user.email,proposals});save();res.json({proposals});
@@ -123,11 +144,12 @@ module.exports=function installV5(app,c){
   const text=String(req.body.text||'').slice(0,120000),catalog=context().catalog;
   const items=core.parsedLines(text,catalog);
   const quote=core.composeQuote(items,{includeLabour:req.body.includeLabour===true||req.body.includeLabour==='true',recipes:space.recipes,catalog});
-  res.json({...quote,questions:quote.questions,usedAI:false});
+  const legalKindName=['proforma','advance','credit_note','invoice'].includes(req.body.type)?req.body.type:'invoice';
+  res.json({...quote,questions:quote.questions,usedAI:false,legalAdvisory:safeLegal(legalKindName,req.body)});
  }));
  router.post('/journal-analysis',wrap(async(req,res)=>{
   const ids=new Set(req.body.jobIds||[]),jobs=c.jobs().filter(j=>ids.has(j.id));if(jobs.length>100)throw new Error('Razčleni največ 100 dnevnikov naenkrat.');
-  res.json({items:jobs.flatMap(j=>core.workFromJournal(j,context().catalog))});
+  res.json({items:jobs.flatMap(j=>core.workFromJournal(j,context().catalog)),legalAdvisory:safeLegal('invoice',req.body)});
  }));
  router.post('/recipes',wrap(async(req,res)=>{
   const row=req.body;if(row.confirmed!==true||!context().catalog.some(i=>i.id===row.catalogId))throw new Error('Izberi glavno postavko in potrdi sestavo.');
