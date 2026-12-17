@@ -36,3 +36,11 @@ body.manager-pro #tab-admin .admin-user-actions .btn{min-width:100px;width:auto;
   body.manager-pro .team-edit-dialog .project-edit-fields,body.manager-pro .manager-user-dialog .manager-editor-fields{overflow:auto;min-height:0;flex:1 1 auto}
   body.manager-pro .manager-user-dialog .panel-head,body.manager-pro .project-edit-header,body.manager-pro .project-edit-footer,body.manager-pro .manager-editor-actions{flex-shrink:0}
 }
+/* Keep Manager PRO names visible. day-theme.css hides #tab-admin .admin-user-name>span:first-of-type for Evidenca, where the name is a text node and the first span is only a separator. */
+body.manager-pro #tab-admin .admin-user-name{display:block}
+body.manager-pro #tab-admin .admin-user-title{display:inline;font-weight:600;color:var(--text)}
+body.manager-pro #tab-admin .admin-user-email{display:block;font-size:.8rem;color:var(--muted);margin-top:.2rem}
+body.manager-pro #tab-admin .admin-user-name>.admin-user-email{display:block;font-size:.8rem;color:var(--muted);margin-top:.2rem}
+body.manager-pro #tab-admin .admin-user-name>span:first-of-type{display:block}
+body.manager-pro #tab-admin .admin-user-name>span:last-of-type{display:block;font-size:.8rem;color:var(--muted);margin-top:.2rem}
+.manager-admin h2>i,.manager-admin .admin-user-name>i{margin-right:.5rem;color:var(--primary)}

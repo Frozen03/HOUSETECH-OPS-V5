@@ -154,6 +154,11 @@ function serialize(node){
   return '<'+node.tag+cls+attrs+'>'+node.children.map(serialize).join('')+escapeText(node._text||'')+'</'+node.tag+'>';
 }
 function walk(node,fn){fn(node);for(const child of node.children||[])walk(child,fn);}
+function byClass(node,className){
+  const found=[];
+  walk(node,item=>{if(String(item.className||'').split(/\s+/).includes(className))found.push(item);});
+  return found;
+}
 function texts(node){const out=[];walk(node,item=>{if(item._text)out.push(item._text);});return out;}
 function byText(node,tag,text){
   const found=[];
@@ -309,4 +314,50 @@ test('users and teams render hostile names as text and keep add, edit and delete
   await assert.rejects(vm.runInContext('loadAdminTeams()',sandbox),error=>error.message===PAYLOAD);
   assert.equal(elements.adminTeamList.textContent,'Ekip ni mogoče naložiti: '+PAYLOAD);
   assert.equal(elements.adminTeamList.children.length,0);
+});
+
+test('user names stay visible and admin icons keep spacing without innerHTML',()=>{
+  const users=read('web/manager-admin.js');
+  const css=read('web/control.css');
+  const day=read('web/day-theme.css');
+  const render=sliceBetween(users,'function renderUsersAdmin(){','function admEditUser');
+  assert.doesNotMatch(users,/\.innerHTML\s*=/);
+  assert.doesNotMatch(users,/insertAdjacentHTML/);
+  assert.match(render,/node\('strong','admin-user-title',u\.name\|\|email\)/);
+  assert.match(render,/node\('span','admin-user-email',email\)/);
+  assert.doesNotMatch(render,/•|node\('span',null,u\.name/);
+  assert.match(day,/#tab-admin \.admin-user-name>span:first-of-type\{display:none\}/);
+  assert.match(css,/body\.manager-pro #tab-admin \.admin-user-name\{[^}]*display:\s*block/);
+  assert.match(css,/body\.manager-pro #tab-admin \.admin-user-title\{[^}]*display:\s*inline[^}]*font-weight:\s*600[^}]*color:\s*var\(--text\)/);
+  assert.match(css,/body\.manager-pro #tab-admin \.admin-user-email\{[^}]*display:\s*block[^}]*font-size:\s*\.8rem[^}]*color:\s*var\(--muted\)[^}]*margin-top:\s*\.2rem/);
+  assert.match(css,/body\.manager-pro #tab-admin \.admin-user-name>span:first-of-type\{[^}]*display:\s*block/);
+  assert.match(css,/body\.manager-pro #tab-admin \.admin-user-name>span:last-of-type\{[^}]*display:\s*block/);
+  assert.match(css,/\.manager-admin h2>i,\s*\.manager-admin \.admin-user-name>i\{[^}]*margin-right:\s*\.5rem[^}]*color:\s*var\(--primary\)/);
+
+  const {sandbox,elements}=boot();
+  sandbox.__users={
+    'ana@example.test':{name:'Ana Novak',roles:['zaposlen']},
+    'blank@example.test':{name:'',roles:['vodja']}
+  };
+  vm.runInContext('usersDir=globalThis.__users;',sandbox);
+  vm.runInContext('renderUsersAdmin()',sandbox);
+  const ana=byClass(byText(elements.admUserList,'li','Ana Novak')[0],'admin-user-name')[0];
+  const title=ana.children.find(child=>child.tag==='strong');
+  const spans=ana.children.filter(child=>child.tag==='span');
+  assert.equal(title.className,'admin-user-title');
+  assert.equal(title.textContent,'Ana Novak');
+  assert.notEqual(title.tag,'span');
+  assert.equal(spans.length,1);
+  assert.equal(spans[0].className,'admin-user-email');
+  assert.equal(spans[0].textContent,'ana@example.test');
+  assert.equal(ana.children[0].tag,'i');
+  assert.match(ana.children[0].className,/fa-user/);
+  assert.equal(texts(ana).includes('•'),false);
+  assert.ok(texts(ana).indexOf('Ana Novak')<texts(ana).indexOf('ana@example.test'));
+  const blank=byClass(byText(elements.admUserList,'li','blank@example.test')[0],'admin-user-title')[0];
+  assert.equal(blank.tag,'strong');
+  assert.equal(blank.textContent,'blank@example.test');
+  const blankEmail=byClass(byText(elements.admUserList,'li','blank@example.test')[0],'admin-user-email')[0];
+  assert.equal(blankEmail.tag,'span');
+  assert.equal(blankEmail.textContent,'blank@example.test');
 });

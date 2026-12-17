@@ -35,11 +35,9 @@ function renderUsersAdmin(){
     row.style.border='1px solid var(--border)';
     const info=node('div','admin-user-info min-w-0');
     const name=node('div','admin-user-name font-medium truncate');
-    const emailText=node('span',null,email);
-    emailText.style.color='var(--muted)';
-    const dot=node('span',null,'•');
-    dot.style.color='var(--muted)';
-    name.append(icon('fa-user mr-2 text-blue-500'),node('span',null,u.name||email),node('span',null,' '),dot,node('span',null,' '),emailText);
+    const title=node('strong','admin-user-title',u.name||email);
+    const emailText=node('span','admin-user-email',email);
+    name.append(icon('fa-user'),title,emailText);
     const roles=node('div','text-xs','Vloge: '+((u.roles||[]).join(', ')||'—'));
     roles.style.color='var(--muted)';
     info.append(name,roles);
