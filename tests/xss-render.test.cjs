@@ -89,10 +89,7 @@ function context(){
     ['function openPlanDetails(dayKey, idx){','function closePlanDetails(){']
   ];
   const admin=fs.readFileSync('web/manager-admin.js','utf8');
-  const adminFns=[
-    slice(admin,'const hasProtectedAccess=','let editingUser'),
-    slice(admin,'function renderUsersAdmin(){','async function admReset2fa')
-  ].join('\n');
+  const adminFns=slice(admin,'function renderUsersAdmin(){','function admEditUser');
   vm.runInContext(parts.map(([start,end])=>slice(html,start,end)).join('\n')+'\n'+adminFns,sandbox);
   return {sandbox,elements};
 }

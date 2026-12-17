@@ -4,7 +4,6 @@ function isOwnerOrCeo(){return !!managerUser&&(managerUser.roles||[]).some(r=>r=
 function toast(message,error=false){const n=document.getElementById('notice');n.textContent=message;n.classList.toggle('error',error);}
 async function fetchJSON(url,{method='GET',body}={}){const headers={};const jwt=localStorage.getItem('jwt'),fin=localStorage.getItem('finance_token');if(jwt)headers.Authorization='Bearer '+jwt;if(fin)headers['X-Finance-Token']=fin;if(body!==undefined)headers['Content-Type']='application/json';const r=await fetch(url,{method,headers,credentials:'include',cache:'no-store',body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(result.error||'Napaka ('+r.status+')');e.status=r.status;throw e;}return result;}
 async function adminReload(){if(!isOwnerOrCeo())return;[usersDir,projects]=await Promise.all([fetchJSON('/users'),fetchJSON('/projects')]);renderUsersAdmin();document.getElementById('userCount').textContent=Object.values(usersDir).filter(u=>!u.disabled).length;document.getElementById('projectCount').textContent=projects.length;for(const [id,max] of [['projectPreview',5],['projectList',Infinity]]){const el=document.getElementById(id);el.replaceChildren();if(!projects.length)el.textContent='Ni projektov.';projects.slice(0,max).forEach(p=>{const row=document.createElement('div');row.className='list-row';row.textContent=p.name||'Neimenovan projekt';el.appendChild(row);});}await loadAdminTeams();}
-const hasProtectedAccess=u=>(u.roles||[]).some(r=>['Owner','CEO','racunovodja','računovodja','finance'].includes(r));
 let editingUser=null,savingUser=false;
 function renderUsersAdmin(){
   function node(tag,className,text){
@@ -47,15 +46,10 @@ function renderUsersAdmin(){
     if(u.disabled)info.appendChild(node('span','admin-user-disabled','Onemogočen račun'));
     const actions=node('div','admin-user-actions flex gap-2');
     actions.appendChild(actionButton('btn btn-outline text-xs','fa-pen','Uredi',()=>admEditUser(email)));
-    if(hasProtectedAccess(u))actions.appendChild(actionButton('btn btn-outline text-xs','fa-key','Ponastavi 2FA'+(u.finance2faResetRequestedAt?' · PROŠNJA':''),()=>admReset2fa(email)));
     actions.appendChild(actionButton('btn btn-danger text-xs','fa-trash','Izbriši',()=>admDelUser(email)));
     row.append(info,actions);
     ul.appendChild(row);
   }
-}
-async function admReset2fa(email){
-  if(!isOwnerOrCeo()||!hasProtectedAccess(usersDir[email]||{})||!confirm('Ponastavim Finance 2FA in odjavim vse seje uporabnika '+email+'?'))return;
-  try{await fetchJSON('/users/'+encodeURIComponent(email)+'/finance-2fa/reset',{method:'POST',body:{}});toast('2FA ponastavljen. Uporabnik naj se ponovno prijavi.');await adminReload();}catch(e){toast('Ponastavitev ni uspela. Najprej potrdite svoj 2FA v Finance. '+e.message,true);}
 }
 function admEditUser(email=null){
   if(!isOwnerOrCeo()||savingUser)return;
@@ -64,7 +58,6 @@ function admEditUser(email=null){
   document.getElementById('admEditorTitle').textContent=email?'Uredi uporabnika':'Dodaj uporabnika';
   document.getElementById('admUserEmail').readOnly=!!email;
   document.getElementById('admEditorError').hidden=true;
-  document.getElementById('roleTV').checked=(u.roles||[]).includes('TV');
   document.getElementById('roleTvZaslon').checked=(u.roles||[]).some(role=>String(role).trim().toLowerCase()==='tv zaslon');
   document.getElementById('admUserEmail').value=email||'';
   document.getElementById('admUserName').value=u.name||'';
@@ -90,7 +83,6 @@ document.getElementById('admUserForm').addEventListener('submit',async e=>{
   if(!email||!name) return alert('Vnesi email in ime');
 
   const roles=[];
-  if(document.getElementById('roleTV').checked)roles.push('TV');
   if(document.getElementById('roleTvZaslon').checked)roles.push('TV zaslon');
   if(document.getElementById('roleOwner').checked) roles.push('Owner');
   if(document.getElementById('roleCEO').checked) roles.push('CEO');

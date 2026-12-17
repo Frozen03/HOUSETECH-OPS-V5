@@ -44,7 +44,8 @@ test('Control.html keeps the Finance PRO admin workspace and puts Ekipe only und
   assert.match(html,/id="admUserEmail"/);
   assert.match(html,/id="admUserName"/);
   assert.match(html,/id="admEditorTitle"/);
-  assert.match(html,/id="roleTV"/);
+  assert.match(html,/id="roleTvZaslon"/);
+  assert.doesNotMatch(html,/id="roleTV"|Ponastavi 2FA|Dodeli TV/);
   assert.match(desktop,/body\.manager-pro #view-admin[\s\S]*width:100%/);
   assert.match(desktop,/max-width:none/);
   assert.match(desktop,/body\.manager-pro #tab-admin/);
@@ -78,8 +79,9 @@ test('Control.html keeps the Finance PRO admin workspace and puts Ekipe only und
     assert.match(source,/addEventListener/);
   }
   assert.match(users,/function renderUsersAdmin\(/);
-  assert.match(users,/Ponastavi 2FA/);
-  assert.match(users,/roleTV/);
+  assert.match(users,/roleTvZaslon/);
+  assert.match(users,/const known=\[[^\]]*'TV'/);
+  assert.doesNotMatch(users,/Ponastavi 2FA|admReset2fa|roleTV/);
   assert.match(teams,/window\.loadAdminTeams=/);
   assert.match(teams,/window\.openTeamEditor=/);
 });
@@ -192,7 +194,7 @@ function boot(){
 test('users and teams render hostile names as text and keep add, edit and delete',async()=>{
   const {sandbox,elements}=boot();
   sandbox.__users={
-    'lead@example.test':{name:PAYLOAD,roles:['vodja','TV']},
+    'lead@example.test':{name:PAYLOAD,roles:['vodja','TV','TV zaslon']},
     'ana@example.test':{name:'Ana',roles:['zaposlen']},
     'busy@example.test':{name:'Boris',roles:['zaposlen']},
     'vera@example.test':{name:'Vera',roles:['vodja']},
@@ -218,15 +220,12 @@ test('users and teams render hostile names as text and keep add, edit and delete
   });
   const names=texts(list);
   assert.ok(names.indexOf('Ana')<names.indexOf('Boris'));
-  assert.ok(texts(list).some(value=>value.includes('Ponastavi 2FA · PROŠNJA')));
+  assert.equal(texts(list).some(value=>value.includes('Ponastavi 2FA')),false);
   assert.ok(texts(list).includes('Onemogočen račun'));
-  const fina=byText(list,'li','Fina')[0];
   const plain=byText(list,'li','Ana')[0];
-  assert.equal(byText(plain,'button','Ponastavi 2FA').length,0);
+  const fina=byText(list,'li','Fina')[0];
+  assert.equal(byText(fina,'button','Ponastavi 2FA').length,0);
   sandbox.__confirm=false;
-  await byText(fina,'button','Ponastavi 2FA')[0].click();
-  assert.match(sandbox.__confirms.at(-1),/2FA/);
-  assert.match(sandbox.__confirms.at(-1),/fina@example\.test/);
   await byText(plain,'button','Izbriši')[0].click();
   assert.match(sandbox.__confirms.at(-1),/ana@example\.test/);
   assert.equal(sandbox.__calls.some(call=>call.method==='DELETE'),false);
@@ -234,16 +233,16 @@ test('users and teams render hostile names as text and keep add, edit and delete
   byText(veraRow,'button','Uredi')[0].click();
   assert.equal(elements.admEditorTitle.textContent,'Uredi uporabnika');
   assert.equal(elements.admUserEmail.value,'vera@example.test');
-  assert.equal(elements.roleTV.checked,false);
+  assert.equal(elements.roleTvZaslon.checked,false);
   assert.equal(elements.admUserDialog.open,true);
   byText(byText(list,'li',PAYLOAD)[0],'button','Uredi')[0].click();
   assert.equal(elements.admUserEmail.value,'lead@example.test');
-  assert.equal(elements.roleTV.checked,true);
+  assert.equal(elements.roleTvZaslon.checked,true);
   assert.equal(elements.admUserName.value,PAYLOAD);
   elements.admNewUser.onclick();
   assert.equal(elements.admEditorTitle.textContent,'Dodaj uporabnika');
   assert.equal(elements.admUserEmail.readOnly,false);
-  assert.equal(elements.roleTV.checked,false);
+  assert.equal(elements.roleTvZaslon.checked,false);
   elements.admUserSearch.value='onerror';
   elements.admUserSearch.listeners.input.forEach(fn=>fn());
   assert.ok(texts(elements.admUserList).includes(PAYLOAD));
