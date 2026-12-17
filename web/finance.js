@@ -865,6 +865,7 @@
       if(created && $("#customerSelect")) $("#customerSelect").value=obj.id;
     });
     const taxField=document.createElement('label');taxField.className='field wide';taxField.innerHTML=`<span>Preverjeni DDV status stranke</span><select id="mVatStatus"><option value="unverified">Status še ni preverjen</option><option value="consumer">Potrošnik / nezavezanec</option><option value="regular-si">Redno identificiran za DDV v Sloveniji</option><option value="atypical">Atipični zavezanec</option><option value="foreign">Tujina / pregled</option></select>`;$('#entityBody').appendChild(taxField);$('#mVatStatus').value=c.vatStatus||'unverified';
+    if(window.HTFinanceTips) window.HTFinanceTips.mount(taxField);
     const lookupBox=document.createElement('div');lookupBox.className='field wide';lookupBox.innerHTML='<button class="btn" type="button" id="mRegisterSearch">Preveri v registru FURS</button><span id="mRegisterState"></span><select id="mRegisterMatches" hidden></select>';$('#entityBody').appendChild(lookupBox);
     let lookupTimer=null,lookupAbort=null;
     const vatLabel=row=>row.vatStatus==='regular-si'?'regular-si':row.vatStatus==='consumer'?'consumer':row.vatStatus==='atypical'?('atypical '+(row.vatScope==='O'?'O':row.vatScope==='P'?'P':'P/O')):(row.vatStatus||'');
@@ -976,6 +977,7 @@
     renderBuilderRefs();renderBuilder();scheduleDraft();$('#docForm').scrollIntoView({behavior:'smooth'});toast('Predlog je pripravljen. Preglej podatke in postavke.');return true;
   }
   function bind(){
+    if(window.HTFinanceTips) window.HTFinanceTips.mount(document);
     window.HTDocumentItems.init({items:()=>state.items,catalog:priceOptions,calculate:recalcItem,defaultVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value)?0:state.settings.defaultVat??22,zeroVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value),tierPrice:closestTier,saveTier:saveCatalogTier,changed:(options)=>{renderItems(options);scheduleDraft();},allowAlternatives:()=>["offer","proforma"].includes(normalizeType($("#docType")?.value||formDoc.type)),editAlternative:(index,altIndex=null)=>{
 const row=state.items[index];if(!row||row.type==='section')return;
 const alt=altIndex==null?{}:row.alternatives?.[altIndex];if(!alt)return;
