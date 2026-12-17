@@ -1644,6 +1644,7 @@ function groupJobsByDay(jobsList) {
       g = {
         date: dateKey,
         projects: new Set(),
+        objects: new Set(),
         employees: new Set(),
         activityLines: new Set(),
         materialLines: new Set(),
@@ -1656,6 +1657,7 @@ function groupJobsByDay(jobsList) {
     const projName = projects.find(p => p.id === j.projectId)?.name || "";
     const objName = objectNameByIds(j.projectId, j.objectId);
     if (projName) g.projects.add(objName ? `${projName} / ${objName}` : projName);
+    if (objName) g.objects.add(objName);
 
     // zaposleni â€“ ime ÄŤe obstaja, drugaÄŤe email
     const employeeName =
@@ -1814,29 +1816,22 @@ function styleExcelHeader(row){
     };
   });
 }
-function appendJournalSummaryToSheet(ws, summary){
+function appendJournalSummaryToSheet(ws, summary, heading){
   ws.addRow([]);
-  ws.addRow(["Skupni povzetek"]);
+  ws.addRow([heading || "Skupni povzetek"]);
   ws.lastRow.font = { bold: true, size: 14 };
-  ws.addRow(["Skupno število ur", fmtNum(summary.totalHours), "h"]);
+  ws.addRow(["Skupaj ure", fmtNum(summary.totalHours), "h"]);
   ws.addRow(["Skupna vrednost materiala", Number(summary.totalMaterialValue || 0), "EUR"]);
 
   ws.addRow([]);
-  ws.addRow(["Skupno število ur vsakega posameznika"]);
+  ws.addRow(["Ure po osebah"]);
   ws.lastRow.font = { bold: true };
   styleExcelHeader(ws.addRow(["Oseba", "Ure"]));
   summary.byEmployee.forEach(e => ws.addRow([clean(e.name), fmtNum(e.hours)]));
   if(!summary.byEmployee.length) ws.addRow(["Ni ur.", ""]);
 
   ws.addRow([]);
-  ws.addRow(["Skupen porabljen material"]);
-  ws.lastRow.font = { bold: true };
-  styleExcelHeader(ws.addRow(["Material", "Količina", "Enota", "Vrednost (EUR)"]));
-  summary.totalMaterials.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), Number(m.value || 0) || ""]));
-  if(!summary.totalMaterials.length) ws.addRow(["Ni materiala.", "", "", ""]);
-
-  ws.addRow([]);
-  ws.addRow(["Porabljen material po objektu/projektu"]);
+  ws.addRow(["Material po objektih/projektih"]);
   ws.lastRow.font = { bold: true };
   summary.byProjectMaterials.forEach(p => {
     ws.addRow([clean(p.project)]);
@@ -1845,6 +1840,126 @@ function appendJournalSummaryToSheet(ws, summary){
     p.items.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), Number(m.value || 0) || ""]));
     if(!p.items.length) ws.addRow(["Ni materiala.", "", "", ""]);
   });
+
+  ws.addRow([]);
+  ws.addRow(["Skupaj material"]);
+  ws.lastRow.font = { bold: true };
+  styleExcelHeader(ws.addRow(["Material", "Količina", "Enota", "Vrednost (EUR)"]));
+  summary.totalMaterials.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), Number(m.value || 0) || ""]));
+  if(!summary.totalMaterials.length) ws.addRow(["Ni materiala.", "", "", ""]);
+}
+function journalProjects(list){
+  const groups = new Map();
+  for(const job of list || []){
+    const projectId = String(job.projectId || "");
+    if(!groups.has(projectId)) groups.set(projectId, { projectId, name: projectNameById(projectId), jobs: [] });
+    groups.get(projectId).jobs.push(job);
+  }
+  return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name, "sl"));
+}
+function sanitizeExcelSheetBase(raw){
+  let name = clean(raw)
+    .replace(/[\\/?*[\]:]/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^'+|'+$/g, "")
+    .trim();
+  name = name.slice(0, 31).trim().replace(/^'+|'+$/g, "").trim();
+  if(name.toLowerCase() === "history") name = "";
+  return name;
+}
+function uniqueExcelSheetName(base, used){
+  let name = String(base || "").slice(0, 31).trim() || "Projekt";
+  let n = 2;
+  while(used.has(name.toLowerCase()) || name.toLowerCase() === "history"){
+    const suffix = " " + n;
+    let stem = String(base || "Projekt").slice(0, 31 - suffix.length).trim().replace(/^'+|'+$/g, "").trim();
+    if(!stem) stem = "Projekt";
+    name = (stem + suffix).slice(0, 31).trim();
+    n += 1;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+function excelProjectSheetName(raw, used, fallbackNumber){
+  return uniqueExcelSheetName(sanitizeExcelSheetBase(raw) || ("Projekt " + fallbackNumber), used);
+}
+function appendProjectJournalSheet(wb, group, sheetName, filterByEmployee){
+  const ws = wb.addWorksheet(sheetName);
+  const cols = [
+    { header: "Datum", key: "date", width: 15 },
+    { header: "Objekt", key: "object", width: 28 }
+  ];
+  if(!filterByEmployee) cols.push({ header: "Zaposleni", key: "employee", width: 25 });
+  cols.push(
+    { header: "Aktivnost", key: "activity", width: 60 },
+    { header: "Ure", key: "hours", width: 10 },
+    { header: "Materiali", key: "materials", width: 40 }
+  );
+  ws.columns = cols;
+  ws.spliceRows(1, 0, [], [], []);
+  addExcelLogoAndTitle(wb, ws, group.name || "Projekt", "Dnevnik projekta");
+  styleExcelHeader(ws.getRow(4));
+  for(const g of groupJobsByDay(group.jobs)){
+    const rowData = {
+      date: g.date,
+      object: clean(Array.from(g.objects).join(", ")),
+      activity: clean(Array.from(g.activityLines).join("\n")),
+      hours: fmtNum(g.hours),
+      materials: clean(Array.from(g.materialLines).join(", "))
+    };
+    if(!filterByEmployee) rowData.employee = clean(Array.from(g.employees).join(", "));
+    ws.addRow(rowData);
+  }
+  appendJournalSummaryToSheet(ws, buildJournalExportSummary(group.jobs), "Povzetek projekta");
+  return ws;
+}
+function journalWordProjectSection(group, filterByEmployee){
+  const summary = buildJournalExportSummary(group.jobs);
+  const days = groupJobsByDay(group.jobs);
+  let header = "<th>Datum</th><th>Objekt</th>";
+  if(!filterByEmployee) header += "<th>Zaposleni</th>";
+  header += "<th>Aktivnost</th><th>Ure</th><th>Materiali</th>";
+  const body = days.map(g => {
+    const cells = [
+      `<td>${cleanHtml(g.date)}</td>`,
+      `<td>${cleanHtml(Array.from(g.objects).join(", "))}</td>`
+    ];
+    if(!filterByEmployee) cells.push(`<td>${cleanHtml(Array.from(g.employees).join(", "))}</td>`);
+    cells.push(
+      `<td>${Array.from(g.activityLines).map(cleanHtml).join("<br>")}</td>`,
+      `<td style="text-align:right;">${fmtNum(g.hours)}</td>`,
+      `<td>${cleanHtml(Array.from(g.materialLines).join(", "))}</td>`
+    );
+    return `<tr>${cells.join("")}</tr>`;
+  }).join("");
+  const people = summary.byEmployee.map(e => `<tr><td>${cleanHtml(e.name)}</td><td style="text-align:right;">${fmtNum(e.hours)}</td></tr>`).join("") || '<tr><td colspan="2">Ni ur.</td></tr>';
+  const byObject = summary.byProjectMaterials.map(p => `
+        <h3>${cleanHtml(p.project)}</h3>
+        <table><thead><tr><th>Material</th><th>Količina</th><th>Enota</th><th>Vrednost</th></tr></thead><tbody>
+          ${p.items.map(m => `<tr><td>${cleanHtml(m.name)}</td><td style="text-align:right;">${fmtNum(m.qty)}</td><td>${cleanHtml(m.uom)}</td><td style="text-align:right;">${fmtMoney(m.value)}</td></tr>`).join("") || '<tr><td colspan="4">Ni materiala.</td></tr>'}
+        </tbody></table>`).join("");
+  const totals = summary.totalMaterials.map(m => `<tr><td>${cleanHtml(m.name)}</td><td style="text-align:right;">${fmtNum(m.qty)}</td><td>${cleanHtml(m.uom)}</td><td style="text-align:right;">${fmtMoney(m.value)}</td></tr>`).join("") || '<tr><td colspan="4">Ni materiala.</td></tr>';
+  return `
+          <h2>${cleanHtml(group.name)}</h2>
+          <table>
+            <thead><tr>${header}</tr></thead>
+            <tbody>${body}</tbody>
+          </table>
+          <h3>Skupaj ure</h3>
+          <table><tbody>
+            <tr><th>Skupaj ure</th><td style="text-align:right;">${fmtNum(summary.totalHours)}</td><td>h</td></tr>
+            <tr><th>Skupaj vrednost materiala</th><td style="text-align:right;">${Number(summary.totalMaterialValue || 0).toFixed(2)}</td><td>EUR</td></tr>
+          </tbody></table>
+          <h3>Ure po osebah</h3>
+          <table><thead><tr><th>Oseba</th><th>Ure</th></tr></thead><tbody>${people}</tbody></table>
+          <h3>Material po objektih/projektih</h3>
+          ${byObject || "<p>Ni materiala.</p>"}
+          <h3>Skupaj material</h3>
+          <table><thead><tr><th>Material</th><th>Količina</th><th>Enota</th><th>Vrednost</th></tr></thead><tbody>${totals}</tbody></table>
+          <div style="page-break-after: always;"></div>
+        `;
 }
 
 // ===== DNEVNIKI â†’ EXCEL (zdruĹľeno po dnevu, Aktivnostâ€“Ureâ€“Materiali) =====
@@ -1895,6 +2010,14 @@ app.get("/journals/export", authRequired, requireRole(["Owner","CEO","vodja","ra
     }
     appendJournalSummaryToSheet(ws, buildJournalExportSummary(list));
 
+    const usedSheetNames = new Set(["dnevniki", "history"]);
+    let fallbackNumber = 0;
+    for(const group of journalProjects(list)){
+      if(!sanitizeExcelSheetBase(group.name)) fallbackNumber += 1;
+      const sheetName = excelProjectSheetName(group.name, usedSheetNames, fallbackNumber || 1);
+      appendProjectJournalSheet(wb, group, sheetName, filterByEmployee);
+    }
+
     res.setHeader(
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -1908,13 +2031,12 @@ app.get("/journals/export", authRequired, requireRole(["Owner","CEO","vodja","ra
   }
 });
 
-// ===== DNEVNIKI â†’ WORD (ObraÄŤunski list z logom, 1 dan na stran) =====
+// ===== DNEVNIKI → WORD (Obračunski list z logom, projekt na stran) =====
 app.get("/journals/export-word", authRequired, requireRole(["Owner","CEO","vodja","racunovodja","računovodja"]), async (req, res) => {
   try {
     const list    = filterJobsForExport(req);
-    const grouped = groupJobsByDay(list);
+    const projectsInRange = journalProjects(list);
 
-    const filterByProject  = !!req.query.projectId;
     const filterByEmployee = !!req.query.email;
 
     // Obdobje za naslov
@@ -1924,58 +2046,9 @@ app.get("/journals/export-word", authRequired, requireRole(["Owner","CEO","vodja
     const toIso   = toNum   ? new Date(toNum).toISOString().slice(0, 10)   : "";
     const periodText = (fromIso && toIso) ? `${fromIso} – ${toIso}` : "";
 
-    let sectionsHtml = "";
-
-    if (!grouped.length) {
-      sectionsHtml = "<p>Ni dnevnikov za izbrani filter.</p>";
-    } else {
-      sectionsHtml = grouped.map((g, idx) => {
-        let headerCells = "<th>Datum</th>";
-        if (!filterByProject)  headerCells += "<th>Projekt</th>";
-        if (!filterByEmployee) headerCells += "<th>Zaposleni</th>";
-        // vrstni red: Aktivnost, Ure, Materiali
-        headerCells += "<th>Aktivnost</th><th>Ure</th><th>Materiali</th>";
-
-        const cells = [];
-        cells.push(`<td>${g.date}</td>`);
-
-        if (!filterByProject) {
-          const projTxt = Array.from(g.projects).join(", ");
-          cells.push(`<td>${cleanHtml(projTxt)}</td>`);
-        }
-
-        if (!filterByEmployee) {
-          const empTxt = Array.from(g.employees).join(", ");
-          cells.push(`<td>${cleanHtml(empTxt)}</td>`);
-        }
-
-        const activityHtml = Array.from(g.activityLines)
-          .join("\n")
-          .split("\n").map(cleanHtml).join("\n")
-          .replace(/\n/g, "<br>");
-        const materialsHtml = cleanHtml(Array.from(g.materialLines).join(", "));
-
-        cells.push(
-          `<td>${activityHtml}</td>`,
-          `<td style="text-align:right;">${fmtNum(g.hours)}</td>`,
-          `<td>${materialsHtml}</td>`
-        );
-
-        const pageBreak =
-          idx < grouped.length - 1
-            ? '<div style="page-break-after: always;"></div>'
-            : "";
-
-        return `
-          <h2>Dnevnik dela — ${g.date}</h2>
-          <table>
-            <thead><tr>${headerCells}</tr></thead>
-            <tbody><tr>${cells.join("")}</tr></tbody>
-          </table>
-          ${pageBreak}
-        `;
-      }).join("");
-    }
+    const sectionsHtml = projectsInRange.length
+      ? projectsInRange.map(group => journalWordProjectSection(group, filterByEmployee)).join("")
+      : "<p>Ni dnevnikov za izbrani filter.</p>";
 
     const summary = buildJournalExportSummary(list);
     const summaryHtml = `
