@@ -268,6 +268,12 @@ body.dark-mode .sheet{background:var(--card);color:var(--text)}
 .sheet-section td{background:var(--panel);font-weight:800}
 .sheet-subtotal td{color:var(--muted);font-size:.82rem}
 .sheet-note{margin:.45rem 0 0;font-size:.82rem}
+.sheet-swaps{margin-top:.4rem}
+.sheet-swap-title{margin:.85rem 0 .3rem;font-size:.95rem;font-weight:800}
+.sheet-swap{width:100%;border-collapse:collapse;margin:0 0 .7rem}
+.sheet-swap th,.sheet-swap td{border-bottom:1px solid var(--border);padding:.28rem .3rem;font-size:.78rem;vertical-align:top;overflow-wrap:anywhere}
+.sheet-swap th.num,.sheet-swap td.num{text-align:right}
+.sheet-swap td.num{white-space:nowrap}
 .sheet-qr{width:72px;height:72px;border:1px dashed #64748b;display:flex;align-items:center;justify-content:center;font-size:.72rem;color:#64748b}
 .price-missing td{background:transparent;color:var(--text)}
 .nav-more{margin-top:.4rem}

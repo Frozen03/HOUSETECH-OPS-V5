@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {jsPDF}=require('jspdf'),autoTable=require('jspdf-autotable').autoTable;
-const {configurationQuotes}=require('../web/document-items');
+const {configurationQuotes, swapColumnHeaders}=require('../web/document-items');
 const upnQr=require('./upn-qr');
 const folders={invoice:'Izdani računi',proforma:'Predračuni',offer:'Ponudbe',advance:'Avansni računi',credit:'Dobropisi',internal:'Obračuni'};
 const labels={invoice:'RAČUN',proforma:'PREDRAČUN',offer:'PONUDBA',advance:'AVANSNI RAČUN',credit:'DOBROPIS',internal:'INTERNI OBRAČUN'};
@@ -425,15 +425,15 @@ async function classicDocumentPdf(record, fallbackFont){
     useClassicFont(doc, fontName, 'bold');doc.setFontSize(9.8);doc.setTextColor(0,0,0);
     doc.setTextColor(20,52,71);doc.text('2. Možnosti zamenjave opreme', 16.6, y);
     const swapBody=[];
-    swapQuotes.groups.forEach(group=>group.options.forEach(opt=>swapBody.push([group.label, opt.name, opt.description||'', eurClassic(opt.price), eurClassic(opt.surcharge)])));
+    swapQuotes.groups.forEach(group=>group.options.forEach(opt=>swapBody.push([group.label, opt.name, opt.description||'', opt.qtyLabel, opt.unitLabel, opt.deltaLabel])));
     autoTable(doc,{
-      startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
-      head:[['Zamenja','Alternativna oprema','Opis','Cena neto','Doplačilo neto']],
+      startY:y+2, margin:{left:16.6,right:13.5,bottom:16}, tableWidth:179,
+      head:[swapColumnHeaders],
       body:swapBody,
       styles:gridStyles,
       headStyles:gridHead,
       bodyStyles:{fillColor:[255,255,255]},alternateRowStyles:{fillColor:grey},tableLineColor:gridColor,tableLineWidth:0.2,
-      columnStyles:{3:{halign:'right'},4:{halign:'right'}}
+      columnStyles:{0:{cellWidth:35},1:{cellWidth:43},2:{cellWidth:36},3:{cellWidth:16,halign:'right'},4:{cellWidth:27,halign:'right'},5:{cellWidth:22,halign:'right'}}
     });
     y=doc.lastAutoTable.finalY+6;
     if(y>250){doc.addPage();y=16;}
@@ -442,7 +442,7 @@ async function classicDocumentPdf(record, fallbackFont){
     autoTable(doc,{
       startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
       head:[['Konfiguracija','Neto','DDV','Z DDV']],
-      body:swapQuotes.rows.map(row=>[row.configurationLabel||row.label, eurClassic(row.net), eurClassic(row.vat), eurClassic(row.gross)]),
+      body:swapQuotes.rows.map(row=>[row.configurationLabel||row.label, calc.formatEur(row.net), calc.formatEur(row.vat), calc.formatEur(row.gross)]),
       styles:gridStyles,
       headStyles:gridHead,
       bodyStyles:{fillColor:[255,255,255]},alternateRowStyles:{fillColor:grey},tableLineColor:gridColor,tableLineWidth:0.2,

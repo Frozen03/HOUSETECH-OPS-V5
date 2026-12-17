@@ -864,7 +864,7 @@ test('FIN-P2b fits the logo and prices equipment swaps once per VAT rate', async
   ];
   const groups = rows.choiceGroups(offer);
   assert.equal(groups[0].options[0].surcharge, 30);
-  assert.equal(groups[1].options[0].surcharge, -5);
+  assert.equal(groups[1].options[0].surcharge, 10);
   const quotes = rows.configurationQuotes(offer);
   assert.equal(quotes.mode, 'combinations');
   assert.deepEqual(quotes.rows.map(row => row.label), ['Osnovna', 'A', 'B', 'A + B']);

@@ -394,20 +394,25 @@
   }
   return list;
  }
+ function loadFinanceCalc(){
+  if(root.HTFinanceCalc&&typeof root.HTFinanceCalc.alternativeQuote==='function') return root.HTFinanceCalc;
+  return require('./finance-calc');
+ }
  function choiceGroups(items){
   const groups=[];
+  const calc=loadFinanceCalc();
   (items||[]).forEach((row, index)=>{
    if(isSection(row)) return;
    const options=(Array.isArray(row?.alternatives)?row.alternatives:[]).filter(alt=>alt&&String(alt.name||'').trim());
    if(!options.length) return;
-   const baseLines=[row];
-   const baseNet=Math.round(baseLines.reduce((sum,item)=>sum+roundedLineNet(item),0)*100)/100;
+   const quoted=options.map(alt=>({alt, quote:calc.alternativeQuote(row, alt)}));
    groups.push({
-    index, kind:row.type==='section'?'section':'line', label:lineName(row)||(row.type==='section'?'Sklop':'Postavka'), baseNet,
-    options:options.map(alt=>{
-     const price=Number(alt.price)||0;
-     return {id:alt.id||'', name:String(alt.name), description:String(alt.description||''), price, surcharge:Math.round((price-baseNet)*100)/100};
-    })
+    index, kind:row.type==='section'?'section':'line', label:lineName(row)||(row.type==='section'?'Sklop':'Postavka'), baseNet:quoted[0].quote.baseLineNet,
+    options:quoted.map(({alt, quote})=>({
+     id:alt.id||'', name:String(alt.name), description:String(alt.description||''),
+     price:quote.unitPrice, qty:quote.qty, discount:quote.discount, lineNet:quote.altLineNet, baseNet:quote.baseLineNet,
+     surcharge:quote.deltaNet, deltaNet:quote.deltaNet, qtyLabel:quote.qtyLabel, unitLabel:quote.unitLabel, deltaLabel:quote.deltaLabel
+    }))
    });
   });
   groups.forEach((group, index)=>{group.letter=String.fromCharCode(65+index);});
@@ -427,7 +432,7 @@
    const alt=group.options[choice];
    const row=list[group.index]||{};
    if(isSection(row)) return;
-   list[group.index]={...row, name:alt.name, desc:alt.name, description:alt.description||'', qty:1, price:alt.price, discount:0};
+   list[group.index]={...row, name:alt.name, desc:alt.name, description:alt.description||'', qty:alt.qty, price:alt.price, discount:alt.discount};
   });
   list.forEach(row=>{if(row) delete row.alternatives;});
   return list;
@@ -463,9 +468,61 @@
   }
   return {groups, mode:'combinations', rows, note:''};
  }
+ const swapColumnHeaders=['Zamenja','Alternativna oprema','Opis','Kol.','Cena/enoto neto','Doplačilo neto'];
+ const swapTotalHeaders=['Konfiguracija','Neto','DDV','Z DDV'];
+ function swapHeading(doc, text){
+  const title=doc.createElement('h3');
+  title.className='sheet-swap-title';
+  title.textContent=text;
+  return title;
+ }
+ function swapTable(doc, headers, rows, numeric){
+  const table=doc.createElement('table');
+  table.className='sheet-lines sheet-swap';
+  const thead=doc.createElement('thead');
+  const head=doc.createElement('tr');
+  headers.forEach((label, index)=>{
+   const th=doc.createElement('th');
+   if(numeric.includes(index)) th.className='num';
+   th.textContent=label;
+   head.appendChild(th);
+  });
+  thead.appendChild(head);
+  table.appendChild(thead);
+  const tbody=doc.createElement('tbody');
+  rows.forEach(cells=>{
+   const tr=doc.createElement('tr');
+   cells.forEach((value, index)=>{
+    const td=doc.createElement('td');
+    if(numeric.includes(index)) td.className='num';
+    td.textContent=value==null?'':String(value);
+    tr.appendChild(td);
+   });
+   tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  return table;
+ }
+ function appendSwapPreview(parent, items){
+  const doc=parent&&parent.ownerDocument;
+  if(!parent||!doc||typeof doc.createElement!=='function') return;
+  const quotes=configurationQuotes(items||[]);
+  if(!quotes.groups||!quotes.groups.length) return;
+  const calc=loadFinanceCalc();
+  const section=doc.createElement('section');
+  section.className='sheet-swaps';
+  section.appendChild(swapHeading(doc, '2. Možnosti zamenjave opreme'));
+  const body=[];
+  quotes.groups.forEach(group=>group.options.forEach(opt=>body.push([group.label, opt.name, opt.description||'', opt.qtyLabel, opt.unitLabel, opt.deltaLabel])));
+  section.appendChild(swapTable(doc, swapColumnHeaders, body, [3,4,5]));
+  section.appendChild(swapHeading(doc, '3. Končni zneski glede na izbiro'));
+  section.appendChild(swapTable(doc, swapTotalHeaders, (quotes.rows||[]).map(row=>[row.configurationLabel||row.label, calc.formatEur(row.net), calc.formatEur(row.vat), calc.formatEur(row.gross)]), [1,2,3]));
+  if(quotes.note){const note=doc.createElement('p');note.className='sheet-note';note.textContent=quotes.note;section.appendChild(note);}
+  parent.appendChild(section);
+ }
  function altBits(row, index){
   const alts=Array.isArray(row.alternatives)?row.alternatives:[];
-  const chips=alts.map((alt,n)=>`<span class="alt-chip"><button type="button" class="text-btn" data-edit-alternative="${index}" data-alt-index="${n}">${esc(alt.name||'Alternativa')} · ${alt.price==null?'brez cene':money(Number(alt.price)||0)}</button> <button type="button" data-remove-alternative="${index}" data-alt-index="${n}" aria-label="Odstrani alternativo">×</button></span>`).join('');
+  const chips=alts.map((alt,n)=>{const amount=alt.price==null?'brez cene':(Number(alt.qty)>0?qty(alt.qty)+' × ':'')+money(Number(alt.price)||0)+' / enoto';return `<span class="alt-chip"><button type="button" class="text-btn" data-edit-alternative="${index}" data-alt-index="${n}">${esc(alt.name||'Alternativa')} · ${amount}</button> <button type="button" data-remove-alternative="${index}" data-alt-index="${n}" aria-label="Odstrani alternativo">×</button></span>`;}).join('');
   const add=!isSection(row)&&api&&api.allowAlternatives?.()?`<button type="button" class="text-btn alt-link" data-add-alternative="${index}">+ Alternativa</button>`:'';
   return {chips, add, list:(chips||add)?`<div class="alt-list">${chips}${add}</div>`:''};
  }
@@ -491,7 +548,7 @@
   paintAmounts();
   api.changed({rerender:false});
  }
- const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,parseAmount,lineNet,lineAmount,absorbSectionAlternatives,
+ const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,appendSwapPreview,swapColumnHeaders,parseAmount,lineNet,lineAmount,absorbSectionAlternatives,
   init(config){api=config;
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('addSectionBtn')?.addEventListener('click',()=>{const section={id:crypto.randomUUID(),type:'section',name:'Sklop',desc:'Sklop'};api.items().push(section);api.changed();});

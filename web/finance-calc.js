@@ -116,5 +116,54 @@
   }
   function createDocumentLineDiscount(){return 0;}
 
-  return {advanceItems, browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount};
+  // Same cents as an issued line. A rejected line (bad qty, price, or discount) contributes nothing.
+  function documentLineNet(item){
+    const net=Math.round(Number(item&&item.qty)*Number(item&&item.price)*(1-Number((item&&item.discount)||0)/100)*100)/100;
+    if(!item||!Number.isFinite(net)||Number(item.qty)<=0||(Number(item.price)<0&&!item.advanceDeduction)||Number(item.discount||0)<0||Number(item.discount||0)>100) return 0;
+    return net;
+  }
+  function validPercent(value){
+    if(value==null||value==='') return null;
+    const n=Number(value);
+    return Number.isFinite(n)&&n>=0&&n<=100?n:null;
+  }
+  function positiveQty(value){
+    if(value==null||value==='') return null;
+    const n=typeof value==='string'&&value.includes(',')?Number(value.trim().replace(',','.')):Number(value);
+    return Number.isFinite(n)&&n>0?n:null;
+  }
+  function unitPrice(value){
+    if(value==null||value==='') return 0;
+    const n=typeof value==='string'&&value.includes(',')?Number(String(value).trim().replace(',','.')):Number(value);
+    return Number.isFinite(n)&&n>=0?n:0;
+  }
+  function formatPlain(value){
+    const rounded=Math.round((Number(value)||0)*100)/100;
+    const negative=rounded<0;
+    const [whole,frac]=Math.abs(rounded).toFixed(2).split('.');
+    return (negative?'-':'')+whole.replace(/\B(?=(\d{3})+(?!\d))/g,'.')+','+frac;
+  }
+  // alt.price is the unit net (excl. VAT), not the line total. Missing, zero, or invalid alt qty inherits the base qty.
+  // An alternative discount in 0–100 is used as given, including 0. Otherwise the base line discount applies.
+  function alternativeQuote(base, alt){
+    base=base&&typeof base==='object'?base:{};
+    alt=alt&&typeof alt==='object'?alt:{};
+    const baseLineNet=documentLineNet(base);
+    const qty=positiveQty(alt.qty)??positiveQty(base.qty)??0;
+    const price=unitPrice(alt.price);
+    const own=validPercent(alt.discount);
+    const inherited=validPercent(base.discount);
+    const discount=own==null?(inherited==null?0:inherited):own;
+    const altLineNet=documentLineNet({qty, price, discount});
+    const deltaNet=halfUp2(altLineNet-baseLineNet);
+    return {
+      qty, unitPrice:price, discount, baseLineNet, altLineNet,
+      deltaNet:Number.isFinite(deltaNet)?deltaNet:0,
+      qtyLabel:formatPlain(qty), unitLabel:formatPlain(price)+' €', deltaLabel:formatPlain(deltaNet)+' €'
+    };
+  }
+  function formatEur(value){return formatPlain(value)+' €';}
+  function formatQty(value){return formatPlain(value);}
+
+  return {advanceItems, browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount, alternativeQuote, formatEur, formatQty};
 });
