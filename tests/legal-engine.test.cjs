@@ -4,6 +4,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createRegistry} = require('../server/legal/registry');
 const jurisdictions = require('../server/legal/jurisdictions.json');
+const si2026 = require('../server/legal/si-2026.json');
+
+const OFFICIAL_HOSTS = new Set([
+  'pisrs.si',
+  'fu.gov.si',
+  'www.fu.gov.si',
+  'edavki.durs.si',
+  'zzzs.si',
+  'www.zzzs.si',
+  'uradni-list.si',
+  'www.uradni-list.si',
+  'eur-lex.europa.eu'
+]);
 
 const TENANT = 'company policy only; never override statutory rules';
 const SOURCE = 'https://pisrs.si/pregledPredpisa?id=ZAKO4701';
@@ -263,3 +276,90 @@ test('resolve fails closed on gaps, drafts, conflicts, unsupported countries and
   assert.deepEqual(ignored.issues, ['invalid-date']);
   assert.equal(Object.prototype.polluted, undefined);
 });
+
+test('si-2026.json loads as approved national rules and keeps 2027 and cross-border in draft', () => {
+  const legal = createRegistry(si2026, jurisdictions);
+  const byId = new Map(si2026.map(entry => [entry.id, entry]));
+  const expectedIds = [
+    'SI-vat-rates-2026',
+    'SI-vat-reduced-95-social-2026',
+    'SI-vat-reduced-95-private-2026',
+    'SI-vat-5-locked-2026',
+    'SI-reverse-charge-76a-2026',
+    'SI-rounding-139-2026',
+    'SI-invoice-fields-82-2026',
+    'SI-advance-33-2026',
+    'SI-credit-note-39-2026',
+    'SI-small-business-94-2026',
+    'SI-cross-border-draft-2026',
+    'SI-2027-pending'
+  ];
+  assert.deepEqual(si2026.map(entry => entry.id), expectedIds);
+  for (const entry of si2026) {
+    assert.equal(entry.jurisdiction, 'SI');
+    assert.equal(entry.priority, 'NATIONAL');
+    assert.equal(entry.verifiedOn, '2026-12-17');
+    for (const url of [entry.sourceUrl, entry.guidanceUrl].filter(Boolean)) {
+      const parsed = new URL(url);
+      assert.equal(parsed.protocol, 'https:');
+      assert.equal(OFFICIAL_HOSTS.has(parsed.hostname), true);
+      assert.equal(url.includes('http://'), false);
+    }
+  }
+
+  assert.equal(byId.get('SI-vat-rates-2026').topic, 'vat-standard');
+  assert.equal(byId.get('SI-vat-rates-2026').status, 'approved');
+  assert.match(byId.get('SI-vat-rates-2026').summary, /22 %/);
+  assert.match(byId.get('SI-vat-rates-2026').summary, /9,5 %/);
+  assert.match(byId.get('SI-vat-rates-2026').summary, /5 %/);
+  assert.match(byId.get('SI-vat-reduced-95-social-2026').clauseText, /54\. člen/);
+  assert.match(byId.get('SI-vat-reduced-95-social-2026').clauseText, /Prilog[oa] I/);
+  assert.match(byId.get('SI-vat-reduced-95-social-2026').clauseText, /120 m²/);
+  assert.match(byId.get('SI-vat-reduced-95-social-2026').clauseText, /250 m²/);
+  assert.match(byId.get('SI-vat-reduced-95-private-2026').clauseText, /54\.a člen/);
+  assert.match(byId.get('SI-vat-reduced-95-private-2026').clauseText, /50 %/);
+  assert.match(byId.get('SI-vat-5-locked-2026').summary, /elektroinštalacije/);
+  assert.equal(
+    byId.get('SI-reverse-charge-76a-2026').clauseText,
+    'Obrnjena davčna obveznost – DDV ni obračunan na podlagi 76.a člena ZDDV-1.'
+  );
+  assert.equal(
+    byId.get('SI-small-business-94-2026').clauseText,
+    'DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1.'
+  );
+  assert.match(byId.get('SI-rounding-139-2026').article, /139/);
+  assert.equal(byId.get('SI-cross-border-draft-2026').status, 'draft');
+  assert.equal(byId.get('SI-cross-border-draft-2026').topic, 'vat-cross-border');
+  assert.equal(byId.get('SI-2027-pending').status, 'draft');
+  assert.equal(byId.get('SI-2027-pending').validFrom, '2027-01-01');
+  assert.equal(byId.get('SI-2027-pending').validUntil, '2027-12-31');
+
+  const rates = legal.resolve({jurisdiction: 'SI', topic: 'vat-standard', date: '2026-06-01'});
+  assert.equal(rates.canIssue, true);
+  assert.equal(rates.records[0].id, 'SI-vat-rates-2026');
+  assert.equal(Object.isFrozen(rates.records[0]), true);
+
+  const cross = legal.resolve({jurisdiction: 'SI', topic: 'vat-cross-border', date: '2026-06-01'});
+  assert.equal(cross.ok, false);
+  assert.equal(cross.canIssue, false);
+  assert.equal(cross.requiresReview, true);
+  assert.deepEqual(cross.issues, ['unapproved-rule']);
+  assert.equal(cross.records[0].status, 'draft');
+
+  const nextYear = legal.resolve({jurisdiction: 'SI', topic: 'vat-standard', date: '2027-06-01'});
+  assert.equal(nextYear.canIssue, false);
+  assert.deepEqual(nextYear.issues, ['unapproved-rule']);
+  assert.equal(nextYear.records[0].id, 'SI-2027-pending');
+  assert.equal(
+    legal.find({jurisdiction: 'SI', topic: 'vat-standard', date: '2027-06-01'}).length,
+    0
+  );
+
+  const social = legal.resolve({jurisdiction: 'SI', topic: 'vat-reduced-95-social', date: '2026-12-31'});
+  assert.equal(social.canIssue, true);
+  assert.equal(social.records[0].id, 'SI-vat-reduced-95-social-2026');
+  const reverse = legal.resolve({jurisdiction: 'SI', topic: 'vat-reverse-charge-76a', date: '2026-01-01'});
+  assert.equal(reverse.records[0].id, 'SI-reverse-charge-76a-2026');
+  assert.equal(reverse.canIssue, true);
+});
+
