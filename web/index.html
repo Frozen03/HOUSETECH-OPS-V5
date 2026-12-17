@@ -2223,7 +2223,7 @@ function initGoogle(){
   }catch(e){googleSignInError('Google prijave ni mogoče pripraviti: '+e.message);return false;}
 }
 window.addEventListener('load', async ()=>{
-  try{
+  if(!isTvKioskUser(me))try{
     const response=await fetch(apiUrl('/auth/config'),{cache:'no-store'});
     if(!response.ok){const failure=await response.json().catch(()=>({}));throw new Error(failure.error||'/auth/config: HTTP '+response.status);}
     const config=await response.json(),id=String(config.googleClientId||'').trim();
@@ -2971,7 +2971,7 @@ function isTvKioskUser(user){
   const person = user === undefined ? me : user;
   if(person?.tvOnly === true) return true;
   const roles = (person?.roles || []).filter(role => typeof role === 'string' && role.trim());
-  return roles.length > 0 && roles.every(role=>['tv','tv zaslon'].includes(role.trim().toLowerCase()));
+  return roles.length === 1 && roles[0].trim().toLowerCase() === 'tv zaslon';
 }
 async function loadBootstrapData(){
   me=await fetchJSON('/auth/session');localStorage.setItem('me',JSON.stringify(me));
@@ -2987,7 +2987,7 @@ async function loadBootstrapData(){
 async function startSignedInApp(){
   if(isTvKioskUser(me)){
     document.body.classList.add('tv-kiosk-active');
-    await tvOpen();
+    await enterTvKiosk();
     return;
   }
   applyRoleUI();

@@ -1273,10 +1273,12 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
   assert.match(kiosk, /Ta teden/);
   assert.match(kiosk, /Odjava/);
   assert.match(html, /setInterval\(\(\)=>\{ refreshTvKiosk\(\); \}, 300000\)/);
-  assert.match(html, /id="roleTvZaslon"/);
-  assert.match(html, />TV zaslon</);
-  assert.match(html, /roles\.push\('TV zaslon'\)/);
-  assert.match(html, /roleTvZaslon'\)\.checked/);
+  const control=fs.readFileSync(path.join(repo,'web/Control.html'),'utf8');
+  const admin=fs.readFileSync(path.join(repo,'web/manager-admin.js'),'utf8');
+  assert.match(control, /id="roleTvZaslon"/);
+  assert.match(control, />TV zaslon</);
+  assert.match(admin, /roles\.push\('TV zaslon'\)/);
+  assert.match(admin, /roleTvZaslon'\)\.checked/);
   const boot=slice(html, 'async function loadBootstrapData(){', 'async function startSignedInApp');
   assert.ok(boot.indexOf('return;')>=0 && boot.indexOf('return;')<boot.indexOf('/materials'));
   const startFn=slice(html, 'async function startSignedInApp', 'let tvKioskTimer');
@@ -1361,6 +1363,7 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
     }
   };
   sandbox.window=sandbox;
+  sandbox.location={reload(){}};
   sandbox.showLoggedOut=function(){
     loggedOut=true;
     sandbox.clearTvKioskTimers();
