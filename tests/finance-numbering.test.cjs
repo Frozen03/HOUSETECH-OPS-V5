@@ -3,7 +3,14 @@ const root=path.resolve(__dirname,'..');
 function freePort(){return new Promise((resolve,reject)=>{const server=net.createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const {port}=server.address();server.close(()=>resolve(port));});});}
 function taxProfile(){return {issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'};}
 function item(id){return {id:'line-'+id, desc:'Delo', qty:1, price:10, discount:0, vat:22, taxCategory:'service'};}
-function doc(id, extra={}){return {id, type:'invoice', status:'Osnutek', no:'CLIENT-'+id, date:'2026-11-01', customer:{name:'Kupec'}, items:[item(id)], totals:{net:10, vat:2.2, gross:12.2}, taxProfile:taxProfile(), ...extra};}
+function doc(id, extra={}){
+ const row={id, type:'invoice', status:'Osnutek', no:'CLIENT-'+id, date:'2026-11-01', customer:{name:'Kupec'}, items:[item(id)], totals:{net:10, vat:2.2, gross:12.2}, taxProfile:taxProfile(), ...extra};
+ if(row.type==='advance' && !row.paidDate){
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  row.paidDate=row.date<=today?row.date:today;
+ }
+ return row;
+}
 async function boot(t, files={}){
  const data=fs.mkdtempSync(path.join(os.tmpdir(),'fin-num-')), secret='synthetic-fin-number-secret-123456789', port=await freePort();
  fs.writeFileSync(path.join(data,'users.json'), JSON.stringify({'owner@example.invalid':{roles:['Owner']}, worker:{name:'Worker', roles:['zaposlen']}, 'finance@example.invalid':{roles:['finance']}, 'books@example.invalid':{roles:['računovodja']}}));

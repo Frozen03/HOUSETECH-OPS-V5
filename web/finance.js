@@ -51,6 +51,11 @@
     if(s.includes("intern") || s === "internal") return "internal";
     return "invoice";
   };
+  function ensureNewAdvancePaidDate(doc){
+    if(normalizeType(doc?.type)!=="advance") return doc;
+    if(String(doc.paidDate||"").trim()) return doc;
+    return {...doc, paidDate:today()};
+  }
   const signForDoc = (d) => normalizeType(d?.type) === "credit" ? -1 : 1;
   const payableDoc = (d) => ["invoice","advance","credit"].includes(normalizeType(d?.type));
   const officialStatus = (s) => String(s || "").toLowerCase() !== "osnutek";
@@ -553,7 +558,7 @@
   function resetBuilder(type=""){
     showDocumentErrors=false;
     editingDocId = null;
-    formDoc = {...emptyDoc(),type:DOC_TYPES.some(([value])=>value===type)?type:""};
+    formDoc = ensureNewAdvancePaidDate({...emptyDoc(),id:uid(),type:DOC_TYPES.some(([value])=>value===type)?type:""});
     state.items = [];
     renderBuilder();
     scheduleDraft();
@@ -1035,8 +1040,9 @@ location.replace('./index.html');
       if(id==="serviceDate"&&$("#serviceFrom")) $("#serviceFrom").value=$("#serviceDate").value;
       if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if((id==="customerSelect"||id==="docType")&&!(formDoc.type==="advance"&&formDoc.referenceDocId&&id==="customerSelect")){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||id==="docDate")&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=addDays($("#docDate").value, days); }
       if(id==="vatMode" && ["reverse","zero","exempt"].includes($("#vatMode").value)) state.items.forEach(i=>i.vat=0);
-      const next=collectForm();
-      if(id==='docType'&&editingDocId&&state.docs.find(d=>d.id===editingDocId)?.type!==next.type){editingDocId=null;next.id=null;next.no='';next.status='Osnutek';delete next.sourceKey;}
+      let next=collectForm();
+      if(id==='docType'&&editingDocId&&state.docs.find(d=>d.id===editingDocId)?.type!==next.type){editingDocId=null;next.id=uid();next.no='';next.status='Osnutek';delete next.sourceKey;}
+      if(id==='docType'&&!editingDocId) next=ensureNewAdvancePaidDate(next);
       formDoc = next; renderBuilder(); scheduleDraft();
     }));
     $("#importJobsBtn").onclick=importProjectJobs;
@@ -1231,7 +1237,7 @@ location.replace('./index.html');
     if(type==='proforma' && normalizeType(source.type)!=='offer') return toast('Predračun pripravim iz ponudbe.', true);
     if(type==='invoice' && !['offer','proforma','advance','internal'].includes(normalizeType(source.type))) return toast('Končni račun pripravim iz ponudbe, predračuna ali avansa.', true);
     if(type==='credit' && normalizeType(source.type)!=='invoice') return toast('Dobropis pripravim iz računa.', true);
-    if(type==='advance'){editingDocId=null;formDoc={...emptyDoc(),type,preparationMode:'auto',referenceDocId:source.id,customer:source.customer||{},projectId:source.projectId||'',vatMode:source.vatMode||'standard',paidDate:'',dueDate:''};state.items=[];switchView('builder');renderBuilder();return;}
+    if(type==='advance'){editingDocId=null;formDoc=ensureNewAdvancePaidDate({...emptyDoc(),id:uid(),type,preparationMode:'auto',referenceDocId:source.id,customer:source.customer||{},projectId:source.projectId||'',vatMode:source.vatMode||'standard',dueDate:''});state.items=[];switchView('builder');renderBuilder();return;}
     if(type==='invoice'&&normalizeType(source.type)==='advance'){const original=state.docs.find(d=>d.id===source.referenceDocId);if(!original)return toast('Odpri izvorni predračun in izberi plačani avans.',true);chainDocument(original.id,'invoice',source);return;}
     const quotes=window.HTDocumentItems.configurationQuotes(source.items||[]);
     const configurable=quotes.groups.length&&(type==='invoice'||type==='proforma')&&['offer','proforma'].includes(normalizeType(source.type));

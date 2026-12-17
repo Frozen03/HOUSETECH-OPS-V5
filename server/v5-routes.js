@@ -158,8 +158,9 @@ module.exports=function installV5(app,c){
   const evaluated=core.evaluateTax(items.map(i=>({...i,taxCategory:i.taxCategory||(i.kind==='MATERIAL'?'goods':'service')})),taxProfile||{});
   const rows=evaluated.map(i=>{if(!i.description?.trim()||i.qty==null||i.qty<=0||i.price==null||i.price<0)throw new Error('Pred dokumentom dopolni opise, količine in cene.');return {...i,id:crypto.randomUUID(),desc:i.description,discount:require('../web/finance-calc').createDocumentLineDiscount(),vat:i.tax.vat??0,refKind:i.kind==='MATERIAL'?'material':'service',refId:i.catalogId||''};});
   const totals=require('../web/finance-calc').createDocumentTotals(rows);
-  const project=c.projects().find(p=>p.id===projectId),doc={id:crypto.randomUUID(),type,status:'Osnutek',no:'',date:new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),customer:{...customer},projectId,project:project?.name||'',items:rows,totals,sourceKey,taxProfile,
-   taxReview:evaluated.some(i=>i.tax.vat==null),vatMode:'mixed',ddvClause:core.taxClause(rows.map(i=>({...i,vat:i.tax.vat??0}))),settingsSnapshot:c.settings(),createdBy:req.user.email,ts:Date.now()};
+  const issuedOn=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const project=c.projects().find(p=>p.id===projectId),doc={id:crypto.randomUUID(),type,status:'Osnutek',no:'',date:issuedOn,customer:{...customer},projectId,project:project?.name||'',items:rows,totals,sourceKey,taxProfile,
+   taxReview:evaluated.some(i=>i.tax.vat==null),vatMode:'mixed',ddvClause:core.taxClause(rows.map(i=>({...i,vat:i.tax.vat??0}))),settingsSnapshot:c.settings(),createdBy:req.user.email,ts:Date.now(),...(type==='advance'?{paidDate:issuedOn}:{})};
   await c.addDoc(doc);return doc;
  }
  router.post('/pzi/:id/document',wrap(async(req,res)=>{
