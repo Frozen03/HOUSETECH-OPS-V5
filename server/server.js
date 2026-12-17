@@ -3855,9 +3855,22 @@ journalReminders=remindersModule.create({
 const reminderScheduler=remindersModule.scheduler({run:now=>journalReminders.runDue(now),exclusive:durable.exclusive,onError:error=>console.error('Preverjanje neoddanih dnevnikov ni uspelo:',error.message)});
 durable.finishStartup().then(async()=>{
   await reminderScheduler.start();
-  return app.listen(PORT,()=>{
+  const httpServer=app.listen(PORT,()=>{
     console.log(`Server running on http://localhost:${PORT}`);
     console.log(`Serving WEB from: ${WEB_DIR}`);
     console.log(`DATA dir: ${DATA_DIR}`);
   });
+  let shuttingDown=false;
+  const shutdown=signal=>{
+    if(shuttingDown)return;
+    shuttingDown=true;
+    console.error('Zaustavitev ('+signal+'): čakam, da se odprti zapisi potrdijo.');
+    const force=setTimeout(()=>process.exit(0),20000);
+    const done=()=>{clearTimeout(force);process.exit(0);};
+    try{if(httpServer&&typeof httpServer.close==='function')httpServer.close(()=>{});if(httpServer&&typeof httpServer.closeIdleConnections==='function')httpServer.closeIdleConnections();}catch(e){}
+    try{if(reminderScheduler&&typeof reminderScheduler.stop==='function')reminderScheduler.stop();}catch(e){}
+    durable.close().then(done,done);
+  };
+  process.on('SIGTERM',()=>shutdown('SIGTERM'));
+  process.on('SIGINT',()=>shutdown('SIGINT'));
 }).catch(async e=>{console.error('Zagon baze ni uspel:',e.message);await durable.close().catch(()=>{});process.exitCode=1;});
