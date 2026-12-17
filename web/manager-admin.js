@@ -1,29 +1,57 @@
 'use strict';
 let usersDir={},projects=[],managerUser=null;
 function isOwnerOrCeo(){return !!managerUser&&(managerUser.roles||[]).some(r=>r==='Owner'||r==='CEO');}
-function escapeHtml(v){return String(v??'').replace(/[&<>"'\x60]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','\x60':'&#96;'}[c]));}
 function toast(message,error=false){const n=document.getElementById('notice');n.textContent=message;n.classList.toggle('error',error);}
 async function fetchJSON(url,{method='GET',body}={}){const headers={};const jwt=localStorage.getItem('jwt'),fin=localStorage.getItem('finance_token');if(jwt)headers.Authorization='Bearer '+jwt;if(fin)headers['X-Finance-Token']=fin;if(body!==undefined)headers['Content-Type']='application/json';const r=await fetch(url,{method,headers,credentials:'include',cache:'no-store',body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(result.error||'Napaka ('+r.status+')');e.status=r.status;throw e;}return result;}
 async function adminReload(){if(!isOwnerOrCeo())return;[usersDir,projects]=await Promise.all([fetchJSON('/users'),fetchJSON('/projects')]);renderUsersAdmin();document.getElementById('userCount').textContent=Object.values(usersDir).filter(u=>!u.disabled).length;document.getElementById('projectCount').textContent=projects.length;for(const [id,max] of [['projectPreview',5],['projectList',Infinity]]){const el=document.getElementById(id);el.replaceChildren();if(!projects.length)el.textContent='Ni projektov.';projects.slice(0,max).forEach(p=>{const row=document.createElement('div');row.className='list-row';row.textContent=p.name||'Neimenovan projekt';el.appendChild(row);});}await loadAdminTeams();}
 const hasProtectedAccess=u=>(u.roles||[]).some(r=>['Owner','CEO','racunovodja','računovodja','finance'].includes(r));
 let editingUser=null,savingUser=false;
 function renderUsersAdmin(){
+  function node(tag,className,text){
+    const element=document.createElement(tag);
+    if(className)element.className=className;
+    if(text!=null)element.textContent=text;
+    return element;
+  }
+  function icon(name){const element=node('i','fas '+name);element.setAttribute('aria-hidden','true');return element;}
+  function actionButton(className,iconName,label,action){
+    const element=node('button',className);
+    element.type='button';
+    element.append(icon(iconName),node('span',null,' '+label));
+    element.addEventListener('click',action);
+    return element;
+  }
   const ul=document.getElementById('admUserList'); if(!ul) return;
   const query=document.getElementById('admUserSearch').value.trim().toLowerCase();
   const entries=Object.entries(usersDir).filter(([email,u])=>[email,u.name,...(u.roles||[])].join(' ').toLowerCase().includes(query)).sort((a,b)=>(a[1].name||a[0]).localeCompare(b[1].name||b[0]));
-  ul.innerHTML=entries.map(([email,u])=>`
-    <li class="admin-user-row p-3 rounded-lg flex items-center justify-between" style="border:1px solid var(--border);">
-      <div class="admin-user-info min-w-0">
-        <div class="admin-user-name font-medium truncate"><i class="fas fa-user mr-2 text-blue-500"></i>${escapeHtml(u.name||email)}
-          <span style="color:var(--muted)">•</span> <span style="color:var(--muted)">${escapeHtml(email)}</span></div>
-        <div class="text-xs" style="color:var(--muted)">Vloge: ${escapeHtml((u.roles||[]).join(', ')||'—')}</div>${u.disabled?'<span class="admin-user-disabled">Onemogočen račun</span>':''}
-      </div>
-      <div class="admin-user-actions flex gap-2">
-        
-        <button class="btn btn-outline text-xs" onclick="admEditUser(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-pen"></i> Uredi</button>
-        ${hasProtectedAccess(u)?'<button class="btn btn-outline text-xs" onclick="admReset2fa('+escapeHtml(JSON.stringify(email))+')"><i class="fas fa-key"></i> Ponastavi 2FA'+(u.finance2faResetRequestedAt?' · PROŠNJA':'')+'</button>':''}<button class="btn btn-danger text-xs" onclick="admDelUser(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-trash"></i> Izbriši</button>
-      </div>
-    </li>`).join('') || `<li class="text-center" style="color:var(--muted)">Ni uporabnikov.</li>`;
+  ul.textContent='';
+  if(!entries.length){
+    const empty=node('li','text-center','Ni uporabnikov.');
+    empty.style.color='var(--muted)';
+    ul.appendChild(empty);
+    return;
+  }
+  for(const [email,u] of entries){
+    const row=node('li','admin-user-row p-3 rounded-lg flex items-center justify-between');
+    row.style.border='1px solid var(--border)';
+    const info=node('div','admin-user-info min-w-0');
+    const name=node('div','admin-user-name font-medium truncate');
+    const emailText=node('span',null,email);
+    emailText.style.color='var(--muted)';
+    const dot=node('span',null,'•');
+    dot.style.color='var(--muted)';
+    name.append(icon('fa-user mr-2 text-blue-500'),node('span',null,u.name||email),node('span',null,' '),dot,node('span',null,' '),emailText);
+    const roles=node('div','text-xs','Vloge: '+((u.roles||[]).join(', ')||'—'));
+    roles.style.color='var(--muted)';
+    info.append(name,roles);
+    if(u.disabled)info.appendChild(node('span','admin-user-disabled','Onemogočen račun'));
+    const actions=node('div','admin-user-actions flex gap-2');
+    actions.appendChild(actionButton('btn btn-outline text-xs','fa-pen','Uredi',()=>admEditUser(email)));
+    if(hasProtectedAccess(u))actions.appendChild(actionButton('btn btn-outline text-xs','fa-key','Ponastavi 2FA'+(u.finance2faResetRequestedAt?' · PROŠNJA':''),()=>admReset2fa(email)));
+    actions.appendChild(actionButton('btn btn-danger text-xs','fa-trash','Izbriši',()=>admDelUser(email)));
+    row.append(info,actions);
+    ul.appendChild(row);
+  }
 }
 async function admReset2fa(email){
   if(!isOwnerOrCeo()||!hasProtectedAccess(usersDir[email]||{})||!confirm('Ponastavim Finance 2FA in odjavim vse seje uporabnika '+email+'?'))return;
