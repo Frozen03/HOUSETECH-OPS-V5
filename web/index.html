@@ -258,8 +258,13 @@ input[type="checkbox"]:checked::after{
 .team-plan-range label,.team-plan-note span,.project-schedule-fields label{display:block;margin:0 0 .35rem;font-size:.85rem;font-weight:600}
 .team-plan-keep{display:flex;align-items:center;gap:.6rem;font-size:.9rem;font-weight:600}
 .team-plan-projects-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.85rem;font-weight:650}
-.team-plan-project-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:.35rem;max-height:168px;overflow:auto;padding:.45rem;border:1px solid var(--border);border-radius:.75rem;background:var(--panel)}
+.team-plan-project-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.45rem;max-height:280px;overflow:auto;padding:.45rem;border:1px solid var(--border);border-radius:.75rem;background:var(--panel)}
+.team-plan-project{display:grid;gap:.2rem;min-width:0}
 .team-plan-project-list label{display:flex;align-items:center;gap:.45rem;min-height:36px;min-width:0;font-size:.85rem;font-weight:500}
+.team-plan-crew{justify-content:space-between;font-size:.75rem}
+.team-plan-crew input{width:4.5rem;min-height:32px}
+.team-plan-free{display:grid;gap:.2rem}
+.team-plan-free-list{margin:0;padding-left:1.1rem}
 .team-plan-project-list span,.team-plan-card h5,.team-plan-meta,.team-plan-reason,.team-plan-warning,.team-plan-gap{overflow-wrap:anywhere}
 .team-plan-actions,.team-plan-confirm,.team-plan-card-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5rem}
 .team-plan-status{min-height:1.25rem;margin:0;font-size:.85rem;line-height:1.45}
@@ -940,12 +945,12 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
         <div>
           <label for="teamPlanMode">Način načrtovanja</label>
           <select id="teamPlanMode">
-            <option value="merge">Dopolni obstoječi razpored</option>
-            <option value="replace-range">Ustvari nov razpored</option>
+            <option value="merge">Dopolni obstoječi plan</option>
+            <option value="replace-range">Pripravi na novo</option>
           </select>
         </div>
       </div>
-      <p class="team-plan-hint" id="teamPlanModeHint">Ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.</p>
+      <p class="team-plan-hint" id="teamPlanModeHint">Dopolni obstoječi plan: ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.</p>
       <p class="team-plan-hint">Obdobje je lahko dolgo največ 31 dni.</p>
       <div>
         <div class="team-plan-projects-head">
@@ -6835,12 +6840,22 @@ function ensureTeamPlanDates(){
   from.value = range.from;
   to.value = range.to;
 }
+function teamPlanStoredCrew(project){
+  const crew = project && project.requiredCrew;
+  return Number.isInteger(crew) && crew >= 0 && crew <= 50 ? crew : 0;
+}
 function fillTeamPlanProjects(){
   const box = document.getElementById('teamPlanProjects');
   if (!box) return;
   const selected = new Set();
+  const crews = new Map();
   if (box.querySelectorAll) {
     for (const input of box.querySelectorAll('input[type="checkbox"]:checked')) selected.add(input.value);
+    for (const input of box.querySelectorAll('input')) {
+      if (!input || input.type !== 'number' || !input.getAttribute) continue;
+      const id = input.getAttribute('data-project-id');
+      if (id) crews.set(id, input.value);
+    }
   }
   box.textContent = '';
   if (!isOwnerOrCeo()) return;
@@ -6850,15 +6865,49 @@ function fillTeamPlanProjects(){
     return;
   }
   for (const project of open) {
+    const projectId = String(project.id);
+    const row = teamPlanNode('div', 'team-plan-project');
     const label = teamPlanNode('label');
     const input = document.createElement('input');
     input.type = 'checkbox';
-    input.value = String(project.id);
+    input.value = projectId;
     input.checked = selected.has(input.value);
     label.appendChild(input);
     label.appendChild(teamPlanNode('span', '', project.name ? String(project.name) : 'Projekt'));
-    box.appendChild(label);
+    const crewLabel = teamPlanNode('label', 'team-plan-crew');
+    crewLabel.appendChild(teamPlanNode('span', '', 'Potrebno št. ljudi'));
+    const crew = document.createElement('input');
+    crew.type = 'number';
+    crew.min = '0';
+    crew.max = '50';
+    crew.step = '1';
+    crew.setAttribute('data-project-id', projectId);
+    crew.setAttribute('aria-label', 'Potrebno št. ljudi');
+    const preserved = crews.has(projectId) ? crews.get(projectId) : String(teamPlanStoredCrew(project));
+    crew.value = preserved == null ? String(teamPlanStoredCrew(project)) : String(preserved);
+    crewLabel.appendChild(crew);
+    row.appendChild(label);
+    row.appendChild(crewLabel);
+    box.appendChild(row);
   }
+}
+function teamPlanCrewOverrides(){
+  const box = document.getElementById('teamPlanProjects');
+  if (!box || !box.querySelectorAll) return null;
+  const overrides = {};
+  const open = teamPlanOpenProjects();
+  for (const input of box.querySelectorAll('input')) {
+    if (!input || input.type !== 'number' || !input.getAttribute) continue;
+    const id = input.getAttribute('data-project-id');
+    if (!id || id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
+    const project = open.find(item => item && String(item.id) === id);
+    const value = Number(input.value);
+    if (!Number.isInteger(value) || value < 0 || value > 50) continue;
+    if (value === teamPlanStoredCrew(project)) continue;
+    overrides[id] = value;
+    if (Object.keys(overrides).length >= 100) break;
+  }
+  return Object.keys(overrides).length ? overrides : null;
 }
 function selectedTeamPlanProjects(){
   const box = document.getElementById('teamPlanProjects');
@@ -6910,13 +6959,30 @@ function teamPlanNormalizeDraft(data){
     if (clean.length) days[date] = clean;
   }
   const rows = value => Array.isArray(value) ? value.filter(row => row && typeof row === 'object') : [];
-  return {
+  const freeWorkers = {};
+  const rawFree = source.freeWorkers && typeof source.freeWorkers === 'object' && !Array.isArray(source.freeWorkers) ? source.freeWorkers : null;
+  if (rawFree) {
+    for (const date of Object.keys(rawFree).sort()) {
+      if (!teamPlanIsoParts(date) || !Array.isArray(rawFree[date])) continue;
+      const clean = [];
+      for (const row of rawFree[date]) {
+        if (!row || typeof row !== 'object') continue;
+        const email = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
+        if (!email) continue;
+        clean.push({ email, inTeam: row.inTeam === true });
+      }
+      freeWorkers[date] = clean;
+    }
+  }
+  const draft = {
     from: typeof source.from === 'string' ? source.from : '',
     to: typeof source.to === 'string' ? source.to : '',
     days,
     unassigned: rows(source.unassigned),
     warnings: rows(source.warnings)
   };
+  if (rawFree) draft.freeWorkers = freeWorkers;
+  return draft;
 }
 function teamPlanDraftDates(draft){
   const dates = new Set();
@@ -6926,7 +6992,33 @@ function teamPlanDraftDates(draft){
   for (const row of [...(draft.warnings || []), ...(draft.unassigned || [])]) {
     if (row && teamPlanIsoParts(row.date)) dates.add(row.date);
   }
+  if (draft.freeWorkers && typeof draft.freeWorkers === 'object') {
+    for (const date of Object.keys(draft.freeWorkers)) if (teamPlanIsoParts(date)) dates.add(date);
+  }
   return [...dates].sort();
+}
+function teamPlanFreeLabel(row){
+  const email = row && row.email != null ? String(row.email) : '';
+  const name = teamPlanPersonName(email);
+  if (row && row.inTeam === true) return name + ' — v ekipi';
+  return name + ' — brez ekipe, neuvrščen v ekipo';
+}
+function teamPlanFreeList(rows){
+  const box = teamPlanNode('div', 'team-plan-free');
+  box.appendChild(teamPlanNode('p', 'team-plan-meta', 'Prosti delavci'));
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) {
+    box.appendChild(teamPlanNode('p', 'team-plan-empty', 'Ni prostih delavcev.'));
+    return box;
+  }
+  const ul = teamPlanNode('ul', 'team-plan-free-list');
+  for (const row of list) {
+    const li = document.createElement('li');
+    li.textContent = teamPlanFreeLabel(row);
+    ul.appendChild(li);
+  }
+  box.appendChild(ul);
+  return box;
 }
 function teamPlanWarning(warning){
   const box = teamPlanNode('p', 'team-plan-warning');
@@ -7009,6 +7101,7 @@ function renderTeamPlanDraft(){
     for (const gap of unassigned) if (gap && gap.date === date) day.appendChild(teamPlanGap(gap));
     const items = Array.isArray(dayMap[date]) ? dayMap[date] : [];
     for (const item of items) day.appendChild(teamPlanCard(date, item));
+    if (draft.freeWorkers && Array.isArray(draft.freeWorkers[date])) day.appendChild(teamPlanFreeList(draft.freeWorkers[date]));
     root.appendChild(day);
   }
   for (const warning of warnings) if (warning && !teamPlanIsoParts(warning.date)) root.appendChild(teamPlanWarning(warning));
@@ -7025,6 +7118,8 @@ function teamPlanReadRange(){
 function teamPlanProposeBody(range, mode, projectIds){
   const body = { from: range.from, to: range.to, mode };
   if (Array.isArray(projectIds) && projectIds.length) body.projectIds = projectIds.slice(0, 100);
+  const crewByProject = teamPlanCrewOverrides();
+  if (crewByProject) body.crewByProject = crewByProject;
   return body;
 }
 function teamPlanApplyBody(draft, mode){
@@ -7138,8 +7233,8 @@ document.getElementById('teamPlanMode')?.addEventListener('change', () => {
   const mode = document.getElementById('teamPlanMode')?.value;
   const hint = document.getElementById('teamPlanModeHint');
   if (hint) hint.textContent = mode === 'replace-range'
-    ? 'Pripravi nov razpored za celotno izbrano obdobje. Ob potrditvi se obstoječi razpored nadomesti.'
-    : 'Ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.';
+    ? 'Pripravi na novo: nov razpored za celotno izbrano obdobje. Ob potrditvi se obstoječi razpored nadomesti.'
+    : 'Dopolni obstoječi plan: ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.';
   if (teamPlanDraft) cancelTeamPlan();
 });
 document.getElementById('teamPlanPropose')?.addEventListener('click', () => { prepareTeamPlan(); });

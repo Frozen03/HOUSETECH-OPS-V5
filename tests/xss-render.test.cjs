@@ -76,8 +76,7 @@ function context(){
   const parts=[
     ['function escapeHtml(input) {','function renderTodayMaterialList(items, email){'],
     ['function renderProjects(){','function setDefaultRange(fromEl, toEl){'],
-    ['async function renderMyHours(){','function renderUsersAdmin(){'],
-    ['function renderUsersAdmin(){','async function admToggleTv(email){'],
+    ['async function renderMyHours(){','function renderProjectsAdmin(){'],
     ['function renderMaterialsCatalogDatalist(){','(function initLogTimeCalc(){'],
     ['function renderProjectObjects(){','async function saveProjectObjects(objects){'],
     ['function projectItemExtension(item){',"document.getElementById('projUploadBtn')"],
@@ -89,7 +88,12 @@ function context(){
     ['function pmRenderMaterials(){','window.pmOnMatNameInput='],
     ['function openPlanDetails(dayKey, idx){','function closePlanDetails(){']
   ];
-  vm.runInContext(parts.map(([start,end])=>slice(html,start,end)).join('\n'),sandbox);
+  const admin=fs.readFileSync('web/manager-admin.js','utf8');
+  const adminFns=[
+    slice(admin,'const hasProtectedAccess=','let editingUser'),
+    slice(admin,'function renderUsersAdmin(){','async function admReset2fa')
+  ].join('\n');
+  vm.runInContext(parts.map(([start,end])=>slice(html,start,end)).join('\n')+'\n'+adminFns,sandbox);
   return {sandbox,elements};
 }
 

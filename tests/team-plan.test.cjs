@@ -184,19 +184,28 @@ test('team plan routes enforce roles, leaves, and apply validation', async t=>{
 
   const priority=await request('owner', '/workplan/team-plan/propose', 'POST', {from:'2026-12-03', to:'2026-12-03', projectIds:['high-late','low-early']});
   assert.equal(priority.status, 200, JSON.stringify(priority.data));
-  assert.deepEqual(priority.data.days['2026-12-03'].map(item=>item.projectId), ['high-late']);
-  assert.ok(priority.data.unassigned.some(item=>item.projectId==='low-early'&&item.missing>=1));
-  assert.equal(priority.data.days['2026-12-03'][0].reason.includes('Prioriteta 3'), true);
+  const priorityDay=priority.data.days['2026-12-03'];
+  const highItem=priorityDay.find(item=>item.projectId==='high-late'&&item.teamId==='ekipa-1');
+  assert.ok(highItem, JSON.stringify(priorityDay));
+  assert.equal(highItem.reason.includes('Prioriteta 3'), true);
+  const lowFree=priorityDay.filter(item=>item.projectId==='low-early');
+  assert.ok(lowFree.length>=1 && lowFree.every(item=>item.teamId==null));
+  const priorityPeople=priorityDay.flatMap(item=>item.people);
+  assert.equal(new Set(priorityPeople).size, priorityPeople.length);
 
   const deadline=await request('owner', '/workplan/team-plan/propose', 'POST', {from:'2026-12-04', to:'2026-12-04', projectIds:['due-late','due-early']});
   assert.equal(deadline.status, 200);
-  assert.deepEqual(deadline.data.days['2026-12-04'].map(item=>item.projectId), ['due-early']);
+  const dueTeam=deadline.data.days['2026-12-04'].find(item=>item.projectId==='due-early'&&item.teamId==='ekipa-1');
+  assert.ok(dueTeam, JSON.stringify(deadline.data.days));
+  assert.equal(dueTeam.reason.includes('rok 2026-12-03'), true);
+  assert.equal(deadline.data.days['2026-12-04'].some(item=>item.projectId==='due-late'&&item.teamId==='ekipa-1'), false);
 
   const continuity=await request('owner', '/workplan/team-plan/propose', 'POST', {from:'2026-12-01', to:'2026-12-02', projectIds:['cont-a','cont-b']});
   assert.equal(continuity.status, 200, JSON.stringify(continuity.data));
   assert.equal(continuity.data.days['2026-12-01'].some(item=>item.projectId==='cont-b'), true);
-  assert.deepEqual(continuity.data.days['2026-12-02'].map(item=>item.projectId), ['cont-b']);
-  assert.equal(continuity.data.days['2026-12-02'][0].reason, 'Kontinuiteta ekipe na istem projektu.');
+  const stayed=continuity.data.days['2026-12-02'].find(item=>item.projectId==='cont-b'&&item.teamId==='ekipa-1');
+  assert.ok(stayed, JSON.stringify(continuity.data.days));
+  assert.equal(stayed.reason, 'Kontinuiteta ekipe na istem projektu.');
 
   const leave=await request('owner', '/workplan/team-plan/propose', 'POST', {from:'2026-12-05', to:'2026-12-05', projectIds:['leave-proj']});
   assert.equal(leave.status, 200, JSON.stringify(leave.data));
@@ -216,9 +225,15 @@ test('team plan routes enforce roles, leaves, and apply validation', async t=>{
 
   const rolesOk=await request('owner', '/workplan/team-plan/propose', 'POST', {from:'2026-12-06', to:'2026-12-06', projectIds:['role-ok','role-need']});
   assert.equal(rolesOk.status, 200, JSON.stringify(rolesOk.data));
-  assert.equal(rolesOk.data.days['2026-12-06'].some(item=>item.projectId==='role-ok'&&item.people.includes(email('lead'))), true);
-  assert.equal(JSON.stringify(rolesOk.data.days).includes('role-need'), false);
-  assert.ok(rolesOk.data.unassigned.some(item=>item.projectId==='role-need'&&item.reason==='Manjkajo zahtevane vloge.'));
+  const roleDay=rolesOk.data.days['2026-12-06']||[];
+  const rolePeople=id=>roleDay.filter(item=>item.projectId===id).flatMap(item=>item.people);
+  assert.ok(rolePeople('role-ok').includes(email('lead')) || rolePeople('role-ok').includes(email('vodja')));
+  assert.ok(rolePeople('role-need').includes(email('ceo')));
+  const roleSeen=new Set();
+  for(const person of roleDay.flatMap(item=>item.people)){
+    assert.equal(roleSeen.has(person), false, person);
+    roleSeen.add(person);
+  }
 
   const broad=await request('ceo', '/workplan/team-plan/propose', 'POST', {from:'2026-12-01', to:'2026-12-31'});
   assert.equal(broad.status, 200);

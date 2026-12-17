@@ -688,7 +688,7 @@ app.get('/tv/todos',authRequired,(req,res)=>{
   if(!isTvOnly(req.user))return res.status(403).json({error:'TV_READ_ONLY'});
   const project=projects.find(p=>p.id===req.query.projectId&&!p.locked);
   if(!project)return res.json([]);
-  res.json(todos.filter(t=>t.projectId===project.id&&!t.done&&t.audience==='workers').slice(0,3).map(t=>({text:String(t.text||t.title||'').slice(0,500)})));
+  res.json(todos.filter(t=>t&&t.projectId===project.id&&!t.done&&t.audience!=='accountant'&&t.audience==='workers').slice(0,3).map(t=>({text:String(t.text||t.title||'').slice(0,500)})));
 });
 app.get("/users",authRequired,(req,res)=>{
   if(isTvOnly(req.user))return res.json(Object.fromEntries(Object.entries(users).filter(([,u])=>u&&!u.disabled).map(([email,u])=>[email,{email,name:u.name||''}])));
@@ -2844,11 +2844,22 @@ function toEmailLike(val) {
 
 // ---- Workplan (meseÄŤni plan) ----
 
+function planTodoAudience(todo){
+  return todo && todo.audience === "accountant" ? "accountant" : "workers";
+}
+function userIsAccountant(user){
+  const roles = user?.roles || [];
+  return roles.includes("racunovodja") || roles.includes("računovodja");
+}
 function planTodoVisible(todo, user){
-  if(!teamAccess.project(user,todo.projectId))return false;
-  if (isOwnerOrCEO(user) || hasManagerRole(user)) return true;
+  if(!todo || !teamAccess.project(user, todo.projectId)) return false;
+  const audience = planTodoAudience(todo);
+  if(isOwnerOrCEO(user)) return true;
+  if(userIsAccountant(user)) return audience === "accountant";
+  if(audience === "accountant") return false;
+  if(hasManagerRole(user)) return true;
   const email = String(user?.email || "").toLowerCase();
-  if (String(todo.by || "").toLowerCase() === email) return true;
+  if(String(todo.by || "").toLowerCase() === email) return true;
   return Array.isArray(todo.people) && todo.people.map(x => String(x).toLowerCase()).includes(email);
 }
 
@@ -2858,6 +2869,7 @@ app.get("/workplan/todos", authRequired, (req, res) => {
   if (!planId&&!projectId) return res.status(400).json({ error: "Izberi projekt." });
   const list = (todos || [])
     .filter(t => require('./planning-tools').objectScope(t,{planId,projectId,objectId}))
+    .filter(t => !t || t.audience !== "accountant" || isOwnerOrCEO(req.user) || userIsAccountant(req.user))
     .filter(t => planTodoVisible(t, req.user))
     .sort((a,b)=> (a.done === b.done ? (a.ts||0)-(b.ts||0) : (a.done ? 1 : -1)));
   require('./paging').send(req,res,list);
@@ -2884,6 +2896,7 @@ app.post("/workplan/todos", authRequired, (req, res) => {
     due: null,
     priority: normalizePriority(req.body?.priority),
     doneAt: null,
+    audience: "workers",
     source: "workplan",
   };
   todos.push(item);
@@ -3082,6 +3095,7 @@ function openTeamPlanTodos(list, projectList) {
   const open = [];
   for (const todo of Array.isArray(list) ? list : []) {
     if (!todo || typeof todo !== "object" || Array.isArray(todo)) continue;
+    if (todo.audience === "accountant") continue;
     if (todo.done === true || todo.completed === true) continue;
     const status = String(todo.status || todo.state || "").toLowerCase();
     if (status === "done" || status === "completed") continue;

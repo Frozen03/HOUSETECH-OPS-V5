@@ -726,7 +726,7 @@ test('PLAN-2 Plan ekip controls render proposal text and project schedule fields
   const tabEnd=html.indexOf('id="planModal"', tabStart);
   assert.ok(tabStart>=0 && tabEnd>tabStart);
   const tab=html.slice(tabStart, tabEnd);
-  for(const marker of ['id="plan-team-wrap"','id="teamPlanFrom"','id="teamPlanTo"','id="teamPlanMode"','id="teamPlanProjects"','id="teamPlanPropose"','id="teamPlanApply"','id="teamPlanCancel"','id="teamPlanDraft"','Dopolni obstoječi razpored','Ustvari nov razpored','value="merge"','value="replace-range"','Pripravi predlog','Potrdi in shrani v Plan dela','Prekliči predlog','/workplan/team-plan/propose','/workplan/team-plan/apply']){
+  for(const marker of ['id="plan-team-wrap"','id="teamPlanFrom"','id="teamPlanTo"','id="teamPlanMode"','id="teamPlanProjects"','id="teamPlanPropose"','id="teamPlanApply"','id="teamPlanCancel"','id="teamPlanDraft"','Dopolni obstoječi plan','Pripravi na novo','value="merge"','value="replace-range"','Pripravi predlog','Potrdi in shrani v Plan dela','Prekliči predlog','/workplan/team-plan/propose','/workplan/team-plan/apply']){
     assert.ok(tab.includes(marker), marker);
   }
   const blockStart=html.indexOf('/* PLAN-2 */');
