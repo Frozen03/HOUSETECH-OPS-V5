@@ -69,7 +69,7 @@ app.use((req,res,next)=>{
     const current=users[payload.sub];
     if(!current||current.disabled||(payload.scope&&payload.scope!=='access')||(payload.ver||0)!==(current.authVersion||0)) return next();
     const user={email:payload.sub,roles:testRole.effective(current,payload.testRole)};
-    if(isTvOnly(user)&&!tvRequestAllowed(req)) return res.status(403).json({error:'TV_READ_ONLY'});
+    if(isTvOnly(user)&&!tvRequestAllowed(req)) return denyTv(req,res);
     next();
   }catch{next();}
 });
@@ -166,7 +166,7 @@ require('./sandbox-auth.cjs').mount(app,{
     const user=users[email];
     const token=signJWT(email, user.roles||[]);
     setSessionCookie(res, token);
-    return {access_token:token, user:{email, name:user.name||email, roles:user.roles||[]}};
+    return {access_token:token, user:{email, name:user.name||email, roles:user.roles||[], tvOnly:isTvOnly(user)}};
   },
   describe:()=>({commit:sandboxGuard.commitSha(), sandbox:true, storage:durable.status().backend, markerCreatedAt:sandboxGuard.createdAt(sandboxDecision.marker)})
 });
@@ -176,9 +176,33 @@ function isTvOnly(user){
   return roles.length>0&&roles.every(role=>['tv','tv zaslon'].includes(role.trim().toLowerCase()));
 }
 const TV_ROUTES=new Set(['GET /auth/session','POST /auth/logout','GET /tv/access','GET /tv/todos','GET /workplan/month','GET /projects','GET /users','GET /teams']);
+const TV_KIOSK_FILE=/^\/[^/]+\.(?:js|css|svg|ico|png|jpg|jpeg|webp|woff2?)$/;
+const SANDBOX_TV_ROUTES=new Set(['GET /sandbox/login','GET /sandbox/login.js','GET /sandbox/switch','POST /sandbox/login','POST /sandbox/switch','GET /sandbox/version']);
+function tvRoutePath(req){
+  const raw=String(req.originalUrl||req.url||'').split('?')[0];
+  let decoded=raw;
+  try{decoded=decodeURIComponent(raw);}catch{return raw||'/';}
+  let normalized=path.posix.normalize(decoded.replace(/\\/g,'/'));
+  if(!normalized.startsWith('/')) normalized='/'+normalized;
+  return normalized.replace(/^\/{2,}/,'/');
+}
+function tvKioskAsset(routePath){
+  if(routePath==='/'||routePath==='/index.html'||routePath==='/health') return true;
+  if(/\.html$/i.test(routePath)) return false;
+  if(routePath==='/favicon.ico'||routePath==='/day-theme.css'||routePath==='/day-theme.js') return true;
+  if(routePath.startsWith('/vendor/')||routePath.startsWith('/img/')) return true;
+  return TV_KIOSK_FILE.test(routePath);
+}
 function tvRequestAllowed(req){
-  const path=String(req.originalUrl||req.url||'').split('?')[0];
-  return TV_ROUTES.has(req.method+' '+path);
+  const routePath=tvRoutePath(req);
+  if(TV_ROUTES.has(req.method+' '+routePath)) return true;
+  if((req.method==='GET'||req.method==='HEAD')&&tvKioskAsset(routePath)) return true;
+  return SANDBOX===true&&SANDBOX_TV_ROUTES.has(req.method+' '+routePath);
+}
+function denyTv(req,res){
+  const routePath=tvRoutePath(req);
+  if(req.method==='GET'&&String(req.headers.accept||'').includes('text/html')&&/\.html$/i.test(routePath)) return res.redirect(302,'/');
+  return res.status(403).json({error:'TV_READ_ONLY'});
 }
 const TV_PLAN_FIELDS=['id','projectId','objectId','teamId','people','note','time','timeFrom','timeTo','status','statuses','doneBy','category','hours'];
 function tvPlanItem(item){
@@ -215,7 +239,7 @@ function authRequired(req, res, next) {
     req.user = { email: payload.sub, roles: testRole.effective(current,payload.testRole) };
     req.testRole=testRole.enabled()?(payload.testRole||null):null;
     req.accessToken=token;res.set('Cache-Control','no-store');
-    if(isTvOnly(req.user)&&!tvRequestAllowed(req)) return res.status(403).json({error:'TV_READ_ONLY'});
+    if(isTvOnly(req.user)&&!tvRequestAllowed(req)) return denyTv(req,res);
     next();
   } catch {
     return res.status(401).json({ error: "AUTH_REQUIRED" });
@@ -634,7 +658,7 @@ app.post("/auth/google/verify", async (req, res) => {
 
     const token = signJWT(email, u.roles || []);
     setSessionCookie(res,token);
-    res.json({ access_token: token, user: { email, name: u.name || email, roles: u.roles || [] } });
+    res.json({ access_token: token, user: { email, name: u.name || email, roles: u.roles || [], tvOnly: isTvOnly(u) } });
   } catch (e) {
     console.error("Google verify error:", e.message);
     res.status(401).json({ error: "NeuspeĹˇna verifikacija" });
@@ -648,12 +672,12 @@ app.get('/auth/config',(req,res)=>{
   res.json({googleClientId:GOOGLE_CLIENT_ID});
 });
 app.get('/health',(_req,res)=>res.json({ok:true}));
-function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0,canPreviewJournalAlerts:testRole.allowed(users[req.user.email])};}
+function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0,canPreviewJournalAlerts:testRole.allowed(users[req.user.email]),tvOnly:isTvOnly(req.user)};}
 app.get('/auth/session',authRequired,(req,res)=>{
   setSessionCookie(res,req.accessToken);
   if(isTvOnly(req.user)){
     const stored=users[req.user.email]||{};
-    return res.json({email:req.user.email,name:stored.name||req.user.email,roles:req.user.roles,tvOnly:true});
+    return res.json({email:req.user.email,name:stored.name||req.user.email,roles:req.user.roles,tvOnly:isTvOnly(req.user)});
   }
   res.json(sessionUser(req));
 });
@@ -3818,8 +3842,8 @@ require('./v5-routes')(app,{
 app.use((err,req,res,next)=>{if(!err)return next();res.status(400).json({error:err.code||'REQUEST_FAILED',message:err.message||'Napaka zahteve.'});});
 // ---- statika ----
 app.get("/nfc/material/:materialId", (req, res) => res.redirect(302,'/index.html?nfcMaterial='+encodeURIComponent(req.params.materialId)));
-app.use("/", express.static(WEB_DIR, { index: "index.html" }));
-app.get("/", (req, res) => res.sendFile(path.join(WEB_DIR, "index.html")));
+app.use("/", express.static(WEB_DIR, { index: "index.html", setHeaders(res,filePath){ if(String(filePath).toLowerCase().endsWith('.html')) res.setHeader('Cache-Control','no-store'); } }));
+app.get("/", (req, res) => { res.set('Cache-Control','no-store'); res.sendFile(path.join(WEB_DIR, "index.html")); });
 
 const remindersModule=require('./journal-reminders');
 journalReminders=remindersModule.create({
