@@ -280,7 +280,7 @@ test('resolve fails closed on gaps, drafts, conflicts, unsupported countries and
   assert.equal(Object.prototype.polluted, undefined);
 });
 
-test('si-2026.json loads as approved national rules and keeps 2027 and cross-border in draft', () => {
+test('si-2026.json loads approved national rules and keeps 2027, cross-border and 94. člen in draft', () => {
   const legal = createRegistry(si2026, jurisdictions);
   const byId = new Map(si2026.map(entry => [entry.id, entry]));
   const expectedIds = [
@@ -329,6 +329,19 @@ test('si-2026.json loads as approved national rules and keeps 2027 and cross-bor
   assert.equal(
     byId.get('SI-small-business-94-2026').clauseText,
     'DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1.'
+  );
+  assert.equal(byId.get('SI-small-business-94-2026').status, 'draft');
+  assert.equal(byId.get('SI-small-business-94-2026').topic, 'vat-exempt-94');
+  const exemptRule = legal.resolve({jurisdiction: 'SI', topic: 'vat-exempt-94', date: '2026-06-01'});
+  assert.equal(exemptRule.ok, false);
+  assert.equal(exemptRule.canIssue, false);
+  assert.equal(exemptRule.requiresReview, true);
+  assert.deepEqual(exemptRule.issues, ['unapproved-rule']);
+  assert.equal(exemptRule.records[0].id, 'SI-small-business-94-2026');
+  assert.equal(exemptRule.records[0].status, 'draft');
+  assert.equal(
+    si2026.filter(entry => entry.topic === 'vat-exempt-94' && entry.status === 'approved').length,
+    0
   );
   assert.match(byId.get('SI-rounding-139-2026').article, /139/);
   assert.equal(byId.get('SI-cross-border-draft-2026').status, 'draft');
@@ -501,7 +514,7 @@ test('calculateGroupedTotals rounds each rate bucket once and keeps reverse char
   assert.throws(() => engine.calculateGroupedTotals({length: 1}), TypeError);
 });
 
-test('standard, exempt, proforma and aliases issue only inside an approved SI rule', () => {
+test('standard and proforma issue only inside an approved SI rule, and exempt fails closed', () => {
   const standard = engine.evaluateTaxRule(invoice());
   assert.equal(standard.ok, true);
   assert.equal(standard.canIssue, true);
@@ -523,10 +536,14 @@ test('standard, exempt, proforma and aliases issue only inside an approved SI ru
   assert.deepEqual(engine.review(invoice()), standard);
 
   const exempt = engine.evaluateTaxRule(invoice({regime: 'exempt', rateBps: 0, netCents: 5000}));
-  assert.equal(exempt.canIssue, true);
+  assert.equal(exempt.ok, false);
+  assert.equal(exempt.canIssue, false);
+  assert.equal(exempt.requiresReview, true);
   assert.equal(exempt.regime, 'EXEMPT');
   assert.equal(exempt.vatCents, 0);
   assert.equal(exempt.grossCents, 5000);
+  assert.equal(exempt.informativeVatCents, 0);
+  assert.deepEqual(exempt.issues, ['unapproved-rule']);
   assert.equal(exempt.clauseText, 'DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1.');
   assert.equal(exempt.ruleId, 'SI-small-business-94-2026');
   assert.equal(engine.evaluateTaxRule(invoice({regime: 'EXEMPT', rateBps: 2200})).canIssue, false);
