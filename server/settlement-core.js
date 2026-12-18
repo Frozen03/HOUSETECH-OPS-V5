@@ -106,4 +106,28 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
     title:kind==='projects'?'Obračun projektov':'Obračun ljudi',work,material,adjustments,byPerson,totals,
     issues:[...new Set(issues)],notes:kind==='projects'?'Delo je vrednoteno po posamezni postavki. Zneski so brez DDV.':'Interni obračun dela in lastnega materiala. Material HOUSETECH ni del izplačila.'};
 }
-module.exports={buildSettlement,settlementOptions};
+function reviewSettlement(input, context) {
+  const report = buildSettlement(input, context || {});
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const leaves = Array.isArray(source.absences) ? source.absences : (Array.isArray(source.odsotnosti) ? source.odsotnosti : (Array.isArray(context && context.leaves) ? context.leaves : []));
+  const review = require('./legal/payroll-review').reviewPayroll({
+    kind: 'settlement',
+    jurisdiction: Object.prototype.hasOwnProperty.call(source, 'jurisdiction') ? source.jurisdiction : 'SI',
+    date: report.from,
+    period: typeof source.period === 'string' ? source.period : String(report.from || '').slice(0, 7),
+    absences: leaves,
+    benefits: report.byPerson.map(person => person.benefits).filter(Boolean),
+    email: typeof source.email === 'string' ? source.email : '',
+    record: {
+      status: source.status,
+      archived: source.archived,
+      finalized: source.finalized,
+      locked: source.locked,
+      issued: source.issued,
+      immutable: source.immutable,
+      pdfArchive: source.pdfArchive
+    }
+  });
+  return {report, review};
+}
+module.exports={buildSettlement,settlementOptions,reviewSettlement};

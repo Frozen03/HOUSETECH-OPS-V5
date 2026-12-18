@@ -3539,7 +3539,8 @@ app.put("/finance/received", authRequired, financeAccess, (req,res)=>{
 });
 
 // Project / people settlements are immutable snapshots, separate from invoices and stock.
-const {buildSettlement,settlementOptions}=require('./settlement-core');
+const {buildSettlement,settlementOptions,reviewSettlement}=require('./settlement-core');
+const payrollReview=require('./legal/payroll-review');
 const {settlementWorkbook}=require('./settlement-export');
 const settlementFile=path.join(DATA_DIR,'finance_work_settlements.json');
 let workSettlements;
@@ -3548,12 +3549,17 @@ catch(e){throw new Error('Obračunov ni mogoče prebrati: '+e.message);}
 app.get('/finance/work-settlements/options',authRequired,financeAccess,(req,res)=>res.json(settlementOptions(jobs,projects,users)));
 app.get('/finance/work-settlements',authRequired,financeAccess,(req,res)=>res.json(workSettlements.map(({id,number,title,from,to,totals,createdAt})=>({id,number,title,from,to,totals,createdAt})).reverse()));
 app.post('/finance/work-settlements/preview',authRequired,financeAccess,(req,res)=>{
-  try { res.json(buildSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves})); }
+  try {
+    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
+    res.json(Object.assign({}, reviewed.report, {payrollReview:reviewed.review}));
+  }
   catch(e){res.status(400).json({error:e.message});}
 });
 app.post('/finance/work-settlements',authRequired,financeAccess,async(req,res)=>{
   try {
-    const report=buildSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
+    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
+    const report=reviewed.report, payrollLegal=reviewed.review;
+    if(payrollLegal.canIssue!==true)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Informativnega obračuna ni dovoljeno shraniti.',payrollReview:payrollLegal});
     if(!report.work.length&&!report.adjustments.length)return res.status(400).json({error:'Za izbrane filtre ni dnevnikov.'});
     if(report.issues.length)return res.status(400).json({error:report.issues[0],issues:report.issues});
     await withFinanceWrite(async()=>{
@@ -3561,9 +3567,17 @@ app.post('/finance/work-settlements',authRequired,financeAccess,async(req,res)=>
       Object.assign(report,{id:crypto.randomUUID(),number:nextObrNumber(workSettlements, year),createdAt:Date.now(),createdBy:req.user.email});
       await archiveFinancePdf('settlement',report);
       const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;
-      res.status(201).json(report);
+      res.status(201).json(Object.assign({}, report, {payrollReview:payrollLegal}));
     });
   }catch(e){res.status(400).json({error:e.message});}
+});
+app.post('/finance/payroll/review',authRequired,financeAccess,(req,res)=>{
+  const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+  res.json(payrollReview.reviewPayroll(body));
+});
+app.post('/finance/payroll/issue',authRequired,financeAccess,(req,res)=>{
+  const decision=payrollReview.payrollIssueDecision(req.body);
+  res.status(decision.status).json(decision.body);
 });
 app.get('/finance/work-settlements/:id',authRequired,financeAccess,(req,res)=>{
   const report=workSettlements.find(s=>s.id===req.params.id);if(!report)return res.status(404).json({error:'Obračun ne obstaja.'});res.json(report);

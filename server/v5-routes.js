@@ -2,6 +2,7 @@ const express=require('express'),fs=require('fs'),path=require('path'),crypto=re
 const core=require('./v5-core'),documents=require('./v5-documents');
 const legalAdvisory=require('./legal/advisory');
 const documentCheck=require('./legal/document-check');
+const payrollReview=require('./legal/payroll-review');
 module.exports=function installV5(app,c){
  const router=express.Router(),file=path.join(c.dataDir,'v5-workspace.json');
  let space=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):({pzi:[],meetings:[],recipes:[],plans:[],resources:{workers:{},locations:{}},catalogReviews:[]});
@@ -154,6 +155,14 @@ module.exports=function installV5(app,c){
     if(error&&(error.code==='document-blocked'||error.code==='immutable-document'))return res.status(400).json({error:error.code,documentCheck:error.result});
     throw error;
   }
+ }));
+ router.post('/payroll-review',wrap(async(req,res)=>{
+  const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+  res.json(payrollReview.reviewPayroll(body));
+ }));
+ router.post('/payroll-issue',wrap(async(req,res)=>{
+  const decision=payrollReview.payrollIssueDecision(req.body);
+  res.status(decision.status).json(decision.body);
  }));
  router.post('/advance-preview',wrap(async(req,res)=>res.json(core.applyAdvances(req.body,c.docs()))));
  router.post('/archive-existing',(req,res,next)=>{if(!req.user.roles.some(r=>['Owner','CEO'].includes(r)))return res.sendStatus(403);next();},wrap(async(req,res)=>{if(req.body.confirmed!==true)throw new Error('Potrdi kopiranje datotek v OneDrive.');res.json(await c.drive.archiveExisting());}));

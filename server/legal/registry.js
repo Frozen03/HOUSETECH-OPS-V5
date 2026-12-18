@@ -329,10 +329,41 @@ function createRegistry(entries, jurisdictionsConfig) {
     });
   }
 
+  function resolveJurisdiction(code) {
+    const meta = getJurisdiction(code);
+    if (meta && meta.supported === true) return meta;
+    return deepFreeze({supported: false, code: typeof code === 'string' ? code : null});
+  }
+
+  function activeRules(query) {
+    if (query === null || typeof query !== 'object' || Array.isArray(query)) return [];
+    const date = own(query, 'date');
+    const jurisdiction = own(query, 'jurisdiction');
+    if (!isValidIsoDate(date)) return [];
+    if (!getJurisdiction(jurisdiction).supported) return [];
+    if (!hasOwn(query, 'topic')) {
+      const allowed = new Set([jurisdiction]);
+      if (EU_MEMBERS.has(jurisdiction)) allowed.add('EU');
+      const matches = [];
+      for (let i = 0; i < records.length; i++) {
+        const record = records[i];
+        if (!allowed.has(record.jurisdiction)) continue;
+        if (date < record.validFrom) continue;
+        if (typeof record.validUntil === 'string' && date > record.validUntil) continue;
+        if (record.status !== 'approved') continue;
+        matches.push(record);
+      }
+      return matches;
+    }
+    return find({jurisdiction, topic: own(query, 'topic'), date, approvedOnly: true});
+  }
+
   return Object.freeze({
     find,
     resolve,
     getJurisdiction,
+    resolveJurisdiction,
+    activeRules,
     isValidIsoDate
   });
 }
