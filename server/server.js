@@ -3217,7 +3217,9 @@ for(const s of readJSON(path.join(DATA_DIR,'finance_settlements.json'),[]))if(!f
 const saveFinCustomers = () => writeJSON(FIN.customers, finCustomers);
 const saveFinServices = () => writeJSON(FIN.services, finServices);
 const saveFinMaterialPrices = () => writeJSON(FIN.materialPrices, finMaterialPrices);
-const saveFinDocs = () => writeJSON(FIN.docs, finDocs);
+const financeSearch=require('./finance-search');
+function refreshFinanceSearch(){try{const editors=typeof settlementEditors!=='undefined'&&settlementEditors?settlementEditors:[];const works=typeof workSettlements!=='undefined'&&workSettlements?workSettlements:[];financeSearch.rebuild([...(finDocs||[]),...editors,...works]);}catch(e){}}
+const saveFinDocs = () => { writeJSON(FIN.docs, finDocs); refreshFinanceSearch(); };
 const financePdfLib=require('./finance-pdf');const financePdf=financePdfLib.create({dataDir:DATA_DIR,webDir:WEB_DIR,drive:driveArchive});
 const upnQr=require('./upn-qr');
 const documentCheck=require('./legal/document-check');
@@ -3336,6 +3338,24 @@ app.get("/finance/docs/:id", authRequired, financeAccess, (req,res)=>{
   const d = (finDocs || []).find(x => String(x.id) === String(req.params.id));
   if(!d) return res.status(404).json({ error: "Dokument ne obstaja" });
   res.json(d);
+});
+app.get('/finance/search', authRequired, financeAccess, (req,res)=>{
+  if(isTvOnly(req.user)) return res.status(403).json({error:'TV_READ_ONLY'});
+  const dateOk=value=>!value||/^\d{4}-\d{2}-\d{2}$/.test(String(value));
+  if(!dateOk(req.query.dateFrom)||!dateOk(req.query.dateTo)) return res.status(400).json({error:'Neveljaven datum.'});
+  try{
+    refreshFinanceSearch();
+    const found=financeSearch.search(req.query.q, {type:req.query.type||req.query.docType, status:req.query.status, dateFrom:req.query.dateFrom, dateTo:req.query.dateTo, limit:req.query.limit});
+    res.json(found);
+  }catch(e){res.status(e.status||400).json({error:e.message});}
+});
+app.delete('/finance/docs/:id', authRequired, financeAccess, (req,res)=>{
+  if(isTvOnly(req.user)) return res.status(403).json({error:'TV_READ_ONLY'});
+  const existing=(finDocs||[]).find(doc=>String(doc.id)===String(req.params.id));
+  if(!existing) return res.status(404).json({error:'Dokument ne obstaja'});
+  finDocs=(finDocs||[]).filter(doc=>String(doc.id)!==String(req.params.id));
+  saveFinDocs();
+  res.json({ok:true,id:req.params.id});
 });
 app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanceWrite(async()=>{
   if(!Array.isArray(req.body)) return res.status(400).json({error:'Pričakovan seznam dokumentov.'});
@@ -3580,7 +3600,7 @@ app.post('/finance/work-settlements',authRequired,financeAccess,async(req,res)=>
       const year=new Date().getFullYear();
       Object.assign(report,{id:crypto.randomUUID(),number:nextObrNumber(workSettlements, year),createdAt:Date.now(),createdBy:req.user.email});
       await archiveFinancePdf('settlement',report);
-      const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;
+      const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;refreshFinanceSearch();
       res.status(201).json(Object.assign({}, report, {payrollReview:payrollLegal}));
     });
   }catch(e){res.status(400).json({error:e.message});}
@@ -3611,7 +3631,8 @@ const settlementEditorFile=path.join(DATA_DIR,'finance_settlement_editor.json');
 let settlementEditors=[];
 try{settlementEditors=fs.existsSync(settlementEditorFile)?JSON.parse(fs.readFileSync(settlementEditorFile,'utf8')):[];if(!Array.isArray(settlementEditors))throw new Error('Pričakovan seznam.');}
 catch(e){throw new Error('Urejevalnika obračunov ni mogoče prebrati: '+e.message);}
-function saveSettlementEditors(){writeJSON(settlementEditorFile,settlementEditors);}
+function saveSettlementEditors(){writeJSON(settlementEditorFile,settlementEditors);refreshFinanceSearch();}
+refreshFinanceSearch();
 app.get('/finance/settlement-editor/:id',authRequired,financeAccess,(req,res)=>{
   const record=settlementEditors.find(row=>row.id===req.params.id);
   if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});

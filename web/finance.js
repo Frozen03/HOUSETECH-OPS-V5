@@ -1522,6 +1522,41 @@ function downloadName(record){
     host.replaceChildren(sheet);
     window.HTDocumentItems.appendSwapPreview?.(sheet, state.items);
   }
-  $('#financeSearch')?.addEventListener('input',()=>{const q=$('#financeSearch').value||''; if(currentView==='customers'&&$('#customerSearch')){$('#customerSearch').value=q; renderCustomers();} else if(currentView==='catalog'&&$('#catalogSearch')){$('#catalogSearch').value=q; renderCatalog();} else if(currentView==='received') renderReceived();});
+  const financeSearchPanel=document.getElementById('financeSearchResults')||document.createElement('div');
+  financeSearchPanel.id='financeSearchResults';
+  financeSearchPanel.hidden=true;
+  if($('#financeSearch')?.parentElement?.insertAdjacentElement) $('#financeSearch').parentElement.insertAdjacentElement('afterend', financeSearchPanel);
+  let financeSearchTimer=null, financeSearchAbort=null;
+  function renderFinanceSearchResults(results){
+    financeSearchPanel.replaceChildren();
+    (results||[]).forEach(row=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=[row.docNo||row.title||row.type, row.partner, row.snippet].filter(Boolean).join(' — ');
+      button.addEventListener('click',()=>{financeSearchPanel.hidden=true; if(row.link) location.hash=row.link; editDocument(row.id);});
+      financeSearchPanel.appendChild(button);
+    });
+    financeSearchPanel.hidden=!financeSearchPanel.childElementCount;
+  }
+  function localFinanceSearch(q){
+    const folded=String(q||'').toLowerCase();
+    return (state.docs||[]).filter(doc=>[doc.no,doc.title,doc.customer&&doc.customer.name,doc.notes].some(value=>String(value||'').toLowerCase().includes(folded))).slice(0,8).map(doc=>({id:doc.id,type:doc.type,docNo:doc.no||'',title:doc.title||'',partner:(doc.customer&&doc.customer.name)||'',snippet:doc.notes||doc.title||doc.no||'',link:'#doc='+encodeURIComponent(doc.id||'')}));
+  }
+  async function runFinanceSearch(){
+    const q=String($('#financeSearch')?.value||'').trim();
+    if(financeSearchAbort) financeSearchAbort.abort();
+    if(q.length<2){financeSearchPanel.replaceChildren(); financeSearchPanel.hidden=true; return;}
+    financeSearchAbort=new AbortController();
+    const signal=financeSearchAbort.signal;
+    try{
+      const data=await fetchJSON('/finance/search?q='+encodeURIComponent(q),{signal});
+      if(signal.aborted) return;
+      renderFinanceSearchResults(data.results||[]);
+    }catch(error){
+      if(signal.aborted||error?.name==='AbortError') return;
+      renderFinanceSearchResults(localFinanceSearch(q));
+    }
+  }
+  $('#financeSearch')?.addEventListener('input',()=>{const q=$('#financeSearch').value||''; if(currentView==='customers'&&$('#customerSearch')){$('#customerSearch').value=q; renderCustomers();} else if(currentView==='catalog'&&$('#catalogSearch')){$('#catalogSearch').value=q; renderCatalog();} else if(currentView==='received') renderReceived(); clearTimeout(financeSearchTimer); financeSearchTimer=setTimeout(runFinanceSearch,280);});
   $('#docFilterCustomer')?.addEventListener('change',renderDocs); $('#docFilterProject')?.addEventListener('change',renderDocs);
 })();
