@@ -44,3 +44,36 @@ body.manager-pro #tab-admin .admin-user-name>.admin-user-email{display:block;fon
 body.manager-pro #tab-admin .admin-user-name>span:first-of-type{display:block}
 body.manager-pro #tab-admin .admin-user-name>span:last-of-type{display:block;font-size:.8rem;color:var(--muted);margin-top:.2rem}
 .manager-admin h2>i,.manager-admin .admin-user-name>i{margin-right:.5rem;color:var(--primary)}
+/* MGR-04 read-only compliance panel */
+body.manager-pro #view-compliance,body.manager-pro #complianceRoot{width:100%;max-width:100%;min-width:0;overflow-x:hidden}
+body.manager-pro .compliance-panel{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-md);padding:1rem 1.1rem;margin:0 0 1rem;min-width:0;max-width:100%;overflow-wrap:anywhere}
+body.manager-pro .compliance-banner{background:var(--panel);border-left:4px solid var(--primary)}
+body.manager-pro .compliance-panel h2{margin:0;font-size:1.05rem;color:var(--text)}
+body.manager-pro .compliance-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.75rem;min-width:0}
+body.manager-pro .compliance-note,body.manager-pro .compliance-k,body.manager-pro .compliance-meta,body.manager-pro .compliance-empty{color:var(--muted)}
+body.manager-pro .compliance-note,body.manager-pro .compliance-summary,body.manager-pro .compliance-banner p{line-height:1.55;margin:.4rem 0}
+body.manager-pro .compliance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.75rem;min-width:0}
+body.manager-pro .compliance-pack,body.manager-pro .compliance-jurisdiction,body.manager-pro .compliance-pending,body.manager-pro .compliance-rule{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-md);padding:.85rem;min-width:0;max-width:100%;overflow-wrap:anywhere}
+body.manager-pro .compliance-kv{display:grid;grid-template-columns:minmax(0,9rem) minmax(0,1fr);gap:.2rem .75rem;margin:.28rem 0;min-width:0}
+body.manager-pro .compliance-k{font-size:.78rem;font-weight:700}
+body.manager-pro .compliance-v{min-width:0;overflow-wrap:anywhere}
+body.manager-pro .compliance-sha{display:block;margin:.35rem 0 .7rem;padding:.55rem .7rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.78rem;line-height:1.45;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:var(--radius-md);overflow-wrap:anywhere;word-break:break-all;max-width:100%}
+body.manager-pro .compliance-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.8rem 0;min-width:0;max-width:100%}
+body.manager-pro .compliance-filters{display:flex;flex-wrap:wrap;gap:.5rem;min-width:0}
+body.manager-pro .compliance-filter.is-active{border-color:var(--primary);color:var(--text);box-shadow:var(--ring)}
+body.manager-pro .compliance-search{flex:1 1 16rem;width:auto;min-width:0;max-width:28rem;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-md);min-height:42px;padding:.55rem .75rem}
+body.manager-pro .compliance-rule-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;min-width:0}
+body.manager-pro .compliance-rule-id{margin:0;font-size:.95rem;min-width:0;overflow-wrap:anywhere}
+body.manager-pro .compliance-badge{flex:0 0 auto}
+body.manager-pro .compliance-summary{margin:.45rem 0;color:var(--text)}
+body.manager-pro .compliance-link{color:var(--primary);overflow-wrap:anywhere;word-break:break-all}
+body.manager-pro .compliance-error{color:var(--danger);font-weight:700}
+body.manager-pro .compliance-count{margin:.2rem 0;font-weight:700;color:var(--text)}
+body.manager-pro .compliance-source{margin:.4rem 0 0}
+@media(max-width:680px){
+  body.manager-pro #view-compliance,body.manager-pro #complianceRoot{overflow-x:hidden;max-width:100%}
+  body.manager-pro .compliance-head,body.manager-pro .compliance-toolbar,body.manager-pro .compliance-filters,body.manager-pro .compliance-rule-head{flex-direction:column;align-items:stretch;max-width:100%}
+  body.manager-pro .compliance-kv{grid-template-columns:minmax(0,1fr)}
+  body.manager-pro .compliance-toolbar .btn,body.manager-pro .compliance-filters .btn,body.manager-pro .compliance-search,body.manager-pro .compliance-refresh{width:100%;max-width:100%}
+  body.manager-pro .compliance-panel{padding:.85rem}
+}
