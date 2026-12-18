@@ -135,6 +135,20 @@
     return items;
   }
   function createDocumentLineDiscount(){return 0;}
+  function dedupeAdvanceLines(items){
+    const seen=new Set();
+    return (items||[]).filter(item=>{
+      if(!item||item.type==='section'||!item.advanceDeduction) return !!item;
+      const key=String(item.sourceAdvanceDocId||item.id||'');
+      if(seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  function invoicePayable(items, issued){
+    const rows=dedupeAdvanceLines(items).filter(item=>item&&item.type!=='section');
+    return issued?issuedDocumentTotals(rows):documentTotals(rows);
+  }
   function isoDate(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);}
   function hasOwn(obj, key){return !!obj&&Object.prototype.hasOwnProperty.call(obj, key);}
   function validAdvancePercent(value){
@@ -262,5 +276,5 @@
   function formatEur(value){return formatPlain(value)+' €';}
   function formatQty(value){return formatPlain(value);}
 
-  return {advanceItems, browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount, alternativeQuote, formatEur, formatQty, validAdvancePercent, advanceShare, dueDateFrom, issueFieldErrors};
+  return {advanceItems, browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount, alternativeQuote, formatEur, formatQty, validAdvancePercent, advanceShare, dueDateFrom, issueFieldErrors, dedupeAdvanceLines, invoicePayable};
 });

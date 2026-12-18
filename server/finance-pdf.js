@@ -395,7 +395,7 @@ async function classicDocumentPdf(record, fallbackFont){
   const discount=lines.reduce((sum,item)=>sum+sign*(Number(item.qty)||0)*(Number(item.price)||0)*(Number(item.discount||0)/100),0);
   const calc=require('../web/finance-calc');
   const fullTotals=calc.documentTotals(lines);
-  const remainingTotals=calc.documentTotals(record.items||[]);
+  const remainingTotals=calc.documentTotals(calc.dedupeAdvanceLines(record.items||[]));
   const advancePaid=Math.round((fullTotals.gross-remainingTotals.gross)*100)/100;
   const reverse=isReverse(record);
   const breakdown=(advances.length?fullTotals:record.totals)?.vatBreakdown||[];
@@ -410,7 +410,7 @@ async function classicDocumentPdf(record, fallbackFont){
   if(advancePaid>0.004){
     rows.push({label:'SKUPAJ Z DDV',value:eurClassic(fullTotals.gross),fill:true,bold:true});
     const grouped=new Map();
-    for(const item of advances){
+    for(const item of calc.dedupeAdvanceLines(advances)){
       const label=item.sourceAdvanceDocNo||String(item.desc||item.description||'').replace(/^Odšteti (?:plačani )?avans\s*/i,'').trim();
       const key=item.sourceAdvanceDocId||label||'avans';
       const group=grouped.get(key)||{label:label||'brez številke',items:[]};group.items.push(item);grouped.set(key,group);
@@ -419,10 +419,11 @@ async function classicDocumentPdf(record, fallbackFont){
     [...grouped.values()].forEach((group,index)=>{
       const amount=index===grouped.size-1?Math.round((advancePaid-allocated)*100)/100:-calc.documentTotals(group.items).gross;
       allocated+=amount;
-      rows.push({label:'PLAČANO PO AVANSNEM RAČUNU '+group.label,value:eurClassic(-amount),fill:false});
+      const paidOn=group.items.map(item=>item.sourceAdvancePaidDate).find(Boolean);
+      rows.push({label:'PLAČANO PO AVANSNEM RAČUNU '+group.label+(paidOn?' '+shortDate(paidOn):''),value:eurClassic(-amount),fill:false});
     });
   }
-  const payable=Number(record.totals?.gross)||0;
+  const payable=advances.length?calc.invoicePayable(record.items,true).gross:(Number(record.totals?.gross)||0);
   const upn=await paymentQr(record, payable);
   rows.push({label:'SKUPAJ ZA PLAČILO', value:eurClassic(payable), fill:true, bold:true, labelBold:true});
   let totalsY=doc.lastAutoTable.finalY;

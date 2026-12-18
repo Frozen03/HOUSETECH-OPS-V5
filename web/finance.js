@@ -444,6 +444,7 @@
     if(window.HTFinanceLegal){HTFinanceLegal.fillHousing(formDoc);HTFinanceLegal.lockForm(document.getElementById("docForm"),formDoc);}
     $("#vatMode").disabled=formDoc.type==="advance"&&!!formDoc.referenceDocId;
     renderProjectChain();
+    const sourceLink=$("#advanceSourceLink"); if(sourceLink){const offerNo=formDoc.sourceOfferNo||""; const offerId=formDoc.sourceOfferId||""; sourceLink.textContent=normalizeType(formDoc.type)==="advance"&&(offerNo||offerId)?("Vezano na ponudbo "+(offerNo||offerId)+(formDoc.sourceDocumentNo&&formDoc.sourceDocumentNo!==offerNo?" · podlaga "+formDoc.sourceDocumentNo:"")):"";}
   }
   function renderItems(options={}){
     if(options.rerender!==false) window.HTDocumentItems.render();
@@ -475,7 +476,7 @@
       notes: $("#notes").value || "", items: state.items.map(row=>({ ...row, net:recalcItem(row).net })),
       taxManualConfirmed:$('#builderTaxManual').checked,taxManualReason:$('#builderTaxReason').value,
       advanceDocIds:[...$('#builderAdvances').selectedOptions].map(o=>o.value),
-      sourceKey:formDoc.sourceKey,sourcePziId:formDoc.sourcePziId,vatConfirmed:formDoc.vatConfirmed===true,advancesConfirmed:formDoc.advancesConfirmed===true,
+      sourceKey:formDoc.sourceKey,sourceOfferId:formDoc.sourceOfferId||"",sourceOfferNo:formDoc.sourceOfferNo||"",sourcePziId:formDoc.sourcePziId,vatConfirmed:formDoc.vatConfirmed===true,advancesConfirmed:formDoc.advancesConfirmed===true,
       taxProfile:{supplyType:$('[name="builderSupplyType"]:checked')?.value||'',issuerStatus:$('#builderIssuer').value,recipientStatus:$('#builderRecipient').value,country:$('#builderCountry').value,construction76a:$('#builderReverse').checked,housingReducedConfirmed:$('#builderHousing').checked},
       context:Object.assign({}, formDoc.context||{}, window.HTFinanceLegal?HTFinanceLegal.readHousing():{}),
       createdAt:formDoc.createdAt??formDoc.ts??(editingDocId?(Date.parse(formDoc.date||'')||Date.now()):Date.now()),
@@ -1263,7 +1264,7 @@ location.replace('./index.html');
     if(type==='proforma' && normalizeType(source.type)!=='offer') return toast('Predračun pripravim iz ponudbe.', true);
     if(type==='invoice' && !['offer','proforma','advance','internal'].includes(normalizeType(source.type))) return toast('Končni račun pripravim iz ponudbe, predračuna ali avansa.', true);
     if(type==='credit' && normalizeType(source.type)!=='invoice') return toast('Dobropis pripravim iz računa.', true);
-    if(type==='advance'){editingDocId=null;formDoc=ensureNewAdvancePaidDate({...emptyDoc(),id:uid(),type,preparationMode:'auto',referenceDocId:source.id,customer:source.customer||{},projectId:source.projectId||'',vatMode:source.vatMode||'standard',dueDate:''});state.items=[];switchView('builder');renderBuilder();return;}
+    if(type==='advance'){const linked=normalizeType(source.type)==='offer'?source:state.docs.find(d=>d.id===(source.sourceOfferId||source.referenceDocId)&&normalizeType(d.type)==='offer');const offerId=(linked&&normalizeType(linked.type)==='offer'?linked.id:source.sourceOfferId)||source.id;const offerNo=(linked&&normalizeType(linked.type)==='offer'?linked.no:source.sourceOfferNo)||source.no||'';editingDocId=null;formDoc=ensureNewAdvancePaidDate({...emptyDoc(),id:uid(),type,preparationMode:'auto',referenceDocId:source.id,sourceDocumentNo:source.no||'',sourceOfferId:offerId,sourceOfferNo:offerNo,sourceKey:'offer:'+offerId,customer:source.customer||{},projectId:source.projectId||'',propertyAddress:source.propertyAddress||'',taxProfile:{...(source.taxProfile||{})},vatMode:source.vatMode||'standard',dueDate:''});state.items=[];switchView('builder');renderBuilder();return;}
     if(type==='invoice'&&normalizeType(source.type)==='advance'){const original=state.docs.find(d=>d.id===source.referenceDocId);if(!original)return toast('Odpri izvorni predračun in izberi plačani avans.',true);chainDocument(original.id,'invoice',source);return;}
     const quotes=window.HTDocumentItems.configurationQuotes(source.items||[]);
     const configurable=quotes.groups.length&&(type==='invoice'||type==='proforma')&&['offer','proforma'].includes(normalizeType(source.type));
@@ -1404,10 +1405,13 @@ function downloadName(record){
   function renderLivePreview(){
     const host=$("#pdfPreviewBody"); if(!host) return;
     const d=collectForm();
-    const totals=HTFinanceCalc.documentTotals(state.items);
+    const billable=state.items.filter(row=>!row.advanceDeduction);
+    const advanceRows=normalizeType(d.type)==='invoice'?state.items.filter(row=>row.advanceDeduction):[];
+    const totals=HTFinanceCalc.documentTotals(billable);
+    const payableTotals=HTFinanceCalc.invoicePayable(state.items);
     const sign=normalizeType(d.type)==='credit'?-1:1;
     const s=state.settings||{};
-    const linesState=state.items.filter(row=>row.type!=='section').map(row=>{
+    const linesState=billable.filter(row=>row.type!=='section').map(row=>{
       const qtyN=toNum(row.qty);
       const missing=row.price==null||row.price==='';
       const priceN=missing?null:Number(row.price);
@@ -1417,11 +1421,10 @@ function downloadName(record){
     });
     const sumBefore=linesState.reduce((sum,line)=>sum+(line.before||0),0);
     const discountSum=linesState.reduce((sum,line)=>sum+(line.discount||0),0);
-    const advance=state.items.filter(i=>i.advanceDeduction).reduce((sum,i)=>sum+toNum(i.qty)*Number(i.price||0),0);
-    const reverse=(totals.reverseChargeVat||0)>0||d.vatMode==='reverse'||$('#builderReverse')?.checked;
+    const reverse=(payableTotals.reverseChargeVat||0)>0||d.vatMode==='reverse'||$('#builderReverse')?.checked;
     const titles={invoice:'RAČUN',offer:'PONUDBA',proforma:'PREDRAČUN',advance:'AVANSNI RAČUN',credit:'DOBROPIS',internal:'INTERNI OBRAČUN'};
     const title=titles[normalizeType(d.type)]||'DOKUMENT';
-    const payable=reverse?totals.net:totals.gross;
+    const payable=reverse?payableTotals.net:payableTotals.gross;
     const article=sheetNode("article", "sheet");
     const header=sheetNode("header", "sheet-head");
     const company=sheetNode("div", "sheet-company");
@@ -1440,15 +1443,16 @@ function downloadName(record){
     meta.appendChild(sheetNode("div", "", "Datum opravljene storitve: "+(d.serviceDate||d.serviceRange?.from||"")));
     meta.appendChild(sheetNode("div", "", "Rok plačila: "+(d.dueDate||"")));
     if(d.propertyAddress) meta.appendChild(sheetNode("div", "", "Nepremičnina: "+d.propertyAddress));
-    if(d.referenceDocId) meta.appendChild(sheetNode("div", "", "Vezano na: "+(state.docs.find(x=>x.id===d.referenceDocId)?.no||d.referenceDocId)));
+    if(d.sourceOfferId||d.sourceOfferNo) meta.appendChild(sheetNode("div", "", "Vezano na ponudbo: "+(d.sourceOfferNo||d.sourceOfferId)));
+    if(d.referenceDocId) meta.appendChild(sheetNode("div", "", "Vezano na: "+(state.docs.find(x=>x.id===d.referenceDocId)?.no||d.sourceDocumentNo||d.referenceDocId)));
     const table=sheetNode("table", "sheet-lines");
     const thead=sheetNode("thead");
     const headRow=sheetNode("tr");
     ["Opis","Kol.","EM","Cena","Znesek"].forEach(label=>headRow.appendChild(sheetNode("th", "", label)));
     thead.appendChild(headRow);
     const tbody=sheetNode("tbody");
-    const groups=HTDocumentItems.sectionGroups(state.items);
-    const subs=HTDocumentItems.sectionSubtotals(state.items);
+    const groups=HTDocumentItems.sectionGroups(billable);
+    const subs=HTDocumentItems.sectionSubtotals(billable);
     let zap=0, any=false;
     groups.forEach((group,index)=>{
       if(group.name){
@@ -1485,7 +1489,7 @@ function downloadName(record){
     sheetPair(sum, "Popust", money(sign*discountSum));
     (totals.vatBreakdown||[]).forEach(row=>sheetPair(sum, "Osnova s popustom "+row.rate+" %", money(sign*row.net)));
     (totals.vatBreakdown||[]).filter(row=>!row.reverseCharge).forEach(row=>sheetPair(sum, "DDV "+row.rate+" %", money(sign*row.vat)));
-    if(advance) sheetPair(sum, "Odšteti avans", money(sign*advance));
+    advanceRows.forEach(item=>{const gross=HTFinanceCalc.documentTotals([item]).gross; const label="Plačani avans "+(item.sourceAdvanceDocNo||String(item.desc||item.description||"").replace(/^Odšteti (?:plačani )?avans\s*/i,"").trim()||"brez številke")+(item.sourceAdvancePaidDate?" · "+item.sourceAdvancePaidDate:""); sheetPair(sum, label, money(sign*gross));});
     sheetPair(sum, "Skupaj za plačilo", money(sign*payable), "sheet-total");
     sheetPair(sum, "TRR", s.iban||"");
     const reference=window.HTFinanceLegal?HTFinanceLegal.displayReference(d):"";

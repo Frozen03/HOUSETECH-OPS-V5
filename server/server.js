@@ -3235,7 +3235,7 @@ function normalizeFinDocType(type){
   const t = String(type || "invoice").toLowerCase();
   if(t.includes("pred") || t === "proforma") return "proforma";
   if(t.includes("avan") || t === "advance") return "advance";
-  if(t.includes("dobrop") || t === "credit") return "credit";
+  if(t.includes("dobrop") || t === "credit" || t === "credit_note" || t === "credit-note") return "credit";
   if(t.includes("ponud") || t === "offer") return "offer";
   if(t.includes("intern") || t === "internal") return "internal";
   return "invoice";
@@ -3379,6 +3379,11 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
           const previous=incoming.filter(x=>x.id!==d.id&&x.type==='advance'&&x.referenceDocId===source.id&&!/^(osnutek|storn|preklic)/i.test(x.status||'')&&!freshIssue.has(x.id));
           try{d.items=require('../web/finance-calc').advanceItems(source,Number(d.advanceAmount),d.advanceAmountMode,previous);}catch(e){return res.status(400).json({error:e.message});}
           d.vatMode=source.vatMode||'standard';d.taxProfile=source.taxProfile||{};d.propertyAddress=source.propertyAddress||'';
+          const offerDoc=source.type==='offer'?source:incoming.find(x=>x.type==='offer'&&x.id===(source.sourceOfferId||source.referenceDocId));
+          d.sourceOfferId=source.type==='offer'?source.id:(offerDoc?.id||source.sourceOfferId||source.id);
+          d.sourceOfferNo=source.type==='offer'?(source.no||''):(offerDoc?.no||source.sourceOfferNo||source.no||'');
+          d.sourceDocumentNo=d.sourceDocumentNo||source.no||'';
+          if(!d.sourceKey&&d.sourceOfferId)d.sourceKey='offer:'+d.sourceOfferId;
         }
       }
       const tax=linkedAdvance?d.items:require('./v5-core').evaluateTax((d.items||[]).filter(i=>!i.advanceDeduction).map(i=>({...i,taxCategory:i.taxCategory|| (i.refKind==='material'?'goods':i.refKind==='service'?'service':undefined)})),d.taxProfile||{});
@@ -3387,7 +3392,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
         for(const item of tax.filter(i=>i.tax.vat==null)){if(![0,5,9.5,22].includes(Number(item.vat)))return res.status(400).json({error:'Neveljavna ročno potrjena stopnja DDV.'});item.tax={vat:Number(item.vat),mode:'manual-reviewed',reason:String(d.taxManualReason).trim()};}
         d.taxManualReview={at:Date.now(),by:req.user.email,reason:String(d.taxManualReason).trim(),items:tax.map(i=>({id:i.id,vat:i.tax.vat}))};
       }
-      d.items=require('./v5-core').applyAdvances({...d,items:tax.map(i=>({...i,vat:i.tax.vat}))},incoming).items;d.ddvClause=require('./v5-core').taxClause(d.items);d.taxReview=false;d.taxRulesVersion='SI-2026-reviewed-input-v1';
+      let advanced;try{advanced=require('./v5-core').applyAdvances({...d,items:tax.map(i=>({...i,vat:i.tax.vat}))},incoming);}catch(e){return res.status(400).json({error:e.message});}d.items=advanced.items;d.advanceDocIds=advanced.advanceDocIds;d.ddvClause=require('./v5-core').taxClause(d.items);d.taxReview=false;d.taxRulesVersion='SI-2026-reviewed-input-v1';
       d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
       if(d.external===true) continue;
       const year=finDocYear(d);if(!year)return res.status(400).json({error:'Neveljaven datum dokumenta.'});
@@ -3409,7 +3414,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
     if(issuedNumbers.has(key))return res.status(409).json({error:'DUPLICATE_NUMBER'});
     issuedNumbers.add(key);
   }
-  for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length)d.items=require('./v5-core').applyAdvances(d,incoming).items;
+  for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length){try{const advanced=require('./v5-core').applyAdvances(d,incoming);d.items=advanced.items;d.advanceDocIds=advanced.advanceDocIds;}catch(e){return res.status(400).json({error:e.message});}}
   for(const d of incoming){const old=finDocs.find(x=>x.id===d.id),copy=x=>{const r={...x};delete r.pdfArchive;return JSON.stringify(r);};if(!old||copy(old)!==copy(d)||!d.pdfArchive)await archiveFinancePdf('document',d);}
   finDocs = incoming;
   syncFinanceCountersFromDocs();
