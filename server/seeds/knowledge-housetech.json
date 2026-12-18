@@ -13,92 +13,200 @@
     "omrežja",
     "meritve",
     "servis",
-    "programiranje"
+    "programiranje",
+    "žaluzije",
+    "LED razsvetljava",
+    "EV polnilnice",
+    "Ajax"
   ],
   "aliases": [
-    {
-      "terms": [
-        "montaža",
-        "vgradnja"
-      ],
-      "kind": "DELO"
-    },
-    {
-      "terms": [
-        "programiranje KNX",
-        "ETS programiranje"
-      ],
-      "kind": "PROGRAMIRANJE"
-    },
-    {
-      "terms": [
-        "elektro meritve",
-        "meritve inštalacij"
-      ],
-      "kind": "MERITVE"
-    },
-    {
-      "terms": [
-        "drobni montažni material",
-        "potrošni material"
-      ],
-      "kind": "MATERIAL"
-    },
-    {
-      "terms": [
-        "tekoči meter",
-        "meter",
-        "m"
-      ],
-      "unit": "m"
-    },
-    {
-      "terms": [
-        "kos",
-        "kom",
-        "pcs"
-      ],
-      "unit": "kos"
-    }
+    {"terms": ["montaža", "vgradnja"], "kind": "DELO"},
+    {"terms": ["programiranje KNX", "ETS programiranje"], "kind": "PROGRAMIRANJE"},
+    {"terms": ["elektro meritve", "meritve inštalacij"], "kind": "MERITVE"},
+    {"terms": ["drobni montažni material", "potrošni material"], "kind": "MATERIAL"},
+    {"terms": ["tekoči meter", "meter", "m"], "unit": "m"},
+    {"terms": ["kos", "kom", "pcs"], "unit": "kos"}
   ],
-  "identityFields": [
-    "manufacturer",
-    "model",
-    "sku",
-    "cableType",
-    "crossSection",
-    "coreCount",
-    "voltage",
-    "current",
-    "power",
-    "resolution",
-    "capacity",
-    "unit"
-  ],
+  "identityFields": ["manufacturer", "model", "sku", "cableType", "crossSection", "coreCount", "voltage", "current", "power", "resolution", "capacity", "unit"],
   "rules": [
+    {"id": "catalog-first", "rule": "Predlagaj obstoječi artikel le ob skladnih tehničnih lastnostih."},
+    {"id": "unknown", "rule": "Manjkajočih cen, količin, davčnih podatkov ali modelov ne izmišljaj."},
+    {"id": "alternatives", "rule": "Alternative niso dodatne obvezne postavke."},
+    {"id": "history", "rule": "Ohrani zgodovino porabe in izdanih dokumentov."},
+    {"id": "approval", "rule": "Spremembe poslovnih podatkov zahtevajo potrditev."},
+    {"id": "tenant-isolation", "rule": "Naučene povezave in poslovni podatki so ločeni po podjetju."},
+    {"id": "no-auto-supply", "rule": "Priprava inštalacije ali montaža nikoli samodejno ne doda dobave opreme."}
+  ],
+  "phases": [
+    {"id": "installation", "label": "Priprava inštalacije", "terms": ["priprava instalacije", "priprava", "groba instalacija"], "autoSupply": false},
+    {"id": "supply", "label": "Dobava", "terms": ["dobava", "nabava opreme"], "autoSupply": false},
+    {"id": "mounting", "label": "Montaža", "terms": ["montaza", "vgradnja", "priklop"], "autoSupply": false},
+    {"id": "commissioning", "label": "Programiranje in zagon", "terms": ["programiranje", "zagon", "ets"], "autoSupply": false}
+  ],
+  "units": {
+    "kos": {"canonical": "kos", "aliases": ["kos", "kom", "pcs", "komad"]},
+    "m": {"canonical": "m", "aliases": ["m", "meter", "tekoci meter", "tm"]},
+    "m2": {"canonical": "m2", "aliases": ["m2", "m²", "kvadratni meter"]},
+    "ura": {"canonical": "ura", "aliases": ["ura", "h", "ur"]},
+    "kpl": {"canonical": "kpl", "aliases": ["kpl", "komplet", "set"]},
+    "tocka": {"canonical": "tocka", "aliases": ["tocka", "točka", "tc"]}
+  },
+  "synonyms": [
+    {"canonical": "kamera", "terms": ["kamera", "bulletcam", "domecam", "turretcam", "cctv", "videonadzor"]},
+    {"canonical": "alarm", "terms": ["alarm", "hub", "senzor", "sirena", "jeweller", "fibra"]},
+    {"canonical": "domofon", "terms": ["domofon", "intercom"]},
+    {"canonical": "mreza", "terms": ["mreza", "omrezje", "switch", "router", "utp", "poe"]},
+    {"canonical": "kabel", "terms": ["kabel", "vodnik", "nym", "nyy", "cyky"]},
+    {"canonical": "razdelilnik", "terms": ["razdelilnik", "omarica"]},
+    {"canonical": "predracun", "terms": ["predracun", "predračun", "ponudba"]},
+    {"canonical": "avans", "terms": ["avans", "predplacilo"]},
+    {"canonical": "dobropis", "terms": ["dobropis", "creditnote"]},
+    {"canonical": "obracun", "terms": ["obracun", "obračun", "settlement"]},
+    {"canonical": "zaluzija", "terms": ["zaluzija", "žaluzija", "sencilo", "senčilo"]},
+    {"canonical": "knx", "terms": ["knx", "ets", "eib"]},
+    {"canonical": "dali", "terms": ["dali", "dali-2", "dali2"]},
+    {"canonical": "polnilnica", "terms": ["polnilnica", "ev", "wallbox"]}
+  ],
+  "families": [
     {
-      "id": "catalog-first",
-      "rule": "Predlagaj obstoječi artikel le ob skladnih tehničnih lastnostih."
+      "id": "electro",
+      "domain": "elektroinštalacije",
+      "distinguish": ["kind", "type"],
+      "models": [
+        {"id": "fid-type-a", "name": "FID tip A", "aliases": ["fid tip a", "rcd type a"], "attrs": {"kind": "fid", "type": "A"}},
+        {"id": "fid-type-b", "name": "FID tip B", "aliases": ["fid tip b", "rcd type b"], "attrs": {"kind": "fid", "type": "B"}},
+        {"id": "cable-nym", "name": "Kabel NYM", "aliases": ["nym"], "attrs": {"kind": "cable", "type": "NYM"}},
+        {"id": "cable-nyy", "name": "Kabel NYY", "aliases": ["nyy"], "attrs": {"kind": "cable", "type": "NYY"}},
+        {"id": "cable-cyky", "name": "Kabel CYKY", "aliases": ["cyky"], "attrs": {"kind": "cable", "type": "CYKY"}},
+        {"id": "spd", "name": "Prenapetostna zaščita", "aliases": ["spd", "prenapetostna zascita"], "attrs": {"kind": "spd", "type": "T2"}}
+      ]
     },
     {
-      "id": "unknown",
-      "rule": "Manjkajočih cen, količin, davčnih podatkov ali modelov ne izmišljaj."
+      "id": "blinds",
+      "domain": "žaluzije",
+      "distinguish": ["drive"],
+      "models": [
+        {"id": "blind-motor-230ac", "name": "Motor žaluzije 230 V AC", "aliases": ["motor 230v ac", "zaluzija 230"], "attrs": {"drive": "230AC"}},
+        {"id": "blind-motor-smi", "name": "Motor žaluzije SMI", "aliases": ["motor smi", "smi knx"], "attrs": {"drive": "SMI"}},
+        {"id": "blind-actuator-knx", "name": "Žaluzijski aktuator KNX", "aliases": ["zaluzijski aktuator", "knx shutter"], "attrs": {"drive": "KNX"}}
+      ]
     },
     {
-      "id": "alternatives",
-      "rule": "Alternative niso dodatne obvezne postavke."
+      "id": "ajax-camera",
+      "domain": "Ajax",
+      "distinguish": ["form", "mp", "lens"],
+      "models": [
+        {"id": "ajax-bulletcam-5mp-28", "name": "Ajax BulletCam 5 MP 2.8 mm", "aliases": ["bulletcam 5mp 2.8", "ajax bulletcam"], "attrs": {"form": "bullet", "mp": 5, "lens": 2.8}},
+        {"id": "ajax-domecam-8mp-4", "name": "Ajax DomeCam 8 MP 4 mm", "aliases": ["domecam 8mp 4", "ajax domecam"], "attrs": {"form": "dome", "mp": 8, "lens": 4}},
+        {"id": "ajax-turretcam-5mp-28", "name": "Ajax TurretCam 5 MP 2.8 mm", "aliases": ["turretcam 5mp 2.8", "ajax turretcam"], "attrs": {"form": "turret", "mp": 5, "lens": 2.8}}
+      ]
     },
     {
-      "id": "history",
-      "rule": "Ohrani zgodovino porabe in izdanih dokumentov."
+      "id": "ajax-nvr",
+      "domain": "Ajax",
+      "distinguish": ["channels"],
+      "models": [
+        {"id": "ajax-nvr-8", "name": "Ajax NVR 8", "aliases": ["nvr 8", "nvr 8-ch"], "attrs": {"channels": 8}},
+        {"id": "ajax-nvr-16", "name": "Ajax NVR 16", "aliases": ["nvr 16", "nvr 16-ch"], "attrs": {"channels": 16}}
+      ]
     },
     {
-      "id": "approval",
-      "rule": "Spremembe poslovnih podatkov zahtevajo potrditev."
+      "id": "ajax-hub",
+      "domain": "Ajax",
+      "distinguish": ["bus", "line"],
+      "models": [
+        {"id": "ajax-hub-2", "name": "Ajax Hub 2", "aliases": ["hub 2", "ajax hub2"], "attrs": {"bus": "jeweller", "line": "Baseline"}},
+        {"id": "ajax-hub-hybrid", "name": "Ajax Hub Hybrid", "aliases": ["hub hybrid"], "attrs": {"bus": "fibra", "line": "Baseline"}},
+        {"id": "ajax-motion-jeweller", "name": "Ajax MotionProtect Jeweller", "aliases": ["motionprotect jeweller", "jeweller"], "attrs": {"bus": "jeweller", "line": "Baseline"}},
+        {"id": "ajax-motion-fibra", "name": "Ajax MotionProtect Fibra", "aliases": ["motionprotect fibra", "ajax fibra"], "attrs": {"bus": "fibra", "line": "Baseline"}},
+        {"id": "ajax-baseline-sensor", "name": "Ajax Baseline senzor", "aliases": ["baseline"], "attrs": {"bus": "jeweller", "line": "Baseline"}},
+        {"id": "ajax-superior-sensor", "name": "Ajax Superior senzor", "aliases": ["superior"], "attrs": {"bus": "jeweller", "line": "Superior"}}
+      ]
     },
     {
-      "id": "tenant-isolation",
-      "rule": "Naučene povezave in poslovni podatki so ločeni po podjetju."
+      "id": "knx",
+      "domain": "KNX",
+      "distinguish": ["role"],
+      "models": [
+        {"id": "knx-psu", "name": "KNX napajalnik", "aliases": ["knx psu", "knx napajalnik"], "attrs": {"role": "psu"}},
+        {"id": "knx-ip-router", "name": "KNX IP router", "aliases": ["knx ip", "knx vmesnik"], "attrs": {"role": "router"}},
+        {"id": "knx-actuator", "name": "KNX aktuator", "aliases": ["knx aktuator"], "attrs": {"role": "actuator"}},
+        {"id": "knx-button", "name": "KNX tipka", "aliases": ["knx tipka"], "attrs": {"role": "button"}}
+      ]
+    },
+    {
+      "id": "dali",
+      "domain": "DALI",
+      "distinguish": ["role"],
+      "models": [
+        {"id": "dali-psu", "name": "DALI napajalnik", "aliases": ["dali psu", "dali-2 napajalnik"], "attrs": {"role": "psu"}},
+        {"id": "dali-driver", "name": "DALI driver", "aliases": ["dali driver", "dali-2 driver"], "attrs": {"role": "driver"}},
+        {"id": "knx-dali-gateway", "name": "KNX-DALI gateway", "aliases": ["knx dali gateway", "knx-dali prehod"], "attrs": {"role": "gateway"}}
+      ]
+    },
+    {
+      "id": "led",
+      "domain": "LED razsvetljava",
+      "distinguish": ["voltage", "ip", "channels"],
+      "models": [
+        {"id": "led-strip-12v-ip20", "name": "LED trak 12V IP20", "aliases": ["led 12v", "led trak 12v ip20"], "attrs": {"voltage": 12, "ip": "IP20", "channels": "mono"}},
+        {"id": "led-strip-24v-ip65", "name": "LED trak 24V IP65", "aliases": ["led 24v", "led trak 24v ip67"], "attrs": {"voltage": 24, "ip": "IP65", "channels": "mono"}},
+        {"id": "led-strip-cct", "name": "LED trak CCT 24V", "aliases": ["led cct"], "attrs": {"voltage": 24, "ip": "IP20", "channels": "CCT"}},
+        {"id": "led-strip-rgbw", "name": "LED trak RGBW 24V", "aliases": ["led rgbw"], "attrs": {"voltage": 24, "ip": "IP20", "channels": "RGBW"}},
+        {"id": "led-psu-12v", "name": "LED napajalnik 12V", "aliases": ["napajalnik 12v"], "attrs": {"voltage": 12, "ip": "IP20", "channels": "psu"}},
+        {"id": "led-psu-24v", "name": "LED napajalnik 24V", "aliases": ["napajalnik 24v"], "attrs": {"voltage": 24, "ip": "IP20", "channels": "psu"}},
+        {"id": "led-profile", "name": "ALU profil za LED", "aliases": ["alu profil"], "attrs": {"voltage": 0, "ip": "na", "channels": "profile"}}
+      ]
+    },
+    {
+      "id": "ev",
+      "domain": "EV polnilnice",
+      "distinguish": ["phases", "kw"],
+      "models": [
+        {"id": "ev-charger-1ph-74", "name": "EV polnilnica 1-fazna 7.4 kW", "aliases": ["ev 1-fazna", "wallbox 7.4", "ev 3.7"], "attrs": {"phases": 1, "kw": 7.4}},
+        {"id": "ev-charger-3ph-11", "name": "EV polnilnica 3-fazna 11 kW", "aliases": ["ev 3-fazna 11", "wallbox 11"], "attrs": {"phases": 3, "kw": 11}},
+        {"id": "ev-charger-3ph-22", "name": "EV polnilnica 3-fazna 22 kW", "aliases": ["ev 3-fazna 22", "wallbox 22"], "attrs": {"phases": 3, "kw": 22}}
+      ]
+    },
+    {
+      "id": "network",
+      "domain": "omrežja",
+      "distinguish": ["shield", "category", "poe"],
+      "models": [
+        {"id": "cable-utp-cat5e", "name": "UTP Cat5e", "aliases": ["utp cat5e", "cat5e"], "attrs": {"shield": "UTP", "category": "Cat5e", "poe": false}},
+        {"id": "cable-ftp-cat6", "name": "FTP Cat6", "aliases": ["ftp cat6", "cat6"], "attrs": {"shield": "FTP", "category": "Cat6", "poe": false}},
+        {"id": "cable-sftp-cat6a", "name": "SFTP Cat6A", "aliases": ["sftp cat6a", "cat6a"], "attrs": {"shield": "SFTP", "category": "Cat6A", "poe": false}},
+        {"id": "switch-poe", "name": "PoE stikalo", "aliases": ["poe switch", "poe+"], "attrs": {"shield": "na", "category": "switch", "poe": true}},
+        {"id": "switch-non-poe", "name": "Stikalo brez PoE", "aliases": ["non-poe switch", "stikalo brez poe"], "attrs": {"shield": "na", "category": "switch", "poe": false}},
+        {"id": "poe-injector", "name": "PoE injektor", "aliases": ["poe injektor"], "attrs": {"shield": "na", "category": "injector", "poe": true}},
+        {"id": "camera-poe", "name": "PoE kamera", "aliases": ["poe kamera"], "attrs": {"shield": "na", "category": "camera", "poe": true}},
+        {"id": "wifi-ap", "name": "Wi-Fi AP", "aliases": ["wifi ap", "dostopna tocka"], "attrs": {"shield": "na", "category": "ap", "poe": true}},
+        {"id": "patch-panel", "name": "Patch panel", "aliases": ["patch panel"], "attrs": {"shield": "na", "category": "panel", "poe": false}},
+        {"id": "rack", "name": "Komunikacijski rack", "aliases": ["rack"], "attrs": {"shield": "na", "category": "rack", "poe": false}}
+      ]
     }
+  ],
+  "incompatibilities": [
+    {"id": "fibra-hub2", "left": ["ajax-motion-fibra"], "right": ["ajax-hub-2"], "reason": "Fibra je žična linija in zahteva Hub Hybrid. Ni združljiva s Hub 2 brez Fibre."},
+    {"id": "jeweller-fibra", "left": ["ajax-motion-jeweller"], "right": ["ajax-motion-fibra"], "reason": "Jeweller je brezžičen, Fibra je žična. Modela se ne združita na isti vod."},
+    {"id": "baseline-superior", "left": ["ajax-baseline-sensor"], "right": ["ajax-superior-sensor"], "reason": "Baseline in Superior nista zamenljiva linija."},
+    {"id": "bullet-dome", "left": ["ajax-bulletcam-5mp-28"], "right": ["ajax-domecam-8mp-4"], "reason": "BulletCam 5 MP 2.8 mm in DomeCam 8 MP 4 mm se razlikujeta po ohišju, ločljivosti in objektivu."},
+    {"id": "nvr-size", "left": ["ajax-nvr-8"], "right": ["ajax-nvr-16"], "reason": "NVR 8-ch in NVR 16-ch nista zamenljiva."},
+    {"id": "led-voltage", "left": ["led-strip-12v-ip20", "led-psu-12v"], "right": ["led-strip-24v-ip65", "led-psu-24v", "led-strip-cct", "led-strip-rgbw"], "reason": "12 V in 24 V LED napajanje nista združljiva."},
+    {"id": "knx-dali-direct", "left": ["knx-actuator", "knx-button", "knx-psu", "knx-ip-router"], "right": ["dali-driver", "dali-psu"], "reason": "KNX in DALI nista neposredno združljiva. Povezava gre samo prek KNX-DALI prehoda."},
+    {"id": "ev-phases", "left": ["ev-charger-1ph-74"], "right": ["ev-charger-3ph-11", "ev-charger-3ph-22"], "reason": "1-fazna polnilnica 3.7/7.4 kW ni združljiva s 3-faznim priključkom 11/22 kW kot zamenjava."},
+    {"id": "poe-switch", "left": ["camera-poe", "ajax-bulletcam-5mp-28"], "right": ["switch-non-poe"], "reason": "PoE kamera potrebuje PoE ali PoE+ stikalo ali PoE injektor, ne stikala brez PoE."},
+    {"id": "fid-type", "left": ["fid-type-a"], "right": ["fid-type-b"], "reason": "FID tip A in tip B nista zamenljiva. EV zahteva tip B ali tip A z zaznavo DC."},
+    {"id": "blind-drive", "left": ["blind-motor-230ac"], "right": ["blind-motor-smi", "blind-actuator-knx"], "reason": "Motor 230 V AC ni združljiv z SMI ali KNX krmiljenjem kot zamenjava."},
+    {"id": "cable-category", "left": ["cable-utp-cat5e"], "right": ["cable-sftp-cat6a"], "reason": "UTP Cat5e ni zamenljiv s SFTP Cat6A."},
+    {"id": "cable-build", "left": ["cable-nym"], "right": ["cable-nyy"], "reason": "NYM in NYY nista zamenljiva način polaganja."}
+  ],
+  "dependencies": [
+    {"id": "camera-prep-no-gear", "phase": "installation", "topics": ["kamera", "kamere", "videonadzor"], "warning": "Priprava inštalacije za kamere ne doda kamer ali NVR.", "neverAdd": ["ajax-bulletcam-5mp-28", "ajax-domecam-8mp-4", "ajax-nvr-8", "ajax-nvr-16"]},
+    {"id": "blind-mount-no-motor", "phase": "mounting", "topics": ["zaluz", "sencil"], "warning": "Montaža žaluzij ne doda motorjev ali krmilnikov.", "neverAdd": ["blind-motor-230ac", "blind-motor-smi", "blind-actuator-knx"]},
+    {"id": "ev-prep-not-charger", "phase": "installation", "topics": ["ev", "polnilnic"], "warning": "Priprava za EV je ločena od dobave polnilnice in je ne doda.", "neverAdd": ["ev-charger-1ph-74", "ev-charger-3ph-11", "ev-charger-3ph-22"]},
+    {"id": "knx-dali-gateway", "requireAny": ["dali-driver", "dali-psu"], "requireAlso": ["knx-actuator", "knx-button", "knx-psu", "knx-ip-router"], "unless": ["knx-dali-gateway"], "warning": "KNX in DALI potrebujeta KNX-DALI prehod. Prehod se ne doda samodejno."},
+    {"id": "poe-needs-source", "requireAny": ["camera-poe", "ajax-bulletcam-5mp-28"], "requireAlso": ["switch-non-poe"], "unless": ["switch-poe", "poe-injector"], "warning": "PoE kamera ob stikalu brez PoE potrebuje PoE stikalo ali injektor. Oprema se ne doda samodejno."},
+    {"id": "led-length-meters", "requireAny": ["led-strip-12v-ip20", "led-strip-24v-ip65", "led-strip-cct", "led-strip-rgbw"], "requiresField": "lengthM", "warning": "Dolžina LED traku mora biti podana v metrih. Dolžine ne izmišljaj."}
   ]
 }
