@@ -38,7 +38,7 @@ const pdfDefaults={
   pdfSlogan:'Dobrodošli v prihodnosti,\nDobrodošli v HOUSETECH',
   pdfEstimateNote:'Predračun temelji na oceni stroškov materiala in dela, pripravljenih na podlagi trenutnih informacij o projektu. Končni obračun bo narejen na podlagi dejansko opravljenega obsega dela, dejanske porabe materiala in veljavnih cen v času izvedbe. V primeru večjih odstopanj v obsegu dela ali ceni materiala bo stranka o tem predhodno obveščena. Predračun velja kot okvirni dokument in ne predstavlja končne obveznosti.',
   pdfReservationNote:'Pogoj za rezervacijo naročila je 100% nakazilo na naš poslovni/trr račun TRR: {iban}, zagotavljamo, da bomo ta denar namenili za zagon del in nakup materiala. Prosimo, da nam posredujete potrdilo o izvršenem plačilu.',
-  pdfPaymentTerm:'Rok plačila skupnega zneska v {days} delovnih dni. Pridržujemo si pravico, da zapadlim računom dodamo strošek storitve, ki znaša {latePercent}% na mesec.',
+  pdfPaymentTerm:'Rok plačila skupnega zneska v {days} delovnih dni.',
   pdfLatePercent:'0',
   pdfQuestions:'Če imate kakršna koli vprašanja glede tega računa, se obrnite na\n({email})',
   pdfVatStandard:'DDV obračunan po splošni stopnji v skladu s 41. členom ZDDV-1.',
@@ -56,6 +56,9 @@ function pdfSetting(settings, key){
   return value;
 }
 function fillTemplate(text, map){return String(text||'').replace(/\{(\w+)\}/g,(_,key)=>map[key]==null?'':String(map[key]));}
+function approvedPaymentTerm(text){
+  return String(text||'').replace(/\s*Pridržujemo si pravico, da zapadlim računom dodamo strošek storitve, ki znaša\s*[^.]*%\s*na mesec\.?/g,'').trim();
+}
 function slNumber(value){
   const rounded=Math.round((Number(value)||0)*100)/100;
   const negative=rounded<0;
@@ -476,7 +479,7 @@ async function classicDocumentPdf(record, fallbackFont){
   const type=record.type||'invoice';
   if(type==='offer'||type==='proforma') y=writeWrapped(doc, fontName, pdfSetting(settings,'pdfEstimateNote'), 17.2, y, 175, 'bold')+1;
   if(type==='offer'||type==='proforma'||type==='advance') y=writeWrapped(doc, fontName, fillTemplate(pdfSetting(settings,'pdfReservationNote'), map), 17.2, y, 175, 'bold')+1;
-  if(type==='invoice') y=writeWrapped(doc, fontName, fillTemplate(pdfSetting(settings,'pdfPaymentTerm'), map), 17.2, y, 175, 'normal')+1;
+  if(type==='invoice') y=writeWrapped(doc, fontName, approvedPaymentTerm(fillTemplate(pdfSetting(settings,'pdfPaymentTerm'), map)), 17.2, y, 175, 'normal')+1;
   if(record.notes) y=writeWrapped(doc, fontName, record.notes, 17.2, y, 175, 'normal')+1;
   y=Math.max(y, qrBottom+4);
   const questions=fillTemplate(pdfSetting(settings,'pdfQuestions'), map);
@@ -524,5 +527,5 @@ function contentDisposition(name){
   const ascii=String(name).replace(/[^\x20-\x7E]/g,'_').replace(/"/g,'');
   return 'inline; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(name);
 }
-module.exports={create,documentPdf,downloadName,contentDisposition};
+module.exports={create,documentPdf,downloadName,contentDisposition,approvedPaymentTerm};
 

@@ -24,6 +24,24 @@
     return { base, net, vat, gross:net+vat };
   }
   function halfUp2(value){return Math.round(value*100)/100;}
+  function rateBps(rate){
+    if(rate===22) return 2200;
+    if(rate===9.5) return 950;
+    if(rate===5) return 500;
+    if(rate===0) return 0;
+    const n=Number(rate);
+    if(!Number.isFinite(n)) return null;
+    const bps=Math.round(n*100);
+    return Number.isFinite(bps)&&bps>=0&&bps<=10000?bps:null;
+  }
+  // Same half-away-from-zero cent as the legal engine: round(netCents * rateBps / 10000).
+  function vatCents(netCents, bps){
+    if(bps==null||!Number.isFinite(netCents)) return NaN;
+    const product=BigInt(Math.trunc(netCents))*BigInt(bps);
+    const negative=product<0n;
+    const absolute=negative?-product:product;
+    return Number(negative?-((absolute+5000n)/10000n):(absolute+5000n)/10000n);
+  }
   function lineRejected(net, item){
     return !Number.isFinite(net)||Number(item.qty)<=0||(Number(item.price)<0&&!item.advanceDeduction)||Number(item.discount||0)<0||Number(item.discount||0)>100;
   }
@@ -43,10 +61,12 @@
       groups.set(key, group);
     }
     const vatBreakdown=[...groups.values()].map(group=>{
-      const net=halfUp2(group.net);
-      const informativeVat=group.reverseCharge?Math.round(net*group.rate)/100:0;
-      const vat=group.reverseCharge?0:Math.round(net*group.rate)/100;
-      return {rate:group.rate, net, vat, gross:halfUp2(net+vat), reverseCharge:!!group.reverseCharge, informativeVat};
+      const netCents=Math.round(halfUp2(group.net)*100);
+      const bps=rateBps(group.rate);
+      const informativeCents=group.reverseCharge?vatCents(netCents, bps):0;
+      const taxCents=group.reverseCharge?0:vatCents(netCents, bps);
+      const net=netCents/100, vat=taxCents/100, informativeVat=informativeCents/100;
+      return {rate:group.rate, net, vat, gross:(netCents+taxCents)/100, reverseCharge:!!group.reverseCharge, informativeVat};
     }).sort((a,b)=>b.rate-a.rate||Number(a.reverseCharge)-Number(b.reverseCharge));
     const net=halfUp2(vatBreakdown.reduce((sum,row)=>sum+row.net,0));
     const vat=halfUp2(vatBreakdown.reduce((sum,row)=>sum+row.vat,0));

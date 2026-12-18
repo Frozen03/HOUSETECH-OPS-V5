@@ -61,6 +61,7 @@
   options('builderAIProject',api.projects(),'Brez projekta');
   options('builderAIPerson',api.people().map(p=>({id:p.email,name:p.name})),'Brez izbrane osebe');$('builderAIPersonField').classList.toggle('hidden',type!=='internal');
   options('builderPersonSelect',api.people().map(p=>({id:p.email,name:p.name})),'Brez izbrane osebe');$('builderPersonSelect').value=doc.personEmail||'';$('builderPersonField').classList.toggle('hidden',type!=='internal');
+  if(window.HTFinanceLegal&&['invoice','proforma','advance','credit'].includes(type)) window.HTFinanceLegal.schedule();
  }
  window.HTDocumentWorkflow={
   render,mode,

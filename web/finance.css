@@ -516,3 +516,13 @@ body.dark-mode .sidebar .nav-btn.active,body.dark-mode .sidebar .nav-sub-btn.act
 .tip-popover[hidden]{display:none}
 body.dark-mode .tip-badge{background:#1f2937;color:#e5e7eb;border-color:#4b5563}
 body.dark-mode .tip-popover{background:#111827;color:#e5e7eb;border-color:#4b5563;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+
+.legal-check{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:.75rem;padding:.85rem 1rem;margin:.7rem 0}
+.legal-check.blocked{border-color:var(--danger)}
+.legal-check h3{margin:0 0 .35rem;font-size:1rem}
+.legal-check ul{margin:.15rem 0 .55rem;padding-left:1.15rem}
+.legal-check .legal-label{margin:.35rem 0 .1rem;font-size:.78rem;font-weight:800;color:var(--muted)}
+.legal-check .legal-clause{color:var(--text);font-size:.84rem;white-space:pre-wrap}
+.housing-facts{border:1px solid var(--border);border-radius:.75rem;padding:.7rem .8rem;margin:.6rem 0;display:grid;gap:.45rem}
+body.dark-mode .legal-check,body.dark-mode .housing-facts{background:#111827;color:#e5e7eb;border-color:#374151}
+body.dark-mode .legal-check .legal-clause,body.dark-mode .legal-check h3{color:#e5e7eb}
