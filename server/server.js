@@ -3692,23 +3692,34 @@ function analyzeBankFile(f,fallback){
   if(ext==='.xls'||ext==='.xlsx')return require('./bank-import').collect(imports.spreadsheetTransactions(f),[],f.originalname,fallback);
   throw new Error('Nepodprt format izpiska. Uvozi CSV ali Excel.');
 }
-function matchTransaction(t){
+function matchEvidence(t, doc){
   const canonical=v=>String(v||'').replace(/[^a-z0-9]/gi,'').toLowerCase();
-  const pool=t.type==='in'?finDocs.filter(d=>normalizeFinDocType(d.type)==='invoice'&&String(d.status||'').toLowerCase()!=='osnutek'):finReceived;
-  const scored=pool.filter(d=>!d.bankTransactionId&&!['plačano','paid','poravnano'].includes(String(d.status||'').trim().toLowerCase())&&!/storn|pregled/i.test(d.status||'')).map(d=>{
-    const amount=parseMoneySI(d.totals?.gross??d.amount??0)-(t.type==='in'?legacyPayments.filter(p=>p.docId===d.id).reduce((sum,p)=>sum+parseMoneySI(p.amount),0):0);let score=0,signals=[];
-    if((d.currency||'EUR')!==t.currency||Math.abs(amount-t.amount)>Math.min(1,Math.max(0,parseMoneySI(finSettings.matchTolerance??0.05))))return null;
-    score+=50;signals.push('znesek');
-    const ref=canonical(d.reference||d.ref);if(ref&&ref===canonical(t.reference)){score+=30;signals.push('sklic');}
-    const iban=canonical(d.iban||d.customer?.iban);if(iban&&iban===canonical(t.iban)){score+=20;signals.push('IBAN');}
-    const partner=canonical(d.customer?.name||d.supplier);if(partner&&partner===canonical(t.payerPayee)){score+=15;signals.push('partner');}
-    const no=String(d.no||'');if(no.length>=3&&new RegExp('(^|[^a-z0-9])'+no.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-z0-9])','i').test(t.description+' '+t.purpose+' '+t.reference)){score+=30;signals.push('št. računa');}
-    const delta=(new Date(t.date)-new Date(d.date))/86400000;if(Number.isFinite(delta)&&delta>=0&&delta<=90){score+=5;signals.push('datum');}
-    return {id:d.id,label:d.no||d.supplier||d.customer?.name,score,signals};
-  }).filter(Boolean).sort((a,b)=>b.score-a.score);
-  // Multiple amount-compatible invoices always require review.
-  if(scored.length===1&&scored[0].score>=85)return {status:'auto',match:scored[0],candidates:scored};
-  return {status:scored.length?'review':'none',candidates:scored};
+  const cents=v=>{const n=parseMoneySI(v);return Number.isFinite(n)?Math.round(n*100):NaN;};
+  const paid=t.type==='in'?legacyPayments.filter(p=>p.docId===doc.id).reduce((sum,p)=>sum+parseMoneySI(p.amount),0):0;
+  const remaining=cents((doc.totals?.gross??doc.amount??0)-paid);
+  const txCents=cents(t.amount);
+  const exactAmount=Number.isFinite(remaining)&&Number.isFinite(txCents)&&remaining===txCents&&txCents>0;
+  const txRef=canonical(t.reference);
+  const docRef=canonical(doc.paymentReference||doc.reference||doc.sklic||doc.ref);
+  const refHit=!!txRef&&!!docRef&&txRef===docRef;
+  const no=String(doc.no||'').trim();
+  const hay=String(t.reference||'')+' '+String(t.purpose||'')+' '+String(t.description||'');
+  const noHit=no.length>=3&&new RegExp('(^|[^A-Za-z0-9])'+no.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^A-Za-z0-9])','i').test(hay);
+  const signals=[];
+  if(exactAmount)signals.push('znesek');
+  if(refHit)signals.push('sklic');
+  if(noHit)signals.push('stevilka');
+  return {id:doc.id,label:doc.no||doc.supplier||doc.customer?.name||doc.id,signals,exactAmount,refHit,noHit,proven:exactAmount&&(refHit||noHit),amountCents:txCents,reference:String(t.reference||'')};
+}
+function matchTransaction(t){
+  if(!t||!(Number(t.amount)>0)||(t.type!=='in'&&t.type!=='out'))return {status:'none',match:null,candidates:[],evidence:null};
+  const settled=d=>['plačano','paid','poravnano'].includes(String(d.status||'').trim().toLowerCase());
+  const open=d=>d&&!d.bankTransactionId&&!/storn|pregled/i.test(d.status||'')&&String(d.status||'').toLowerCase()!=='osnutek'&&(!settled(d)||normalizeFinDocType(d.type)==='advance');
+  const pool=t.type==='in'?finDocs.filter(d=>open(d)&&['invoice','advance'].includes(normalizeFinDocType(d.type))):finReceived.filter(open);
+  const candidates=pool.map(d=>matchEvidence(t,d)).filter(c=>c.exactAmount||c.refHit||c.noHit).sort((a,b)=>Number(b.proven)-Number(a.proven)||b.signals.length-a.signals.length);
+  const proven=candidates.filter(c=>c.proven);
+  if(proven.length===1)return {status:'auto',match:proven[0],candidates,evidence:{signals:proven[0].signals,documentId:proven[0].id,documentNo:proven[0].label,amountCents:proven[0].amountCents,reference:proven[0].reference}};
+  return {status:candidates.length?'review':'none',match:null,candidates,evidence:null};
 }
 function transactionSeen(){return new Set(finTransactions.map(imports.fingerprint));}
 const aiUnavailable=(req,res)=>res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});
@@ -3721,7 +3732,7 @@ app.post('/finance/bank/import',authRequired,financeAccess,finImportUpload.singl
     const seen=transactionSeen();let duplicates=0,autoMatched=0,review=0;
     for(const t of rows){if(seen.has(t.importFingerprint)){t.duplicate=true;duplicates++;continue;}seen.add(t.importFingerprint);const m=matchTransaction(t);Object.assign(t,{matchStatus:m.status,match:m.match,matchCandidates:m.candidates});if(m.status==='auto')autoMatched++;if(m.status==='review')review++;}
     const byDoc=new Map();for(const t of rows.filter(t=>!t.duplicate&&t.matchStatus==='auto')){const k=t.type+'|'+t.match.id;if(byDoc.has(k)){const other=byDoc.get(k);if(other.matchStatus==='auto'){other.matchStatus='review';autoMatched--;review++;}t.matchStatus='review';autoMatched--;review++;}else byDoc.set(k,t);}
-    setProgress(req,'Predogled uvoza je pripravljen.',{done:true});res.json({transactions:rows,accounts,balancePreview:bankAccounts.summary(bankAccounts.merge(finAccounts,accounts),[...finTransactions,...rows.filter(t=>!t.duplicate)]),summary:{filesAnalyzed:files.length,transactionsFound:rows.length,newTransactions:rows.length-duplicates,duplicates,autoMatched,review},errors,preview:true});
+    setProgress(req,'Predogled uvoza je pripravljen.',{done:true});res.json({transactions:rows,accounts,balancePreview:bankAccounts.summary(bankAccounts.merge(finAccounts,accounts),[...finTransactions,...rows.filter(t=>!t.duplicate)]),summary:{filesAnalyzed:files.length,transactionsFound:rows.length,totalParsed:rows.length,newTransactions:rows.length-duplicates,imported:rows.length-duplicates,duplicates,duplicatesSkipped:duplicates,autoMatched,review},errors,preview:true});
   }catch(e){setProgress(req,e.message,{done:true,error:true});res.status(400).json({error:'BANK_IMPORT_FAILED',message:e.message});}finally{cleanupImports([...files,...(req.file?[req.file]:[])]);}
 });
 app.post('/finance/bank/commit',authRequired,financeAccess,(req,res)=>{
@@ -3734,17 +3745,30 @@ app.post('/finance/bank/commit',authRequired,financeAccess,(req,res)=>{
     const counts=new Map();for(const t of incoming){const m=matchTransaction(t);if(m.match){const key=t.type+'|'+m.match.id;counts.set(key,(counts.get(key)||0)+1);}}
     for(const t of incoming){if(seen.has(t.importFingerprint))continue;let m=matchTransaction(t);if(m.match&&counts.get(t.type+'|'+m.match.id)>1)m={...m,status:'review'};
       Object.assign(t,{matchStatus:m.status,matchCandidates:m.candidates});
-      if(m.status==='auto'){const d=(t.type==='in'?finDocs:finReceived).find(d=>d.id===m.match.id);d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;autoMatched++;}
+      if(m.status==='auto'&&m.evidence){const d=(t.type==='in'?finDocs:finReceived).find(d=>d.id===m.match.id);if(!d)throw new Error('Povezava nima dokumenta.');d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;d.paymentMatch={transactionId:t.id,signals:m.evidence.signals,reference:m.evidence.reference,amountCents:m.evidence.amountCents,documentNo:m.evidence.documentNo};t.matchEvidence=m.evidence;t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;autoMatched++;}
       if(m.status==='review')review++;finTransactions.push(t);seen.add(t.importFingerprint);added++;
-    }writeJSON(FIN.accounts,nextAccounts);finAccounts=nextAccounts;saveFinTransactions();saveFinDocs();saveFinReceived();logFinance('bank_import',{by:req.user.email,added,autoMatched,review});res.json({success:true,added,autoMatched,review});
+    }writeJSON(FIN.accounts,nextAccounts);finAccounts=nextAccounts;saveFinTransactions();saveFinDocs();saveFinReceived();logFinance('bank_import',{by:req.user.email,added,autoMatched,review});res.json({success:true,added,imported:added,duplicatesSkipped:incoming.length-added,totalParsed:incoming.length,autoMatched,review});
   }catch(e){res.status(400).json({error:'BANK_COMMIT_FAILED',message:e.message});}
 });
 app.post('/finance/transactions/:id/link',authRequired,financeAccess,(req,res)=>{
-  const t=finTransactions.find(x=>x.id===req.params.id),d=(t?.type==='in'?finDocs:finReceived).find(x=>x.id===req.body?.documentId);
-  if(!t||!d)return res.status(400).json({error:'Neveljavna transakcija ali račun.'});
-  if(t.linkedDocId||t.linkedReceivedId||d.bankTransactionId||['plačano','paid','poravnano'].includes(String(d.status||'').trim().toLowerCase()))return res.status(409).json({error:'Transakcija ali račun je že povezan.'});
-  t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;t.matchStatus='confirmed';d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;
-  rememberRule({type:'invoice-link',from:t.payerPayee||t.description,to:d.no||d.id,supplier:t.payerPayee,documentId:d.id},req.user.email);saveFinTransactions();saveFinDocs();saveFinReceived();res.json({ok:true});
+  const t=finTransactions.find(x=>x.id===req.params.id);
+  const documentId=String(req.body?.documentId||'');
+  if(!t||!documentId)return res.status(400).json({error:'Neveljavna transakcija ali račun.'});
+  if(!(Number(t.amount)>0))return res.status(400).json({error:'Neveljaven znesek transakcije.'});
+  const issued=finDocs.find(x=>x.id===documentId);
+  const received=finReceived.find(x=>x.id===documentId);
+  if(t.type==='out'&&issued&&['invoice','advance'].includes(normalizeFinDocType(issued.type)))return res.status(400).json({error:'Smer plačila ne ustreza dokumentu.'});
+  if(t.type==='in'&&received)return res.status(400).json({error:'Smer plačila ne ustreza dokumentu.'});
+  const d=t.type==='in'?issued:received;
+  if(!d)return res.status(400).json({error:'Neveljavna transakcija ali račun.'});
+  if(t.type==='in'&&!['invoice','advance'].includes(normalizeFinDocType(d.type)))return res.status(400).json({error:'Smer plačila ne ustreza dokumentu.'});
+  if(t.linkedDocId===d.id||t.linkedReceivedId===d.id||d.bankTransactionId===t.id)return res.status(400).json({error:'Transakcija je že povezana s tem dokumentom.'});
+  if(t.linkedDocId||t.linkedReceivedId||d.bankTransactionId||(['plačano','paid','poravnano'].includes(String(d.status||'').trim().toLowerCase())&&normalizeFinDocType(d.type)!=='advance'))return res.status(400).json({error:'Transakcija ali račun je že povezan.'});
+  const evidence=matchEvidence(t,d);
+  if(!evidence.exactAmount)return res.status(400).json({error:'Znesek transakcije se ne ujema z odprtim zneskom dokumenta.'});
+  const linkEvidence={signals:['potrditev',...evidence.signals],documentId:d.id,documentNo:evidence.label,amountCents:evidence.amountCents,reference:evidence.reference};
+  t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;t.matchStatus='confirmed';t.matchEvidence=linkEvidence;d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;d.paymentMatch=linkEvidence;
+  rememberRule({type:'invoice-link',from:t.payerPayee||t.description,to:d.no||d.id,supplier:t.payerPayee,documentId:d.id},req.user.email);saveFinTransactions();saveFinDocs();saveFinReceived();res.json({ok:true,evidence:linkEvidence});
 });
 function rememberRule(rule,email){if(finSettings.aiLearning==='off')return;const r={...rule,id:crypto.randomUUID(),confirmedAt:Date.now(),confirmedBy:email};const previous=aiRules.findIndex(x=>x.type===r.type&&x.from===r.from&&x.supplier===r.supplier);if(previous>=0)aiRules[previous]=r;else aiRules.push(r);saveAiRules();}
 app.get('/catalog',authRequired,(req,res)=>res.json(centralCatalog));

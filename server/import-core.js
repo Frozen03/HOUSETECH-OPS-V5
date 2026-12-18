@@ -28,6 +28,8 @@ const compact = v => String(v ?? '').normalize('NFKC').replace(/\s+/g,'').toLowe
 function fingerprint(t) {
   const data = t.transactionId ? ['id',compact(t.transactionId),t.type,t.currency||'EUR'] : [date(t.date),Math.abs(money(t.amount)).toFixed(2),t.currency||'EUR',t.type||'in',compact(t.iban),compact(t.reference),compact(t.payerPayee||t.partner),compact(t.purpose||t.description)];
   if(t.accountId||t.accountIban)data.push('account',t.accountId||t.accountIban);
+  const index=Number(t.statementIndex)||0;
+  if(!t.transactionId&&index>0)data.push('seq',String(index));
   return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
 }
 function normalizeTx(x) {
@@ -39,6 +41,7 @@ function normalizeTx(x) {
   for (const k of ['payerPayee','iban','purpose','reference','description','transactionId','accountId','accountIban','bankName','cardLast4']) t[k]=String(x[k]||'').trim();
   t.iban=t.iban.replace(/\s/g,'').toUpperCase(); t.description ||= t.purpose || t.payerPayee || 'Uvoz transakcije';
   t.accountIban=t.accountIban.replace(/\s/g,'').toUpperCase();t.cardLast4=t.cardLast4.replace(/\D/g,'').slice(-4);if(!t.accountId&&require('./bank-accounts').identity(t))t.accountId=require('./bank-accounts').normalize(t).id;if(x.statementBalance!==undefined&&x.statementBalance!==null&&x.statementBalance!==''){const b=money(x.statementBalance);if(!Number.isFinite(b))throw new Error('Neveljavno stanje računa.');t.statementBalance=b;}
+  const index=Number(x.statementIndex);t.statementIndex=Number.isInteger(index)&&index>0?index:0;
   t.importFingerprint=fingerprint(t); return t;
 }
 function csvTransactions(text) {
