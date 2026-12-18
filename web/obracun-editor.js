@@ -1,0 +1,169 @@
+(function(){
+  const MODES=[['people','Ljudje'],['project','Projekti'],['site','Objekti'],['custom','Po meri']];
+  function el(tag, text, className){
+    const node=document.createElement(tag);
+    if(className) node.className=className;
+    if(text!=null) node.textContent=text;
+    return node;
+  }
+  function field(label, control){
+    const wrap=el('label','','field');
+    wrap.appendChild(el('span', label));
+    wrap.appendChild(control);
+    return wrap;
+  }
+  function control(tag, value, row, name, type){
+    const node=document.createElement(tag);
+    if(tag==='input'){node.type=type||'text'; if(type==='number'){node.min='0'; node.step='0.01';}}
+    node.value=value==null?'':String(value);
+    node.dataset.row=row;
+    node.dataset.field=name;
+    return node;
+  }
+  function round(value){return Math.round((value+Number.EPSILON)*100)/100;}
+  function amount(value){
+    if(value==='') return null;
+    const number=Number(String(value).replace(',','.'));
+    return Number.isFinite(number)?number:NaN;
+  }
+  function preview(doc){
+    const hours=Array.isArray(doc.hours)?doc.hours:[];
+    const materials=Array.isArray(doc.materials)?doc.materials:[];
+    const hoursPurchase=round(hours.reduce((sum,row)=>sum+Number(row.hours||0)*Number(row.purchaseUnit||0),0));
+    const hoursSale=round(hours.reduce((sum,row)=>sum+Number(row.hours||0)*Number(row.saleUnit||0),0));
+    const materialPurchase=round(materials.reduce((sum,row)=>sum+Number(row.qty||0)*Number(row.purchaseUnit||0),0));
+    const materialSale=round(materials.reduce((sum,row)=>sum+Number(row.qty||0)*Number(row.saleUnit||0),0));
+    const purchaseTotal=round(hoursPurchase+materialPurchase);
+    const saleTotal=round(hoursSale+materialSale);
+    return {hoursPurchase, hoursSale, materialPurchase, materialSale, purchaseTotal, saleTotal, margin:round(saleTotal-purchaseTotal)};
+  }
+  function rowBox(group, title, cells, row){
+    const box=el('div','','obracun-row');
+    box.dataset.rowGroup=group;
+    box.dataset.rowId=row?.id||'';
+    box.dataset.sourceJobId=row?.sourceJobId||'';
+    box.appendChild(el('strong', title));
+    cells.forEach(cell=>box.appendChild(cell));
+    return box;
+  }
+  function render(host, doc){
+    if(!host) return;
+    const source=doc&&typeof doc==='object'?doc:{};
+    host.replaceChildren();
+    const mode=document.createElement('select');
+    mode.dataset.field='mode';
+    MODES.forEach(([value,label])=>{
+      const option=document.createElement('option');
+      option.value=value;
+      option.textContent=label;
+      if((source.mode||'people')===value) option.selected=true;
+      mode.appendChild(option);
+    });
+    mode.value=source.mode||'people';
+    host.appendChild(field('Način obračuna', mode));
+    host.appendChild(field('Obdobje od', control('input', source.periodFrom||'', 'meta', 'periodFrom', 'date')));
+    host.appendChild(field('Obdobje do', control('input', source.periodTo||'', 'meta', 'periodTo', 'date')));
+    host.appendChild(field('Ljudje', control('input', (source.people||[]).map(item=>item.name).filter(Boolean).join(', '), 'meta', 'people')));
+    host.appendChild(field('Projekti', control('input', (source.projects||[]).map(item=>item.name).filter(Boolean).join(', '), 'meta', 'projects')));
+    host.appendChild(field('Objekti', control('input', (source.sites||[]).map(item=>item.name).filter(Boolean).join(', '), 'meta', 'sites')));
+    host.appendChild(el('h3', 'Ure'));
+    (source.hours||[]).forEach(row=>host.appendChild(rowBox('hours', 'Vrstica ur', [
+      field('Oseba', control('input', row.person, 'hours', 'person')),
+      field('Ure', control('input', row.hours, 'hours', 'hours', 'number')),
+      field('Nabavna cena', control('input', row.purchaseUnit, 'hours', 'purchaseUnit', 'number')),
+      field('Prodajna cena', control('input', row.saleUnit, 'hours', 'saleUnit', 'number')),
+      field('Opis', control('input', row.description, 'hours', 'description'))
+    ], row)));
+    host.appendChild(el('h3', 'Material'));
+    (source.materials||[]).forEach(row=>host.appendChild(rowBox('materials', 'Vrstica materiala', [
+      field('Material', control('input', row.description, 'materials', 'description')),
+      field('Količina', control('input', row.qty, 'materials', 'qty', 'number')),
+      field('Nabavna cena', control('input', row.purchaseUnit, 'materials', 'purchaseUnit', 'number')),
+      field('Prodajna cena', control('input', row.saleUnit, 'materials', 'saleUnit', 'number'))
+    ], row)));
+    host.appendChild(el('h3', 'Dodatki in odbitki'));
+    (source.additions||[]).forEach(row=>{
+      const kind=document.createElement('select');
+      kind.dataset.row='additions';
+      kind.dataset.field='kind';
+      [['dodatek','Dodatek'],['odbitek','Odbitek']].forEach(([value,label])=>{
+        const option=document.createElement('option');
+        option.value=value;
+        option.textContent=label;
+        if((row.kind||'dodatek')===value) option.selected=true;
+        kind.appendChild(option);
+      });
+      kind.value=row.kind||'dodatek';
+      host.appendChild(rowBox('additions', 'Dodatek ali odbitek', [
+        field('Vrsta', kind),
+        field('Oseba', control('input', row.person, 'additions', 'person')),
+        field('Opis', control('input', row.description, 'additions', 'description')),
+        field('Znesek', control('input', row.amount, 'additions', 'amount', 'number'))
+      ], row));
+    });
+    host.appendChild(el('h3', 'Fiksna plačila'));
+    (source.fixedPayments||[]).forEach(row=>host.appendChild(rowBox('fixedPayments', 'Fiksno plačilo', [
+      field('Oseba', control('input', row.person, 'fixedPayments', 'person')),
+      field('Opis', control('input', row.description, 'fixedPayments', 'description')),
+      field('Znesek', control('input', row.amount, 'fixedPayments', 'amount', 'number'))
+    ], row)));
+    const notes=document.createElement('textarea');
+    notes.dataset.field='notes';
+    notes.value=source.notes||'';
+    host.appendChild(field('Opombe', notes));
+    const totals=preview(source);
+    const summary=el('p', 'Nabavni znesek '+totals.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+totals.saleTotal.toFixed(2)+' € · Marža '+totals.margin.toFixed(2)+' €');
+    summary.id='obracunTotals';
+    host.appendChild(summary);
+    if(source.status==='Izdano'||source.status==='Arhivirano'||source.issued||source.archived){
+      host.appendChild(el('p', 'Izdan ali arhiviran obračun je nespremenljiv.'));
+      host.querySelectorAll('input,select,textarea').forEach(node=>{node.disabled=true;});
+    }
+  }
+  function names(value){
+    return String(value||'').split(',').map(item=>item.trim()).filter(Boolean).map(name=>({name}));
+  }
+  function read(host){
+    try{
+      const meta={};
+      host.querySelectorAll('[data-row="meta"], textarea[data-field="notes"], select[data-field="mode"]').forEach(node=>{meta[node.dataset.field]=node.value;});
+      const grouped=(group, fields)=>[...host.querySelectorAll('[data-row-group="'+group+'"]')].map(box=>{
+        const row={id:box.dataset.rowId||'', sourceJobId:box.dataset.sourceJobId||''};
+        box.querySelectorAll('[data-row="'+group+'"]').forEach(node=>{row[node.dataset.field]=node.value;});
+        fields.forEach(name=>{if(!(name in row)) row[name]='';});
+        return row;
+      });
+      const hours=grouped('hours', ['hours','purchaseUnit','saleUnit']).map(row=>({...row, hours:amount(row.hours), purchaseUnit:amount(row.purchaseUnit), saleUnit:amount(row.saleUnit)}));
+      const materials=grouped('materials', ['qty','purchaseUnit','saleUnit']).map(row=>({...row, qty:amount(row.qty), purchaseUnit:amount(row.purchaseUnit), saleUnit:amount(row.saleUnit)}));
+      const additions=grouped('additions', ['amount']).map(row=>({...row, amount:amount(row.amount)}));
+      const fixedPayments=grouped('fixedPayments', ['amount']).map(row=>({...row, amount:amount(row.amount)}));
+      const invalid=[...hours, ...materials, ...additions, ...fixedPayments].some(row=>Object.values(row).some(value=>Number.isNaN(value)||(typeof value==='number'&&value<0)));
+      if(invalid||!meta.periodFrom||!meta.periodTo||meta.periodFrom>meta.periodTo) return {ok:false, error:'Preveri obdobje, ure in cene. Nabavna in prodajna cena ostaneta ločeni.'};
+      return {ok:true, value:{mode:meta.mode, periodFrom:meta.periodFrom, periodTo:meta.periodTo, people:names(meta.people), projects:names(meta.projects), sites:names(meta.sites), hours, materials, additions, fixedPayments, notes:meta.notes||''}};
+    }catch(error){
+      return {ok:false, error:error.message||'Obračuna ni mogoče prebrati.'};
+    }
+  }
+  let api=null;
+  function bind(next){
+    api=next;
+    const button=document.getElementById('obracunEditorSave');
+    if(!button||button.dataset.bound==='1') return;
+    button.dataset.bound='1';
+    button.addEventListener('click', async()=>{
+      const host=document.getElementById('obracunEditorBody');
+      const error=document.getElementById('obracunEditorError');
+      const parsed=read(host);
+      if(!parsed.ok){if(error) error.textContent=parsed.error; return;}
+      const current=api.document()?.obracun;
+      if(current&&(current.status==='Izdano'||current.status==='Arhivirano'||current.issued||current.archived)){if(error) error.textContent='Izdan ali arhiviran obračun je nespremenljiv.'; return;}
+      try{
+        const saved=current?.id?await api.fetchJSON('/finance/settlement-editor/'+encodeURIComponent(current.id),{method:'PUT',body:parsed.value}):await api.fetchJSON('/finance/settlement-editor',{method:'POST',body:parsed.value});
+        if(error) error.textContent='';
+        api.assign(saved);
+        api.toast('Obračun shranjen.');
+      }catch(failure){if(error) error.textContent=failure.message||'Shranjevanje ni uspelo.';}
+    });
+  }
+  window.HTObracunEditor={render, read, preview, bind, modes:MODES};
+})();

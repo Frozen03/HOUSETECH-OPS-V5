@@ -432,6 +432,7 @@
     renderIssueChecks();
     $('#worklistPanel')?.classList.toggle('hidden', !['offer','proforma'].includes(normalizeType($('#docType').value)));
     window.HTDocumentWorkflow?.render(formDoc);
+    if(window.HTObracunEditor){const host=$("#obracunEditor");if(host){const internal=normalizeType(formDoc.type)==="internal";host.classList.toggle("hidden",!internal);if(internal)HTObracunEditor.render($("#obracunEditorBody"), formDoc.obracun||{});}}
     if(window.HTFinanceLegal){HTFinanceLegal.fillHousing(formDoc);HTFinanceLegal.lockForm(document.getElementById("docForm"),formDoc);}
     $("#vatMode").disabled=formDoc.type==="advance"&&!!formDoc.referenceDocId;
     renderProjectChain();
@@ -1020,6 +1021,7 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
       const projects=[...new Set(rows.map(r=>r.projectId).filter(Boolean))];
       applyPreparedDocument({preparationQuestions:report.issues||[],personEmail:report.filters?.email||'',serviceRange:{from:report.from,to:report.to},projectId:projects.length===1?projects[0]:'',items:rows.map(r=>({sourceSettlementId:report.id,sourceJobId:r.jobId,sourceObjectId:r.objectId,desc:r.description,detail:r.date,qty:report.issues?.includes('Potrdi predlagano količino iz materiala: '+r.description)?null:r.qty,uom:r.uom,price:r.price,discount:0,vat:report.kind==='people'?0:state.settings.defaultVat??22,refKind:r.refKind,refId:r.catalogId||'',taxCategory:r.refKind==='material'?'goods':'service'}))});
     },headers:()=>({...accessToken?{Authorization:'Bearer '+accessToken}:{},...financeToken?{'X-Finance-Token':financeToken}:{}})});
+    window.HTObracunEditor?.bind({fetchJSON,toast,document:()=>formDoc,assign:next=>{formDoc={...formDoc,obracun:next};scheduleDraft();const host=$("#obracunEditor");if(host){host.classList.remove("hidden");HTObracunEditor.render($("#obracunEditorBody"), next);}}});
     $('#payrollMonth').addEventListener('change',async()=>{try{await loadPayrollMonth();renderPayroll();renderDashboard();}catch(e){toast(e.message,true);}});
     const toggle=$('#sidebarToggle');
     function setSidebar(collapsed){$('#appShell').classList.toggle('sidebar-collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));toggle.title=toggle.ariaLabel=collapsed?'Razširi navigacijo':'Zoži navigacijo';toggle.innerHTML='<i class="fa-solid '+(collapsed?'fa-angles-right':'fa-angles-left')+'"></i>';}

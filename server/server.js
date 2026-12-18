@@ -3605,6 +3605,57 @@ app.get('/finance/work-settlements/:id/excel',authRequired,financeAccess,async(r
   }catch(e){res.status(500).json({error:'Izvoz obračuna ni uspel.'});}
 });
 
+// Obračun editor writes only its own document. Journals, stock and projects stay untouched.
+const settlementEditor=require('./settlement-editor');
+const settlementEditorFile=path.join(DATA_DIR,'finance_settlement_editor.json');
+let settlementEditors=[];
+try{settlementEditors=fs.existsSync(settlementEditorFile)?JSON.parse(fs.readFileSync(settlementEditorFile,'utf8')):[];if(!Array.isArray(settlementEditors))throw new Error('Pričakovan seznam.');}
+catch(e){throw new Error('Urejevalnika obračunov ni mogoče prebrati: '+e.message);}
+function saveSettlementEditors(){writeJSON(settlementEditorFile,settlementEditors);}
+app.get('/finance/settlement-editor/:id',authRequired,financeAccess,(req,res)=>{
+  const record=settlementEditors.find(row=>row.id===req.params.id);
+  if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});
+  res.json(record);
+});
+app.post('/finance/settlement-editor',authRequired,financeAccess,async(req,res)=>{
+  try{
+    const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+    const compiled=settlementEditor.compile(body.snapshot?settlementEditor.snapshot(jobs,body):body);
+    await withFinanceWrite(async()=>{
+      const record={...compiled,id:crypto.randomUUID(),number:nextObrNumber(settlementEditors,new Date().getFullYear()),status:'Osnutek',issued:false,archived:false,createdAt:Date.now(),createdBy:req.user.email};
+      settlementEditors=[...settlementEditors,record];
+      saveSettlementEditors();
+      res.status(201).json(record);
+    });
+  }catch(e){if(!res.headersSent)res.status(400).json({error:e.message});}
+});
+app.put('/finance/settlement-editor/:id',authRequired,financeAccess,async(req,res)=>{
+  const current=settlementEditors.find(row=>row.id===req.params.id);
+  if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
+  if(settlementEditor.isLocked(current))return res.status(409).json({error:'Izdan ali arhiviran obračun je nespremenljiv.'});
+  try{
+    const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+    const compiled=settlementEditor.compile({...current,...body,mode:body.mode||body.kind||current.mode,periodFrom:body.periodFrom||body.from||current.periodFrom,periodTo:body.periodTo||body.to||current.periodTo});
+    await withFinanceWrite(async()=>{
+      const next={...compiled,id:current.id,number:current.number,status:'Osnutek',issued:false,archived:false,createdAt:current.createdAt,createdBy:current.createdBy,updatedAt:Date.now(),updatedBy:req.user.email};
+      settlementEditors=settlementEditors.map(row=>row.id===current.id?next:row);
+      saveSettlementEditors();
+      res.json(next);
+    });
+  }catch(e){if(!res.headersSent)res.status(400).json({error:e.message});}
+});
+app.post('/finance/settlement-editor/:id/issue',authRequired,financeAccess,async(req,res)=>{
+  const current=settlementEditors.find(row=>row.id===req.params.id);
+  if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
+  if(settlementEditor.isLocked(current))return res.status(409).json({error:'Izdan ali arhiviran obračun je nespremenljiv.'});
+  const archive=req.body&&req.body.status==='Arhivirano';
+  await withFinanceWrite(async()=>{
+    const next={...current,status:archive?'Arhivirano':'Izdano',issued:!archive,archived:archive,immutable:true,lockedAt:Date.now(),lockedBy:req.user.email};
+    settlementEditors=settlementEditors.map(row=>row.id===current.id?next:row);
+    saveSettlementEditors();
+    res.json(next);
+  });
+});
 // Finance bridge: dnevniki -> obračun. Ne spreminja obstoječih job zapisov.
 // FIN-B1c: isti dnevnik je lahko enkrat na računu stranke (invoice) in enkrat na internem obračunu (internal). Znotraj tira šteje tudi osnutek; storno sprosti.
 function finJobBillingDoc(d,track){return d&&String(d.type||'')===track&&(track==='invoice'||track==='internal')&&!/^storn/i.test(String(d.status||''));}
