@@ -145,9 +145,41 @@
     }
   }
   let api=null;
+  function status(message){
+    const node=document.getElementById('obracunEditorStatus');
+    if(node) node.textContent=message||'';
+  }
+  async function download(kind){
+    const error=document.getElementById('obracunEditorError');
+    const current=api.document()?.obracun;
+    if(!current?.id){if(error) error.textContent='Najprej shrani obračun.'; return;}
+    if(error) error.textContent='';
+    const response=await fetch('/finance/settlement-editor/'+encodeURIComponent(current.id)+'/'+kind,{headers:api.headers?api.headers():{},credentials:'same-origin'});
+    if(!response.ok){if(error) error.textContent='Prenos ni uspel.'; return;}
+    const blob=await response.blob();
+    const url=URL.createObjectURL(blob);
+    if(kind==='preview'){
+      const frame=document.getElementById('obracunEditorFrame');
+      if(frame){frame.hidden=false; frame.src=url;}
+      status('Predogled je pripravljen.');
+      return;
+    }
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=(current.number||'obracun')+(kind==='excel'?'.xlsx':'.pdf');
+    link.click();
+    status(kind==='excel'?'Excel je pripravljen.':'PDF je pripravljen.');
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }
   function bind(next){
     api=next;
     const button=document.getElementById('obracunEditorSave');
+    [['obracunEditorPreview','preview'],['obracunEditorPdf','pdf'],['obracunEditorExcel','excel']].forEach(([id,kind])=>{
+      const node=document.getElementById(id);
+      if(!node||node.dataset.bound==='1') return;
+      node.dataset.bound='1';
+      node.addEventListener('click',()=>download(kind).catch(failure=>{const error=document.getElementById('obracunEditorError'); if(error) error.textContent=failure.message||'Prenos ni uspel.';}));
+    });
     if(!button||button.dataset.bound==='1') return;
     button.dataset.bound='1';
     button.addEventListener('click', async()=>{

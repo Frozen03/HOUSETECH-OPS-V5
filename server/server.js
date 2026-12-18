@@ -3629,14 +3629,36 @@ app.post('/finance/settlement-editor',authRequired,financeAccess,async(req,res)=
     });
   }catch(e){if(!res.headersSent)res.status(400).json({error:e.message});}
 });
+const obracunPdf=require('./settlement-pdf');
+const obracunExcel=require('./settlement-excel');
+function editorCompany(){return {name:finSettings.companyName||'HOUSETECH',address:finSettings.address||'',post:finSettings.post||'',vat:finSettings.companyVat||'',email:finSettings.email||''};}
+async function sendEditorExport(req,res,kind){
+  const record=settlementEditors.find(row=>row.id===req.params.id);
+  if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});
+  const company=record.company&&record.company.name?record.company:editorCompany();
+  if(kind==='excel'){
+    const buffer=await obracunExcel.workbook(record,company).xlsx.writeBuffer();
+    const name=obracunPdf.filename(record.number,'xlsx');
+    res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition',obracunPdf.contentDisposition('attachment',name));
+    return res.send(Buffer.from(buffer));
+  }
+  const name=obracunPdf.filename(record.number,'pdf');
+  res.setHeader('Content-Type','application/pdf');
+  res.setHeader('Content-Disposition',obracunPdf.contentDisposition(kind==='preview'?'inline':'attachment',name));
+  res.send(Buffer.from(obracunPdf.create(record,company).output('arraybuffer')));
+}
+app.get('/finance/settlement-editor/:id/preview',authRequired,financeAccess,(req,res)=>sendEditorExport(req,res,'preview').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Predogled obračuna ni uspel.'});}));
+app.get('/finance/settlement-editor/:id/pdf',authRequired,financeAccess,(req,res)=>sendEditorExport(req,res,'pdf').catch(()=>{if(!res.headersSent)res.status(500).json({error:'PDF obračuna ni uspel.'});}));
+app.get('/finance/settlement-editor/:id/excel',authRequired,financeAccess,(req,res)=>sendEditorExport(req,res,'excel').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Excel obračuna ni uspel.'});}));
 app.put('/finance/settlement-editor/:id',authRequired,financeAccess,async(req,res)=>{
-  const current=settlementEditors.find(row=>row.id===req.params.id);
-  if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
-  if(settlementEditor.isLocked(current))return res.status(409).json({error:'Izdan ali arhiviran obračun je nespremenljiv.'});
   try{
     const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
-    const compiled=settlementEditor.compile({...current,...body,mode:body.mode||body.kind||current.mode,periodFrom:body.periodFrom||body.from||current.periodFrom,periodTo:body.periodTo||body.to||current.periodTo});
     await withFinanceWrite(async()=>{
+      const current=settlementEditors.find(row=>row.id===req.params.id);
+      if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
+      if(settlementEditor.isLocked(current))return res.status(409).json({error:'Izdan ali arhiviran obračun je nespremenljiv.'});
+      const compiled=settlementEditor.compile({...current,...body,mode:body.mode||body.kind||current.mode,periodFrom:body.periodFrom||body.from||current.periodFrom,periodTo:body.periodTo||body.to||current.periodTo});
       const next={...compiled,id:current.id,number:current.number,status:'Osnutek',issued:false,archived:false,createdAt:current.createdAt,createdBy:current.createdBy,updatedAt:Date.now(),updatedBy:req.user.email};
       settlementEditors=settlementEditors.map(row=>row.id===current.id?next:row);
       saveSettlementEditors();
@@ -3645,16 +3667,18 @@ app.put('/finance/settlement-editor/:id',authRequired,financeAccess,async(req,re
   }catch(e){if(!res.headersSent)res.status(400).json({error:e.message});}
 });
 app.post('/finance/settlement-editor/:id/issue',authRequired,financeAccess,async(req,res)=>{
-  const current=settlementEditors.find(row=>row.id===req.params.id);
-  if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
-  if(settlementEditor.isLocked(current))return res.status(409).json({error:'Izdan ali arhiviran obračun je nespremenljiv.'});
   const archive=req.body&&req.body.status==='Arhivirano';
-  await withFinanceWrite(async()=>{
-    const next={...current,status:archive?'Arhivirano':'Izdano',issued:!archive,archived:archive,immutable:true,lockedAt:Date.now(),lockedBy:req.user.email};
-    settlementEditors=settlementEditors.map(row=>row.id===current.id?next:row);
-    saveSettlementEditors();
-    res.json(next);
-  });
+  try{
+    await withFinanceWrite(async()=>{
+      const current=settlementEditors.find(row=>row.id===req.params.id);
+      if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
+      if(settlementEditor.isLocked(current))return res.status(409).json({error:'Izdan ali arhiviran obračun je nespremenljiv.'});
+      const next={...current,status:archive?'Arhivirano':'Izdano',issued:!archive,archived:archive,immutable:true,lockedAt:Date.now(),lockedBy:req.user.email};
+      settlementEditors=settlementEditors.map(row=>row.id===current.id?next:row);
+      saveSettlementEditors();
+      res.json(next);
+    });
+  }catch(e){if(!res.headersSent)res.status(400).json({error:e.message});}
 });
 // Finance bridge: dnevniki -> obračun. Ne spreminja obstoječih job zapisov.
 // FIN-B1c: isti dnevnik je lahko enkrat na računu stranke (invoice) in enkrat na internem obračunu (internal). Znotraj tira šteje tudi osnutek; storno sprosti.
