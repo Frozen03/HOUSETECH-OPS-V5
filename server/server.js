@@ -3631,10 +3631,34 @@ app.post('/finance/settlement-editor',authRequired,financeAccess,async(req,res)=
 });
 const obracunPdf=require('./settlement-pdf');
 const obracunExcel=require('./settlement-excel');
+const settlementProfiles=require('./settlement-profiles');
+function settlementRoles(user){return user?.roles||[];}
+function settlementIsCeo(user){const roles=settlementRoles(user);return roles.includes('Owner')||roles.includes('CEO');}
+function settlementIsFinance(user){return settlementRoles(user).some(role=>['Owner','CEO','racunovodja','računovodja','finance'].includes(role));}
+function profileOptions(req){
+  const forced=req.forceSettlementPerson;
+  const person=forced||{email:String(req.query.personEmail||''),name:String(req.query.personName||''),id:String(req.query.personId||'')};
+  const external={};
+  for(const key of ['showHours','showMaterials','showPrices','showNotes','showPeopleNames']) if(req.query[key]!=null) external[key]=req.query[key]==='1'||req.query[key]==='true';
+  return {profile:req.query.profile,groupBy:req.query.groupBy,person,external};
+}
+function profileAccess(req,res,next){
+  try{
+    const profile=settlementProfiles.normalizeProfile(req.query.profile);
+    if(profile==='ceo'&&!settlementIsCeo(req.user)) return res.status(403).json({error:'PROFILE_DENIED'});
+    if(!settlementIsFinance(req.user)&&profile!=='individual') return res.status(403).json({error:'PROFILE_DENIED'});
+    if(!settlementIsFinance(req.user)) req.forceSettlementPerson={email:req.user.email,name:users[req.user.email]?.name||req.user.email};
+    if(req.query.groupBy) settlementProfiles.normalizeGroup(req.query.groupBy);
+    next();
+  }catch(e){res.status(e.status||400).json({error:e.message});}
+}
+function editorExportAccess(req,res,next){return req.query.profile?profileAccess(req,res,next):financeAccess(req,res,next);}
 function editorCompany(){return {name:finSettings.companyName||'HOUSETECH',address:finSettings.address||'',post:finSettings.post||'',vat:finSettings.companyVat||'',email:finSettings.email||''};}
 async function sendEditorExport(req,res,kind){
-  const record=settlementEditors.find(row=>row.id===req.params.id);
-  if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});
+  const stored=settlementEditors.find(row=>row.id===req.params.id);
+  if(!stored)return res.status(404).json({error:'Obračun ne obstaja.'});
+  let record=stored;
+  if(req.query.profile){try{record=settlementProfiles.project(stored,profileOptions(req));}catch(e){return res.status(e.status||400).json({error:e.message});}}
   const company=record.company&&record.company.name?record.company:editorCompany();
   if(kind==='excel'){
     const buffer=await obracunExcel.workbook(record,company).xlsx.writeBuffer();
@@ -3648,9 +3672,24 @@ async function sendEditorExport(req,res,kind){
   res.setHeader('Content-Disposition',obracunPdf.contentDisposition(kind==='preview'?'inline':'attachment',name));
   res.send(Buffer.from(obracunPdf.create(record,company).output('arraybuffer')));
 }
-app.get('/finance/settlement-editor/:id/preview',authRequired,financeAccess,(req,res)=>sendEditorExport(req,res,'preview').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Predogled obračuna ni uspel.'});}));
-app.get('/finance/settlement-editor/:id/pdf',authRequired,financeAccess,(req,res)=>sendEditorExport(req,res,'pdf').catch(()=>{if(!res.headersSent)res.status(500).json({error:'PDF obračuna ni uspel.'});}));
-app.get('/finance/settlement-editor/:id/excel',authRequired,financeAccess,(req,res)=>sendEditorExport(req,res,'excel').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Excel obračuna ni uspel.'});}));
+app.get('/finance/settlement-editor/:id/view',authRequired,profileAccess,(req,res)=>{const record=settlementEditors.find(row=>row.id===req.params.id);if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});try{res.json(settlementProfiles.project(record,profileOptions(req)));}catch(e){res.status(e.status||400).json({error:e.message});}});
+app.get('/finance/settlement-editor/:id/preview',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'preview').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Predogled obračuna ni uspel.'});}));
+app.get('/finance/settlement-editor/:id/pdf',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'pdf').catch(()=>{if(!res.headersSent)res.status(500).json({error:'PDF obračuna ni uspel.'});}));
+app.get('/finance/settlement-editor/:id/excel',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'excel').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Excel obračuna ni uspel.'});}));
+app.post('/finance/settlement-editor/:id/create-invoice',authRequired,financeAccess,async(req,res)=>{
+  try{
+    const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+    await withFinanceWrite(async()=>{
+      const current=settlementEditors.find(row=>row.id===req.params.id);
+      if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
+      const draft=settlementProfiles.invoiceFrom(current, Array.isArray(body.itemIds)?body.itemIds:null);
+      const doc={...draft,id:crypto.randomUUID(),no:'',date:new Date().toISOString().slice(0,10),customer:{},sourceSettlementId:current.id,sourceSettlementNo:current.number||''};
+      finDocs=[...finDocs,doc];
+      saveFinDocs();
+      res.status(201).json(doc);
+    });
+  }catch(e){if(!res.headersSent)res.status(e.status||400).json({error:e.message});}
+});
 app.put('/finance/settlement-editor/:id',authRequired,financeAccess,async(req,res)=>{
   try{
     const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};

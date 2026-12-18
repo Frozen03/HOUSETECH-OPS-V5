@@ -21,6 +21,17 @@ function money(value) {
 function qty(value) {
   return new Intl.NumberFormat('sl-SI', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(round(value));
 }
+function visible(record, key) {
+  return !record.visibility || record.visibility[key] !== false;
+}
+function closingSummary(record, stats) {
+  const parts = [];
+  if (visible(record, 'cost')) parts.push('Nabavni znesek ' + money(stats.purchase));
+  if (visible(record, 'prices')) parts.push('Prodajni znesek ' + money(stats.sale));
+  parts.push('Skupaj ' + money(stats.grand));
+  if (visible(record, 'spread')) parts.push('Marža ' + money(stats.margin));
+  return parts.join(' · ');
+}
 function figures(record) {
   const totals = record.totals || {};
   const hours = round((record.hours || []).reduce((sum, row) => sum + Number(row.hours || 0), 0));
@@ -100,21 +111,25 @@ function draw(record, company, reserve) {
   doc.text('Obdobje ' + String(record.periodFrom || '') + ' – ' + String(record.periodTo || ''), 12, 31);
   const address = [who.address, who.post, who.vat, who.email].filter(Boolean).join(' | ');
   if (address) doc.text(doc.splitTextToSize(address, 270), 12, 37);
-  const cards = [['Ure', qty(stats.hours)], ['Nabavni znesek', money(stats.purchase)], ['Prodajni znesek', money(stats.sale)], ['Skupaj', money(stats.grand)]];
+  const cards = [['Ure', qty(stats.hours)]];
+  if (visible(record, 'cost')) cards.push(['Nabavni znesek', money(stats.purchase)]);
+  if (visible(record, 'prices')) cards.push(['Prodajni znesek', money(stats.sale)]);
+  cards.push(['Skupaj', money(stats.grand)]);
   cards.forEach(([label, value], index) => {
     const x = 12 + index * 71;
-    doc.setFillColor(...(index === 3 ? navy : [239, 246, 245]));
+    const last = label === 'Skupaj';
+    doc.setFillColor(...(last ? navy : [239, 246, 245]));
     doc.roundedRect(x, 46, 67, 22, 1.5, 1.5, 'F');
     doc.setFontSize(8);
-    doc.setTextColor(...(index === 3 ? [255, 255, 255] : muted));
+    doc.setTextColor(...(last ? [255, 255, 255] : muted));
     doc.text(label, x + 3, 54);
     doc.setFontSize(11);
-    doc.setTextColor(...(index === 3 ? [255, 255, 255] : navy));
+    doc.setTextColor(...(last ? [255, 255, 255] : navy));
     doc.text(value, x + 3, 63);
   });
   doc.setFontSize(8);
   doc.setTextColor(...muted);
-  doc.text('Marža ' + money(stats.margin), 12, 74);
+  if (visible(record, 'spread')) doc.text('Marža ' + money(stats.margin), 12, 74);
   let y = 82;
   const margin = {top: 18, bottom: 16 + reserve, left: 12, right: 12};
   function table(title, head, body, columnStyles) {
@@ -143,15 +158,40 @@ function draw(record, company, reserve) {
     body.push(['Skupaj', qty(round(people.reduce((sum, row) => sum + row.hours, 0))), '', money(round(people.reduce((sum, row) => sum + row.sale, 0))), money(round(people.reduce((sum, row) => sum + row.total, 0)))]);
     table('Povzetek po osebah', ['Oseba', 'Ure', 'Prodajna postavka', 'Prodaja dela', 'Skupaj'], body, {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}});
   }
-  table('Popis opravljenega dela', ['Datum', 'Oseba', 'Projekt / objekt', 'Opis dela', 'Ure', 'Nabavna cena', 'Nabava', 'Prodajna cena', 'Prodaja'], (record.hours || []).map(row => [row.date, row.person, [row.project, row.site].filter(Boolean).join(' / '), row.description, qty(row.hours), money(row.purchaseUnit), money(row.purchaseTotal), money(row.saleUnit), money(row.saleTotal)]), {4: {halign: 'right'}, 5: {halign: 'right'}, 6: {halign: 'right'}, 7: {halign: 'right'}, 8: {halign: 'right'}});
-  if ((record.materials || []).length) table('Material', ['Material', 'Količina', 'Enota', 'Nabavna cena', 'Nabava', 'Prodajna cena', 'Prodaja'], record.materials.map(row => [row.description, qty(row.qty), row.uom, money(row.purchaseUnit), money(row.purchaseTotal), money(row.saleUnit), money(row.saleTotal)]), {1: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}, 5: {halign: 'right'}, 6: {halign: 'right'}});
+  if ((record.groups || []).length) table('Grupiranje', ['Skupina', 'Ure', 'Prodaja', 'Dodatki', 'Fiksno', 'Skupaj'], record.groups.map(row => [row.key, qty(row.hours), money(row.sale), money(row.additions), money(row.fixed), money(row.total)]), {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}, 5: {halign: 'right'}});
+  if (visible(record, 'hours')) {
+    const head = ['Datum', 'Oseba', 'Projekt / objekt', 'Opis dela', 'Ure'];
+    const purchase = visible(record, 'cost');
+    const prices = visible(record, 'prices');
+    if (purchase) head.push('Nabavna cena', 'Nabava');
+    if (prices) head.push('Prodajna cena', 'Prodaja');
+    table('Popis opravljenega dela', head, (record.hours || []).map(row => {
+      const cells = [row.date, row.person, [row.project, row.site].filter(Boolean).join(' / '), row.description, qty(row.hours)];
+      if (purchase) cells.push(money(row.purchaseUnit), money(row.purchaseTotal));
+      if (prices) cells.push(money(row.saleUnit), money(row.saleTotal));
+      return cells;
+    }), {});
+  }
+  if (visible(record, 'materials') && (record.materials || []).length) {
+    const head = ['Material', 'Količina', 'Enota'];
+    const purchase = visible(record, 'cost');
+    const prices = visible(record, 'prices');
+    if (purchase) head.push('Nabavna cena', 'Nabava');
+    if (prices) head.push('Prodajna cena', 'Prodaja');
+    table('Material', head, record.materials.map(row => {
+      const cells = [row.description, qty(row.qty), row.uom];
+      if (purchase) cells.push(money(row.purchaseUnit), money(row.purchaseTotal));
+      if (prices) cells.push(money(row.saleUnit), money(row.saleTotal));
+      return cells;
+    }), {});
+  }
   const adjustments = [
     ...(record.additions || []).map(row => [row.person, row.kind === 'odbitek' ? 'Odbitek' : 'Dodatek', row.description, money(row.kind === 'odbitek' ? -row.amount : row.amount)]),
     ...(record.fixedPayments || []).map(row => [row.person, 'Fiksno plačilo', row.description, money(row.amount)])
   ];
   if (adjustments.length) table('Fiksna plačila, dodatki in odbitki', ['Oseba', 'Vrsta', 'Opis', 'Znesek'], adjustments, {3: {halign: 'right'}});
-  const summary = 'Nabavni znesek ' + money(stats.purchase) + ' · Prodajni znesek ' + money(stats.sale) + ' · Marža ' + money(stats.margin) + ' · Skupaj ' + money(stats.grand);
-  const noteLines = doc.splitTextToSize(String(record.notes || ''), 270);
+  const summary = closingSummary(record, stats);
+  const noteLines = visible(record, 'notes') ? doc.splitTextToSize(String(record.notes || ''), 270) : [];
   const block = ['Opombe', summary, ...noteLines];
   const noteHeight = block.length * 4 + 2;
   const fits = y + noteHeight <= footerY - 6;
@@ -186,7 +226,7 @@ function create(record, company) {
   if (!chosen.fits) {
     const doc = chosen.doc;
     const stats = figures(source);
-    const summary = 'Nabavni znesek ' + money(stats.purchase) + ' · Prodajni znesek ' + money(stats.sale) + ' · Marža ' + money(stats.margin);
+    const summary = closingSummary(source, stats);
     doc.addPage();
     doc.setFont('Report', 'normal');
     doc.setFontSize(8);
