@@ -3360,6 +3360,8 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
         d.items=old.items;d.totals=old.totals;d.settingsSnapshot=old.settingsSnapshot;d.priceSnapshot=old.priceSnapshot;d.sourceKey=old.sourceKey;d.advanceDocIds=old.advanceDocIds;d.taxManualReview=old.taxManualReview;d.taxProfile=old.taxProfile;d.ddvClause=old.ddvClause;
       } else d.no=old.no;
     } else if(String(d.status||'').toLowerCase()!=='osnutek'){
+      const fieldErrors=require('../web/finance-calc').issueFieldErrors(d);
+      if(fieldErrors.length)return res.status(400).json({error:fieldErrors[0]});
       const linkedAdvance=d.type==='advance'&&!!d.referenceDocId;
       if(d.type==='advance'&&d.external!==true){
         const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;

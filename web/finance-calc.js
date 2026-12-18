@@ -135,6 +135,83 @@
     return items;
   }
   function createDocumentLineDiscount(){return 0;}
+  function isoDate(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);}
+  function hasOwn(obj, key){return !!obj&&Object.prototype.hasOwnProperty.call(obj, key);}
+  function validAdvancePercent(value){
+    if(value==null||value==='') return null;
+    const pct=Number(value);
+    if(!Number.isFinite(pct)||pct<=0||pct>100) throw new Error('Odstotek avansa mora biti večji od 0 in največ 100.');
+    return pct;
+  }
+  function advanceShare(total, percent){
+    const pct=validAdvancePercent(percent);
+    const base=Number(total);
+    if(!Number.isFinite(base)||base<=0) throw new Error('Znesek avansa mora biti pozitivno število.');
+    const amount=Math.round(base*(pct/100)*100)/100;
+    if(!(amount>0)) throw new Error('Znesek avansa mora biti pozitivno število.');
+    if(amount-base>0.001) throw new Error('Znesek avansa ne sme preseči podlage.');
+    return amount;
+  }
+  function dueDateFrom(iso, days){
+    const d=new Date(String(iso||'')+'T12:00:00');
+    if(Number.isNaN(d.getTime())||!Number.isFinite(Number(days))) return '';
+    d.setDate(d.getDate()+Number(days));
+    return d.toISOString().slice(0,10);
+  }
+  function priceMissing(item){return !item||item.price==null||item.price===''||!Number.isFinite(Number(item.price));}
+  function issueFieldErrors(doc, options){
+    const strict=!!(options&&options.strict);
+    const errors=[];
+    if(!doc||typeof doc!=='object') return ['Manjka dokument.'];
+    const type=String(doc.type||'');
+    const status=String(doc.status||'').toLowerCase();
+    if(doc.external===true||type==='internal') return errors;
+    if(status==='osnutek'||status==='draft'||status==='') return errors;
+    if(!['invoice','advance','credit','offer','proforma'].includes(type)) return errors;
+    const customer=doc.customer&&typeof doc.customer==='object'?doc.customer:{};
+    if((strict||hasOwn(doc,'customer'))&&!String(customer.name||'').trim()) errors.push('Manjka naziv stranke.');
+    if((strict||hasOwn(customer,'address'))&&!String(customer.address||'').trim()) errors.push('Manjka naslov stranke.');
+    const profile=doc.taxProfile&&typeof doc.taxProfile==='object'?doc.taxProfile:{};
+    const needsVat=doc.vatMode==='reverse'||profile.recipientStatus==='regular-si'||profile.construction76a===true;
+    if(needsVat&&(strict||hasOwn(customer,'vatId'))&&!String(customer.vatId||'').trim()) errors.push('Za zavezanca ali 76.a člen manjka davčna številka stranke.');
+    if(!isoDate(doc.date)) errors.push('Manjka datum izdaje.');
+    if(type==='invoice'&&(strict||hasOwn(doc,'serviceDate'))&&!isoDate(doc.serviceDate)) errors.push('Na računu manjka datum opravljene storitve.');
+    if(type==='advance'&&!isoDate(doc.paidDate)) errors.push('Avansni račun zahteva dejanski datum prejetega plačila, najpozneje na datum izdaje.');
+    if(type==='invoice'&&(strict||hasOwn(doc,'dueDate'))){
+      if(!isoDate(doc.dueDate)) errors.push('Manjka rok plačila.');
+      else if(isoDate(doc.date)&&doc.dueDate<doc.date) errors.push('Rok plačila ne sme biti pred datumom izdaje.');
+    }else if(['offer','proforma'].includes(type)&&isoDate(doc.date)&&isoDate(doc.dueDate)&&doc.dueDate<doc.date){
+      errors.push('Rok plačila ne sme biti pred datumom izdaje.');
+    }
+    const payable=type==='invoice'||type==='advance';
+    const snapshot=doc.settingsSnapshot;
+    if(payable&&snapshot&&typeof snapshot==='object'){
+      if(!String(snapshot.companyName||'').trim()) errors.push('Manjka naziv izdajatelja.');
+      if(!String(snapshot.address||'').trim()) errors.push('Manjka naslov izdajatelja.');
+      if(!String(snapshot.companyVat||snapshot.vatId||'').trim()) errors.push('Manjka davčna številka izdajatelja.');
+      if(!String(snapshot.iban||'').replace(/\s/g,'')) errors.push('Manjka TRR izdajatelja.');
+    }else if(payable&&strict){
+      errors.push('Manjka naziv izdajatelja.');
+      errors.push('Manjka naslov izdajatelja.');
+      errors.push('Manjka davčna številka izdajatelja.');
+      errors.push('Manjka TRR izdajatelja.');
+    }
+    const lines=(Array.isArray(doc.items)?doc.items:[]).filter(item=>item&&item.type!=='section');
+    if(!lines.length) errors.push('Dodaj vsaj eno postavko.');
+    else{
+      if(lines.some(item=>!String(item.name||item.desc||item.description||'').trim())) errors.push('Vsaka postavka mora imeti opis.');
+      if(strict&&lines.some(item=>!(Number(item.qty)>0))) errors.push('Količina mora biti večja od 0.');
+      if(lines.some(priceMissing)) errors.push('Vsaka postavka mora imeti ceno.');
+    }
+    if(hasOwn(doc,'advancePercent')&&doc.advancePercent!=null&&doc.advancePercent!==''){
+      try{validAdvancePercent(doc.advancePercent);}catch(e){errors.push(e.message);}
+    }
+    if(type==='advance'&&doc.referenceDocId&&hasOwn(doc,'advanceAmount')&&doc.advanceAmount!=null&&doc.advanceAmount!==''){
+      const amount=Number(doc.advanceAmount);
+      if(!Number.isFinite(amount)||amount<=0) errors.push('Znesek avansa mora biti pozitivno število.');
+    }
+    return errors;
+  }
 
   // Same cents as an issued line. A rejected line (bad qty, price, or discount) contributes nothing.
   function documentLineNet(item){
@@ -185,5 +262,5 @@
   function formatEur(value){return formatPlain(value)+' €';}
   function formatQty(value){return formatPlain(value);}
 
-  return {advanceItems, browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount, alternativeQuote, formatEur, formatQty};
+  return {advanceItems, browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount, alternativeQuote, formatEur, formatQty, validAdvancePercent, advanceShare, dueDateFrom, issueFieldErrors};
 });

@@ -23,7 +23,9 @@
   materialConfirm:'Potrdiš, da si preveril izbrane artikle, enote, zalogo in cene. Združitev se izvede šele po tej potrditvi.',
   confirmSuggestions:'Hkrati potrdi vse odprte predloge na računu. Pred potrditvijo preveri cene in DDV.',
   importAi:'Stolpci v datoteki se prepoznajo samodejno. Stranke se zapišejo šele, ko pregled potrdiš.',
-  country:'Za slovenski DDV in 76.a člen mora biti država SI. Druga država zahteva poseben pregled kraja obdavčitve in je za izdajo blokirana.'
+  country:'Za slovenski DDV in 76.a člen mora biti država SI. Druga država zahteva poseben pregled kraja obdavčitve in je za izdajo blokirana.',
+  paymentTerm:'Rok plačila se izračuna iz datuma dokumenta in števila dni. Ročni datum na dokumentu ostane, dokler ne spremeniš števila dni. Datum ne sme biti pred datumom izdaje.',
+  advancePercent:'Odstotek avansa je večji od 0 in največ 100. Znesek v evrih lahko vpišeš tudi neposredno. Ne sme preseči preostale vrednosti ponudbe ali predračuna.'
  };
  const TARGETS=[
   ['#builderReverse','reverse76a'],
@@ -53,7 +55,13 @@
   ['#v5MaterialConfirmed','materialConfirm'],
   ['#confirmAllSuggestions','confirmSuggestions'],
   ['#customerImportAI','importAi'],
-  ['#builderCountry','country']
+  ['#builderCountry','country'],
+  ['#paymentDays','paymentTerm'],
+  ['#setPaymentDays','paymentTerm'],
+  ['#dueDate','paymentTerm'],
+  ['#builderAdvancePercent','advancePercent'],
+  ['#advancePercent','advancePercent'],
+  ['#setAdvancePercent','advancePercent']
  ];
  function handleBadgeEvent(event, checkbox){
   if(event){
