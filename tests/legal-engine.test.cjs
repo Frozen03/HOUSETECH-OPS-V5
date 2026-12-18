@@ -8,6 +8,7 @@ const {createRegistry} = require('../server/legal/registry');
 const jurisdictions = require('../server/legal/jurisdictions.json');
 const si2026 = require('../server/legal/si-2026.json');
 const engine = require('../server/legal/engine');
+const financeCalc = require('../web/finance-calc');
 
 const OFFICIAL_HOSTS = new Set([
   'pisrs.si',
@@ -855,4 +856,405 @@ test('locked 5 percent, advances, credit notes, grouped lines and prototype keys
   assert.equal(engine.evaluateTaxRule(invoice({documentKind: 'INVOICE'})).canIssue, false);
   assert.equal(engine.evaluateTaxRule(invoice({lines: []})).canIssue, false);
   assert.equal(engine.evaluateTaxRule(null).canIssue, false);
+});
+
+function halfAwayFromZero(netCents, rateBps) {
+  const numerator = BigInt(netCents) * BigInt(rateBps);
+  const negative = numerator < 0n;
+  const absolute = negative ? -numerator : numerator;
+  const rounded = (absolute + 5000n) / 10000n;
+  return Number(negative ? -rounded : rounded);
+}
+
+function perLineVat(lines) {
+  return lines.reduce((sum, line) => sum + halfAwayFromZero(line.netCents, line.rateBps), 0);
+}
+
+function loadFinanceVatCents() {
+  const source = fs.readFileSync(path.join(__dirname, '../web/finance-calc.js'), 'utf8');
+  const signature = 'function vatCents(netCents, bps){';
+  const start = source.indexOf(signature);
+  if (start < 0) throw new Error('web/finance-calc.js does not define vatCents');
+  let depth = 0;
+  for (let i = source.indexOf('{', start); i < source.length; i++) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return new Function(source.slice(start, i + 1) + '\nreturn vatCents;')();
+    }
+  }
+  throw new Error('unclosed vatCents');
+}
+
+function eurosToCents(value) {
+  return Number(value.toFixed(2).replace('.', ''));
+}
+
+function financeItemFromLine(line) {
+  const price = line.netCents / 100;
+  const item = {qty: 1, price, discount: 0, vat: 0};
+  if (price < 0) item.advanceDeduction = true;
+  if (line.regime === 'REVERSE_CHARGE_76A' || line.regime === 'reverse') {
+    const rate = line.rateBps === 950 ? 9.5 : 22;
+    item.reverseCharge = true;
+    item.underlyingRate = rate;
+    item.tax = {mode: 'reverse', underlyingRate: rate, vat: 0};
+    return item;
+  }
+  if (line.rateBps === 2200) item.vat = 22;
+  else if (line.rateBps === 950) item.vat = 9.5;
+  else if (line.rateBps === 500) item.vat = 5;
+  return item;
+}
+
+function assertFinanceParity(lines, evaluated) {
+  const finance = financeCalc.issuedDocumentTotals(lines.map(financeItemFromLine));
+  assert.equal(eurosToCents(finance.net), evaluated.netCents);
+  assert.equal(eurosToCents(finance.vat), evaluated.vatCents);
+  assert.equal(eurosToCents(finance.gross), evaluated.grossCents);
+  assert.equal(eurosToCents(finance.reverseChargeVat), evaluated.informativeVatCents);
+}
+
+test('grouped VAT rounding follows Pravilnik čl. 139 when per-line cents diverge', () => {
+  const standardSplit = [
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1025},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1025},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1025}
+  ];
+  const standard = engine.calculateGroupedTotals(standardSplit);
+  assert.equal(perLineVat(standardSplit), 678);
+  assert.equal(standard.netCents, 3075);
+  assert.equal(standard.vatCents, halfAwayFromZero(3075, 2200));
+  assert.equal(standard.vatCents, 677);
+  assert.equal(standard.grossCents, 3752);
+  assert.notEqual(standard.vatCents, perLineVat(standardSplit));
+
+  const fractional = [
+    {regime: 'STANDARD', rateBps: 2200, netCents: 11},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 11},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 11}
+  ];
+  const tiny = engine.calculateGroupedTotals(fractional);
+  assert.equal(perLineVat(fractional), 6);
+  assert.equal(tiny.vatCents, 7);
+  assert.equal(tiny.grossCents, 40);
+  assert.equal(engine.calculateVat(1, 2200).vatCents, 0);
+  const ones = Array.from({length: 23}, () => ({regime: 'STANDARD', rateBps: 2200, netCents: 1}));
+  const summedOnes = engine.calculateGroupedTotals(ones);
+  assert.equal(perLineVat(ones), 0);
+  assert.equal(summedOnes.netCents, 23);
+  assert.equal(summedOnes.vatCents, 5);
+  assert.equal(summedOnes.grossCents, 28);
+
+  const reducedSplit = [
+    {regime: 'REDUCED_95', rateBps: 950, netCents: 100},
+    {regime: 'REDUCED_95', rateBps: 950, netCents: 100}
+  ];
+  const reduced = engine.calculateGroupedTotals(reducedSplit);
+  assert.equal(perLineVat(reducedSplit), 20);
+  assert.equal(reduced.vatCents, 19);
+  assert.equal(reduced.grossCents, 219);
+
+  const mixedLines = [
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1025},
+    {regime: 'REDUCED_95', rateBps: 950, netCents: 100},
+    {regime: 'standard', rateBps: 2200, netCents: 1025},
+    {regime: 'REDUCED_95', rateBps: 950, netCents: 100},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 0}
+  ];
+  const mixed = engine.calculateGroupedTotals(mixedLines);
+  assert.equal(perLineVat(mixedLines), 472);
+  assert.equal(mixed.netCents, 2250);
+  assert.equal(mixed.vatCents, 470);
+  assert.equal(mixed.grossCents, 2720);
+  assert.equal(mixed.informativeVatCents, 0);
+  assert.deepEqual(mixed.buckets.map(bucket => ({
+    regime: bucket.regime,
+    netCents: bucket.netCents,
+    vatCents: bucket.vatCents
+  })), [
+    {regime: 'REDUCED_95', netCents: 200, vatCents: 19},
+    {regime: 'STANDARD', netCents: 2050, vatCents: 451}
+  ]);
+
+  const creditLines = [
+    {regime: 'STANDARD', rateBps: 2200, netCents: -1025},
+    {regime: 'STANDARD', rateBps: 2200, netCents: -1025},
+    {regime: 'REDUCED_95', rateBps: 950, netCents: -100},
+    {regime: 'REDUCED_95', rateBps: 950, netCents: -100},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 0}
+  ];
+  const credit = engine.calculateGroupedTotals(creditLines);
+  assert.equal(perLineVat(creditLines), -472);
+  assert.equal(credit.netCents, -2250);
+  assert.equal(credit.vatCents, -470);
+  assert.equal(credit.grossCents, -2720);
+  assert.notEqual(credit.vatCents, perLineVat(creditLines));
+  assert.equal(credit.buckets.find(bucket => bucket.regime === 'STANDARD').vatCents, -451);
+  assert.equal(credit.buckets.find(bucket => bucket.regime === 'REDUCED_95').vatCents, -19);
+
+  const withZero = engine.calculateGroupedTotals([
+    {regime: 'STANDARD', rateBps: 2200, netCents: 0},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1025},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1025}
+  ]);
+  assert.equal(withZero.netCents, 2050);
+  assert.equal(withZero.vatCents, 451);
+  assert.equal(withZero.grossCents, 2501);
+  assert.deepEqual(engine.calculateGroupedTotals([
+    {regime: 'STANDARD', rateBps: 2200, netCents: 0},
+    {regime: 'REDUCED_95', rateBps: 950, netCents: 0}
+  ]), {
+    netCents: 0,
+    vatCents: 0,
+    grossCents: 0,
+    informativeVatCents: 0,
+    buckets: [
+      {regime: 'REDUCED_95', rateBps: 950, netCents: 0, vatCents: 0, grossCents: 0, informativeVatCents: 0},
+      {regime: 'STANDARD', rateBps: 2200, netCents: 0, vatCents: 0, grossCents: 0, informativeVatCents: 0}
+    ]
+  });
+
+  const issued = engine.evaluateTaxRule(invoice({
+    lines: mixedLines,
+    context: socialContext()
+  }));
+  assert.equal(issued.canIssue, true);
+  assert.equal(issued.vatCents, 470);
+  assert.equal(issued.grossCents, 2720);
+  assert.equal(issued.regime, null);
+  const creditNote = engine.evaluateTaxRule(invoice({
+    documentKind: 'credit_note',
+    lines: creditLines,
+    context: Object.assign(socialContext({buildingType: 'house', areaM2: 250, workType: 'renovation'}), {
+      originalDocNumber: 'RA-2026-001',
+      originalRuleVersion: 'SI-2026'
+    })
+  }));
+  assert.equal(creditNote.canIssue, true);
+  assert.equal(creditNote.documentKind, 'credit_note');
+  assert.equal(creditNote.netCents, -2250);
+  assert.equal(creditNote.vatCents, -470);
+  assert.equal(creditNote.grossCents, -2720);
+
+  const driftNet = 7382950208799093;
+  const driftVat = halfAwayFromZero(driftNet, 2200);
+  assert.equal(driftVat, 1624249045935800);
+  assert.notEqual(Math.round(driftNet * 0.22), driftVat);
+  const drifted = engine.calculateVat(driftNet, 2200);
+  assert.equal(drifted.vatCents, driftVat);
+  assert.equal(drifted.grossCents, driftNet + driftVat);
+  assert.equal(Number.isSafeInteger(drifted.grossCents), true);
+  const groupedDrift = engine.calculateGroupedTotals([
+    {regime: 'STANDARD', rateBps: 2200, netCents: driftNet - 1},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1}
+  ]);
+  assert.equal(groupedDrift.netCents, driftNet);
+  assert.equal(groupedDrift.vatCents, driftVat);
+  assert.notEqual(groupedDrift.vatCents, Math.round(driftNet * 0.22));
+  assert.equal(engine.calculateVat(-175, 2200).vatCents, -39);
+  assert.notEqual(engine.calculateVat(-175, 2200).vatCents, Math.round(-175 * 0.22));
+  assert.equal(engine.calculateVat(-25, 2200).vatCents, -6);
+  assert.notEqual(engine.calculateVat(-25, 2200).vatCents, Math.round(-25 * 0.22));
+  const largest = engine.calculateVat(7382950208804091, 2200);
+  assert.equal(largest.grossCents, Number.MAX_SAFE_INTEGER);
+  assert.equal(largest.vatCents, halfAwayFromZero(7382950208804091, 2200));
+  assert.throws(() => engine.calculateVat(7382950208804092, 2200), TypeError);
+  assert.throws(() => engine.calculateGroupedTotals([
+    {regime: 'STANDARD', rateBps: 0, netCents: Number.MAX_SAFE_INTEGER},
+    {regime: 'EXEMPT', rateBps: 0, netCents: 1}
+  ]), TypeError);
+  const overflow = engine.evaluateTaxRule(invoice({
+    regime: 'EXEMPT',
+    rateBps: 0,
+    lines: [
+      {regime: 'EXEMPT', rateBps: 0, netCents: Number.MAX_SAFE_INTEGER},
+      {regime: 'EXEMPT', rateBps: 0, netCents: 1}
+    ]
+  }));
+  assert.equal(overflow.canIssue, false);
+  assert.ok(overflow.issues.includes('invalid-lines'));
+  assert.equal(Object.isFrozen(standard), true);
+  assert.equal(Object.isFrozen(standard.buckets), true);
+});
+
+test('legal engine cents match finance-calc for standard, reduced, reverse, advance and credit notes', () => {
+  const financeVatCents = loadFinanceVatCents();
+  const samples = [0, 1, -1, 11, -11, 25, -25, 100, -100, 175, -175, 1025, -1025, 2050, 3075, 8550, 11111, 45678, 7382950208799093];
+  for (const net of samples) {
+    for (const rate of [0, 500, 950, 2200]) {
+      let legal;
+      try {
+        legal = engine.calculateVat(net, rate);
+      } catch (error) {
+        assert.equal(error instanceof TypeError, true, String(net) + ' ' + rate);
+        continue;
+      }
+      assert.equal(financeVatCents(net, rate), legal.vatCents, String(net) + ' ' + rate);
+      assert.equal(legal.vatCents, halfAwayFromZero(net, rate));
+      assert.equal(legal.grossCents, net + legal.vatCents);
+    }
+  }
+  assert.notEqual(financeVatCents(-175, 2200), Math.round(-175 * 0.22));
+  assert.notEqual(financeVatCents(7382950208799093, 2200), Math.round(7382950208799093 * 0.22));
+
+  const standardLines = [
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1025},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1025}
+  ];
+  const standard = engine.calculateGroupedTotals(standardLines);
+  assert.equal(standard.vatCents, 451);
+  assert.notEqual(standard.vatCents, perLineVat(standardLines));
+  assertFinanceParity(standardLines, standard);
+
+  const reducedLines = [
+    {regime: 'REDUCED_95', rateBps: 950, netCents: 100},
+    {regime: 'REDUCED_95', rateBps: 950, netCents: 100}
+  ];
+  assertFinanceParity(reducedLines, engine.calculateGroupedTotals(reducedLines));
+
+  const mixedLines = [
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1000},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 1001},
+    {regime: 'REDUCED_95', rateBps: 950, netCents: 8550},
+    {regime: 'STANDARD', rateBps: 2200, netCents: 0}
+  ];
+  const mixed = engine.evaluateTaxRule(invoice({lines: mixedLines, context: socialContext()}));
+  assert.equal(mixed.canIssue, true);
+  assert.equal(mixed.vatCents, halfAwayFromZero(2001, 2200) + halfAwayFromZero(8550, 950));
+  assertFinanceParity(mixedLines, mixed);
+
+  const reverseLines = [
+    {regime: 'REVERSE_CHARGE_76A', rateBps: 2200, netCents: 10025},
+    {regime: 'reverse', rateBps: 950, netCents: 100},
+    {regime: 'reverse', rateBps: 950, netCents: 100}
+  ];
+  const reverse = engine.evaluateTaxRule(invoice({
+    lines: reverseLines,
+    context: reverseContext
+  }));
+  assert.equal(reverse.canIssue, true);
+  assert.equal(reverse.vatCents, 0);
+  assert.equal(reverse.informativeVatCents, halfAwayFromZero(10025, 2200) + halfAwayFromZero(200, 950));
+  assert.equal(reverse.informativeVatCents, 2206 + 19);
+  assert.notEqual(reverse.informativeVatCents, halfAwayFromZero(100, 950) * 2 + halfAwayFromZero(10025, 2200));
+  assertFinanceParity(reverseLines, reverse);
+
+  const advanceLines = [{regime: 'STANDARD', rateBps: 2200, netCents: 15000}];
+  const advance = engine.evaluateTaxRule(invoice({
+    documentKind: 'advance',
+    lines: advanceLines,
+    context: {paymentReceivedDate: '2026-04-18'}
+  }));
+  assert.equal(advance.canIssue, true);
+  assert.equal(advance.vatCents, 3300);
+  assert.equal(advance.grossCents, 18300);
+  assertFinanceParity(advanceLines, advance);
+
+  const creditLines = [
+    {regime: 'STANDARD', rateBps: 2200, netCents: -175},
+    {regime: 'STANDARD', rateBps: 2200, netCents: -1025},
+    {regime: 'STANDARD', rateBps: 2200, netCents: -1025}
+  ];
+  const credit = engine.evaluateTaxRule(invoice({
+    documentKind: 'credit_note',
+    lines: creditLines,
+    context: {originalDocNumber: 'RA-2026-175', originalRuleVersion: 'SI-2026'}
+  }));
+  assert.equal(credit.canIssue, true);
+  assert.equal(credit.netCents, -2225);
+  assert.equal(credit.vatCents, halfAwayFromZero(-2225, 2200));
+  assert.equal(credit.vatCents, -490);
+  assert.notEqual(credit.vatCents, perLineVat(creditLines));
+  assert.equal(credit.grossCents, credit.netCents + credit.vatCents);
+  assertFinanceParity(creditLines, credit);
+  const financeSource = fs.readFileSync(path.join(__dirname, '../web/finance-calc.js'), 'utf8');
+  assert.equal(financeSource.includes('function vatCents(netCents, bps)'), true);
+  assert.equal(/fetch\s*\(|axios|https\.request/.test(financeSource), false);
+});
+
+test('invalid inputs, prototype keys, malformed dates and unknown regimes fail closed', () => {
+  assert.equal(Object.prototype.polluted, undefined);
+  for (const regime of ['__proto__', 'constructor', 'prototype', 'LOCAL', 'reduced', '76a', '', 'STANDARD ']) {
+    assert.throws(
+      () => engine.calculateGroupedTotals([{regime, rateBps: 2200, netCents: 100}]),
+      TypeError,
+      regime
+    );
+    const rejected = engine.evaluateTaxRule(invoice({regime, netCents: 100}));
+    assert.equal(rejected.canIssue, false, regime);
+    assert.ok(rejected.issues.includes('unknown-regime'), regime);
+    assert.equal(rejected.clauseText, '');
+    assert.equal(rejected.netCents, null);
+  }
+  for (const lines of [
+    [{regime: 'STANDARD', rateBps: '2200', netCents: 100}],
+    [{regime: 'STANDARD', rateBps: 2200.5, netCents: 100}],
+    [{regime: 'STANDARD', rateBps: 10001, netCents: 100}],
+    [{regime: 'STANDARD', rateBps: -1, netCents: 100}],
+    [{regime: 'STANDARD', rateBps: 2200, netCents: '100'}],
+    [{regime: 'STANDARD', rateBps: 2200, netCents: 1.5}],
+    [{regime: 'STANDARD', rateBps: 2200, netCents: Number.MAX_SAFE_INTEGER + 1}],
+    [Object.create({regime: 'STANDARD', rateBps: 2200, netCents: 100})]
+  ]) {
+    assert.throws(() => engine.calculateGroupedTotals(lines), TypeError);
+  }
+  const ownProto = JSON.parse('{"regime":"STANDARD","rateBps":2200,"netCents":100,"__proto__":{"polluted":true}}');
+  const prototypeKey = engine.calculateGroupedTotals([ownProto]);
+  assert.equal(prototypeKey.vatCents, 22);
+  assert.equal(prototypeKey.grossCents, 122);
+  const constructorKey = {regime: 'STANDARD', rateBps: 2200, netCents: 100, constructor: {prototype: {polluted: true}}, prototype: {polluted: true}};
+  assert.equal(engine.calculateGroupedTotals([constructorKey]).vatCents, 22);
+  assert.equal(Object.prototype.polluted, undefined);
+  const kept = [{regime: 'STANDARD', rateBps: 2200, netCents: 25}, {regime: 'STANDARD', rateBps: 2200, netCents: -50}];
+  const before = JSON.parse(JSON.stringify(kept));
+  engine.calculateGroupedTotals(kept);
+  assert.deepEqual(kept, before);
+
+  for (const date of ['2026-02-31', '2026-04-31', '2026-00-01', '2026-01-00', '0000-01-01', '2026-1-1', '15.6.2026', '2026-06-15T00:00:00Z', '2026-06-31', '9999-99-99', ' 2026-06-15', '2026-06-15 ', '', 20260615, null, new Date('2026-06-15T00:00:00Z'), ['2026-06-15']]) {
+    const rejected = engine.evaluateTaxRule(invoice({date}));
+    assert.equal(rejected.canIssue, false, String(date));
+    assert.deepEqual(rejected.issues, ['invalid-date']);
+    assert.equal(rejected.clauseText, '');
+    assert.equal(rejected.netCents, null);
+    assert.equal(rejected.vatCents, 0);
+  }
+  for (const documentKind of ['INVOICE', 'settlement', 'payroll', 'credit', 'CREDIT_NOTE', '', 'constructor', '__proto__', 'prototype', null, 1]) {
+    const rejected = engine.evaluateTaxRule(invoice({documentKind}));
+    assert.equal(rejected.canIssue, false, String(documentKind));
+    assert.deepEqual(rejected.issues, ['unknown-document-kind']);
+    assert.equal(rejected.documentKind, null);
+    assert.equal(rejected.netCents, null);
+  }
+  for (const input of [null, undefined, 0, 'invoice', [], invoice({regime: 'nope'}), invoice({rateBps: 950}), invoice({netCents: 1.2}), invoice({lines: null}), invoice({lines: {}}), invoice({lines: [null]}), invoice({lines: [{regime: 'STANDARD'}]})]) {
+    assert.equal(engine.evaluateTaxRule(input).canIssue, false);
+    assert.equal(engine.review(input).canIssue, false);
+  }
+  const sparse = [];
+  sparse[1] = {regime: 'STANDARD', rateBps: 2200, netCents: 100};
+  assert.equal(engine.evaluateTaxRule(invoice({lines: sparse})).canIssue, false);
+  assert.ok(engine.evaluateTaxRule(invoice({lines: sparse})).issues.includes('invalid-lines'));
+
+  const polluted = JSON.parse('{"jurisdiction":"SI","date":"2026-06-15","documentKind":"invoice","regime":"STANDARD","rateBps":2200,"netCents":1000,"__proto__":{"canIssue":true,"polluted":true},"constructor":{"prototype":{"polluted":true}}}');
+  const accepted = engine.evaluateTaxRule(polluted);
+  assert.equal(accepted.canIssue, true);
+  assert.equal(accepted.vatCents, 220);
+  assert.equal(Object.prototype.canIssue, undefined);
+  assert.equal(Object.prototype.polluted, undefined);
+  const withConstructor = invoice();
+  withConstructor.constructor = {prototype: {canIssue: false, polluted: true}};
+  withConstructor.prototype = {polluted: true};
+  assert.equal(engine.evaluateTaxRule(withConstructor).canIssue, true);
+  assert.equal(Object.prototype.polluted, undefined);
+  const inheritedKind = Object.create({documentKind: 'credit_note', regime: 'STANDARD', rateBps: 2200, netCents: 1000});
+  inheritedKind.jurisdiction = 'SI';
+  inheritedKind.date = '2026-06-15';
+  const ignoredInheritance = engine.evaluateTaxRule(inheritedKind);
+  assert.equal(ignoredInheritance.canIssue, false);
+  assert.equal(ignoredInheritance.documentKind, 'invoice');
+  assert.ok(ignoredInheritance.issues.includes('unknown-regime'));
+  assert.ok(ignoredInheritance.issues.includes('invalid-net'));
+  assert.ok(ignoredInheritance.issues.includes('invalid-rate'));
+  assert.equal(ignoredInheritance.clauseText, '');
+  assert.equal(Object.prototype.polluted, undefined);
 });
