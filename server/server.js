@@ -3445,16 +3445,60 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
   res.json(finDocs);
 }).catch(next));
 
-app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(finSettings || {}));
+const payrollSettings=require('./payroll-settings');
+const PAYROLL_AUDIT=path.join(DATA_DIR,'payroll_audit.json');
+function appendPayrollAudit(entry){
+  const current=readJSON(PAYROLL_AUDIT,[]);
+  const list=Array.isArray(current)?current:[];
+  list.push(entry);
+  writeJSON(PAYROLL_AUDIT,list);
+}
+function managerPayrollGuard(mode){
+  return (req,res,next)=>{
+    const access=payrollSettings.accessFor(req.user,finSettings&&finSettings.payroll);
+    req.payrollAccess=access;
+    if(mode==='write'? !access.canWrite : !access.canRead)return res.status(403).json({error:'PAYROLL_ACCESS_DENIED'});
+    return finance2faRequired(req,res,next);
+  };
+}
+function payrollSettingsPayload(user){
+  const payroll=finSettings&&finSettings.payroll;
+  return {payroll:payrollSettings.present(payroll),access:payrollSettings.accessFor(user,payroll),membersDirectory:payrollSettings.directory(users)};
+}
+app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(payrollSettings.redactFinanceSettings(finSettings||{}, req.user)));
 app.put("/finance/settings", authRequired, financeAccess, (req,res)=>{
-  for(const m of Object.values(req.body?.payroll?.members||{}))for(const k of ['hourlyRate','monthlySalary','meal','transport','bonus','deductions','mealPerDay','mealMinHours','commuteKm','kmRate'])if(m[k]!==undefined&&!Number.isFinite(parseMoneySI(m[k])))return res.status(400).json({error:'INVALID_PAYROLL_NUMBER',message:`Neveljavna številka pri plači: ${k}.`});
-  for(const m of Object.values(req.body?.payroll?.members||{}))for(const k of ['mealPerDay','mealMinHours','commuteKm','kmRate'])if(m[k]!==undefined&&(parseMoneySI(m[k])<0||(k==='mealMinHours'&&parseMoneySI(m[k])>24)))return res.status(400).json({error:'INVALID_PAYROLL_NUMBER',message:'Malica in prevoz morata biti nenegativna, prag ur pa največ 24.'});
-  finSettings = (req.body && typeof req.body === "object") ? req.body : {};
-  if(finSettings.payroll?.members){ for(const m of Object.values(finSettings.payroll.members)){ for(const k of ["hourlyRate","monthlySalary","meal","transport","bonus","deductions","mealPerDay","mealMinHours","commuteKm","kmRate"]) if(m[k] !== undefined) m[k]=parseMoneySI(m[k]); } }
+  const body=req.body;
+  const plain=body&&typeof body==="object"&&!Array.isArray(body);
+  if(plain&&payrollSettings.payrollPayloadDiffers(body, finSettings&&finSettings.payroll))return res.status(403).json({error:'PAYROLL_SETTINGS_FORBIDDEN'});
+  const preserved=finSettings&&finSettings.payroll;
+  finSettings=plain||Array.isArray(body)?body:{};
+  if(plain){
+    if(preserved===undefined)delete finSettings.payroll;
+    else finSettings.payroll=preserved;
+  }
   syncFinanceCountersFromDocs();
-  if(req.body.hourlyRate!==undefined){const c=centralCatalog.items.find(x=>x.defaultWorkRate);if(c){const price=parseMoneySI(req.body.hourlyRate);if(Number.isFinite(price)&&price>=0){if(c.activePrice!==price)c.priceHistory.push({at:Date.now(),price:c.activePrice,source:'previous-default-rate'});c.activePrice=price;const service=finServices.find(s=>s.id===c.serviceId);if(service)service.price=price;saveCatalog();saveFinServices();}}}
+  if(plain&&body.hourlyRate!==undefined){const c=centralCatalog.items.find(x=>x.defaultWorkRate);if(c){const price=parseMoneySI(body.hourlyRate);if(Number.isFinite(price)&&price>=0){if(c.activePrice!==price)c.priceHistory.push({at:Date.now(),price:c.activePrice,source:'previous-default-rate'});c.activePrice=price;const service=finServices.find(s=>s.id===c.serviceId);if(service)service.price=price;saveCatalog();saveFinServices();}}}
   saveFinSettings();
-  res.json(finSettings);
+  res.json(plain?payrollSettings.redactFinanceSettings(finSettings, req.user):finSettings);
+});
+app.get('/manager/payroll-settings', authRequired, managerPayrollGuard('read'), (req,res)=>{
+  res.json(payrollSettingsPayload(req.user));
+});
+app.put('/manager/payroll-settings', authRequired, managerPayrollGuard('write'), (req,res,next)=>withFinanceWrite(()=>{
+  const body=req.body;
+  if(body&&typeof body==='object'&&!Array.isArray(body)&&Object.hasOwn(body,'permissions')&&!(req.payrollAccess&&req.payrollAccess.canManagePermissions))return res.status(403).json({error:'PAYROLL_PERMISSIONS_FORBIDDEN'});
+  const result=payrollSettings.applyUpdate({stored:finSettings&&finSettings.payroll, body, users, canManagePermissions:!!(req.payrollAccess&&req.payrollAccess.canManagePermissions)});
+  if(!result.ok)return res.status(result.status).json({error:result.error, message:result.message});
+  if(!finSettings||typeof finSettings!=='object'||Array.isArray(finSettings))finSettings={};
+  finSettings.payroll=result.payroll;
+  saveFinSettings();
+  appendPayrollAudit(payrollSettings.auditEntry({who:req.user.email, when:new Date().toISOString(), changedKeys:result.changedKeys}));
+  res.json(payrollSettingsPayload(req.user));
+}).catch(next));
+app.get('/manager/payroll-preview', authRequired, managerPayrollGuard('read'), (req,res)=>{
+  const range=payrollSettings.parseRange(req.query?req.query.from:undefined, req.query?req.query.to:undefined);
+  if(!range.ok)return res.status(400).json({error:'INVALID_PAYROLL_RANGE', message:range.message});
+  res.json(payrollSettings.buildPreview({from:range.from, to:range.to, jobs, leaves, payroll:finSettings&&finSettings.payroll, users}));
 });
 
 app.get("/finance/next-number", authRequired, financeAccess, (req,res)=>{
