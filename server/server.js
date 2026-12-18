@@ -3771,6 +3771,51 @@ app.post('/finance/transactions/:id/link',authRequired,financeAccess,(req,res)=>
   rememberRule({type:'invoice-link',from:t.payerPayee||t.description,to:d.no||d.id,supplier:t.payerPayee,documentId:d.id},req.user.email);saveFinTransactions();saveFinDocs();saveFinReceived();res.json({ok:true,evidence:linkEvidence});
 });
 function rememberRule(rule,email){if(finSettings.aiLearning==='off')return;const r={...rule,id:crypto.randomUUID(),confirmedAt:Date.now(),confirmedBy:email};const previous=aiRules.findIndex(x=>x.type===r.type&&x.from===r.from&&x.supplier===r.supplier);if(previous>=0)aiRules[previous]=r;else aiRules.push(r);saveAiRules();}
+const catalogClean=require('./finance-catalog-clean');
+const cleanupFile=path.join(DATA_DIR,'finance_catalog_cleanup.json');
+let catalogCleanup=readJSON(cleanupFile,catalogClean.emptyStore());
+catalogCleanup.plans ||= [];catalogCleanup.backups ||= [];catalogCleanup.audit ||= [];
+const saveCleanup=()=>writeJSON(cleanupFile,catalogCleanup);
+function cleanupSnapshot(){return {catalog:centralCatalog,materials,docs:finDocs,users,catalogText:fs.readFileSync(finCatalog,'utf8'),materialsText:fs.readFileSync(P.materials,'utf8'),docsText:fs.readFileSync(FIN.docs,'utf8')};}
+function restoreCleanupFile(file,text,assign){fs.writeFileSync(file,text);const parsed=JSON.parse(text);assign(parsed);durable.record(file,parsed);}
+app.post('/finance/catalog/cleanup/preview',authRequired,financeAccess,(req,res)=>{
+  if(!catalogClean.isOwner(users,req.user.email))return res.status(403).json({error:'Samo Owner ali CEO lahko čisti katalog.'});
+  const report=catalogClean.preview({catalog:centralCatalog,materials,docs:finDocs,users,mappings:req.body&&req.body.mappings});
+  catalogCleanup.audit.push({at:new Date().toISOString(),actor:String(req.user.email).toLowerCase(),action:'preview',planId:'',backupId:'',counts:{mappings:report.mappings.length,deletes:0}});
+  saveCleanup();
+  res.json(report);
+});
+app.post('/finance/catalog/cleanup/approve',authRequired,financeAccess,(req,res)=>{
+  if(!catalogClean.isOwner(users,req.user.email))return res.status(403).json({error:'Samo Owner ali CEO lahko čisti katalog.'});
+  const result=catalogClean.approve(catalogCleanup,users,req.user.email,req.body&&req.body.mappings,String(req.body&&req.body.planHash||''),centralCatalog);
+  if(!result.ok)return res.status(result.status).json({error:result.error});
+  saveCleanup();
+  res.status(result.status).json(result);
+});
+app.post('/finance/catalog/cleanup/apply',authRequired,financeAccess,(req,res)=>{
+  if(!catalogClean.isOwner(users,req.user.email))return res.status(403).json({error:'Samo Owner ali CEO lahko čisti katalog.'});
+  const result=catalogClean.apply(catalogCleanup,cleanupSnapshot(),users,req.user.email,req.body&&req.body.mappings,String(req.body&&req.body.planHash||''));
+  if(!result.ok)return res.status(result.status).json({error:result.error});
+  const backupDir=path.join(DATA_DIR,'finance-catalog-backups');fs.mkdirSync(backupDir,{recursive:true});
+  writeJSON(path.join(backupDir,result.backupId+'.json'),result.backup);
+  centralCatalog=result.catalog;materials=result.materials;finDocs=result.docs;
+  saveCatalog();saveMaterials();saveFinDocs();saveCleanup();
+  res.status(result.status).json({ok:true,backupId:result.backupId,planId:result.planId,deletes:0});
+});
+app.post('/finance/catalog/cleanup/rollback',authRequired,financeAccess,(req,res)=>{
+  if(!catalogClean.isOwner(users,req.user.email))return res.status(403).json({error:'Samo Owner ali CEO lahko povrne katalog.'});
+  const backupId=String(req.body&&req.body.backupId||'');
+  const backupPath=path.join(DATA_DIR,'finance-catalog-backups',backupId+'.json');
+  if(!fs.existsSync(backupPath))return res.status(404).json({error:'Varnostna kopija ne obstaja.'});
+  const backup=readJSON(backupPath,null);
+  const result=catalogClean.rollback(catalogCleanup,users,req.user.email,backup);
+  if(!result.ok)return res.status(result.status).json({error:result.error});
+  restoreCleanupFile(finCatalog,result.catalog,value=>{centralCatalog=value;});
+  restoreCleanupFile(P.materials,result.materials,value=>{materials=value;});
+  restoreCleanupFile(FIN.docs,result.docs,value=>{finDocs=value;});
+  saveCleanup();
+  res.status(result.status).json({ok:true,backupId});
+});
 app.get('/catalog',authRequired,(req,res)=>res.json(centralCatalog));
 app.get('/finance/payments',authRequired,financeAccess,(req,res)=>res.json(legacyPayments));
 app.get('/finance/catalog',authRequired,financeAccess,(req,res)=>res.json(centralCatalog));

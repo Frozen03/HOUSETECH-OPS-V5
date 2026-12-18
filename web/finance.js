@@ -1135,6 +1135,30 @@ location.replace('./index.html');
     $("#modalBackdrop").onclick = closeEntity;
   }
 
+  function bindCatalogCleanup(){
+    const panel=$("#catalogCleanup"); if(!panel) return;
+    const roles=me&&me.roles||[];
+    const allowed=roles.includes("Owner")||roles.includes("CEO");
+    panel.classList.toggle("hidden", !allowed);
+    if(!allowed) return;
+    const status=$("#catalogCleanupStatus");
+    const report=$("#cleanupReport");
+    let planHash="", backupId="";
+    const mappings=()=>[{fromId:$("#cleanupFrom").value.trim(),toId:$("#cleanupTo").value.trim()}];
+    const show=result=>{
+      if(result.planHash) planHash=result.planHash;
+      if(result.backupId) backupId=result.backupId;
+      const approvals=result.approvals||0;
+      const required=result.required||result.requiredApprovals||0;
+      if(status) status.textContent="Odobritve "+approvals+" / "+required+(backupId?" · kopija "+backupId:"");
+      if(report) report.textContent=result.errors&&result.errors.length?result.errors.join(" "):"Predogled: "+((result.mappings||[]).length)+" preslikav. Zgodovinske količine ostanejo. Brisanje: 0.";
+    };
+    $("#cleanupPreview").onclick=()=>fetchJSON("/finance/catalog/cleanup/preview",{method:"POST",body:{mappings:mappings()}}).then(show).catch(error=>toast(error.message,true));
+    $("#cleanupApprove").onclick=()=>fetchJSON("/finance/catalog/cleanup/approve",{method:"POST",body:{mappings:mappings(),planHash}}).then(show).catch(error=>toast(error.message,true));
+    $("#cleanupApply").onclick=()=>fetchJSON("/finance/catalog/cleanup/apply",{method:"POST",body:{mappings:mappings(),planHash}}).then(result=>{if(result.backupId)backupId=result.backupId;if(status)status.textContent="Odobritve izvedene · kopija "+backupId;if(report)report.textContent="Katalog je preslikan. Zgodovinske količine so ohranjene. Brisanje: 0.";}).catch(error=>toast(error.message,true));
+    $("#cleanupRollback").onclick=()=>backupId?fetchJSON("/finance/catalog/cleanup/rollback",{method:"POST",body:{backupId}}).then(()=>{if(report)report.textContent="Katalog je povrnjen iz kopije "+backupId;}).catch(error=>toast(error.message,true)):toast("Najprej izvedi čiščenje.",true);
+  }
+
   async function init(){
     applyTheme();
     bind();
@@ -1145,6 +1169,7 @@ location.replace('./index.html');
       if(!hasFinanceRole())return showAuthGate();
       if(!await check2FA())return;
       showApp();
+      bindCatalogCleanup();
       await loadRules();
       await loadAll();
     }catch(e){
