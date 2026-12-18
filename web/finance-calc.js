@@ -139,7 +139,7 @@
     const seen=new Set();
     return (items||[]).filter(item=>{
       if(!item||item.type==='section'||!item.advanceDeduction) return !!item;
-      const key=String(item.sourceAdvanceDocId||item.id||'');
+      const key=String(item.sourceAdvanceDocId||item.id||'')+'|'+Number(item.vat??0)+'|'+Number(item.tax?.underlyingRate??item.vat??0);
       if(seen.has(key)) return false;
       seen.add(key);
       return true;

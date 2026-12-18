@@ -6,7 +6,7 @@ const {documentPdf}=require('../server/finance-pdf');
 const {PDFParse}=require('pdf-parse');
 const {buildUpnQr}=require('../server/upn-qr');
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const issuer={companyName:'HOUSETECH',address:'Fužine 134',post:'1241 Kamnik',companyVat:'SI31875327',iban:'SI59191000000000000'};
+const issuer={companyName:'Testno podjetje d.o.o.',address:'Testna 1',post:'1000 Ljubljana',companyVat:'SI12345678',iban:'SI59191000000000000'};
 const profile={issuerStatus:'regular-si',recipientStatus:'consumer',country:'SI'};
 const customer={id:'c1',name:'Kupec',address:'Cesta 1',post:'1000 Ljubljana'};
 const line={id:'line',desc:'Delo',qty:1,price:100,discount:0,vat:22,taxCategory:'service'};
@@ -68,6 +68,39 @@ test('FIN-F3 a paid advance is deducted once in the invoice footer and the UPN a
   assert.throws(()=>core.applyAdvances(invoice,[{...advance,status:'Osnutek'}]),/ni plačan/);
   assert.throws(()=>core.applyAdvances({...invoice,customer:{...customer,id:'c2'}},[advance]),/ne pripada/);
   assert.throws(()=>core.applyAdvances({...invoice,items:[{qty:1,price:10,vat:22,desc:'Malo'}]},[advance]),/presega/);
+});
+
+test('FIN-F3 a mixed-VAT advance keeps every rate in the payable, the PDF and the UPN amount',async()=>{
+  const advance={id:'mix',type:'advance',status:'Plačano',no:'A002/2026',paidDate:'2026-11-03',customer,projectId:'p',items:[{qty:1,price:40,vat:22,discount:0},{qty:1,price:20,vat:9.5,discount:0}]};
+  const invoice={id:'inv-mix',type:'invoice',customer,projectId:'p',items:[{qty:1,price:100,vat:22,desc:'Delo 22',discount:0},{qty:1,price:100,vat:9.5,desc:'Delo 9,5',discount:0}],advanceDocIds:['mix']};
+  const applied=core.applyAdvances(invoice,[advance]);
+  const deductions=applied.items.filter(item=>item.advanceDeduction);
+  assert.deepEqual(deductions.map(item=>item.vat).sort((a,b)=>b-a),[22,9.5]);
+  assert.equal(new Set(deductions.map(item=>item.sourceAdvanceDocId)).size,1);
+  const withSameRateCopy=[...applied.items,{...deductions[0],id:'same-rate-copy'}];
+  const totals=calc.issuedDocumentTotals(applied.items);
+  assert.equal(totals.gross,160.8);
+  assert.equal(calc.invoicePayable(withSameRateCopy,true).gross,totals.gross);
+  assert.equal(calc.invoicePayable(withSameRateCopy).gross,totals.gross);
+  assert.equal(calc.dedupeAdvanceLines(withSameRateCopy).filter(item=>item.advanceDeduction).length,2);
+  const pdf=await documentPdf({
+    type:'invoice',status:'Izdano',no:'002/2026',date:'2026-11-03',dueDate:'2026-11-17',serviceDate:'2026-11-03',
+    customer,settingsSnapshot:issuer,totals,items:withSameRateCopy
+  });
+  const parser=new PDFParse({data:Buffer.from(pdf.output('arraybuffer'))});
+  const parsed=await parser.getText();
+  if(parser.destroy) await parser.destroy();
+  const text=parsed.text||'';
+  assert.match(text,/160,80/);
+  assert.equal(text.includes('182,70'),false);
+  const qr=await buildUpnQr({
+    amount:totals.gross,
+    payerName:customer.name,payerAddress:customer.address,payerCity:customer.post,
+    payeeIban:issuer.iban,payeeName:issuer.companyName,payeeAddress:issuer.address,payeeCity:issuer.post,
+    reference:'SI00 2-2026',purposeCode:'OTHR',purpose:'Placilo racuna',dueDate:'2026-11-17'
+  });
+  assert.equal(qr.payload.split('\n')[8],String(Math.round(totals.gross*100)).padStart(11,'0'));
+  assert.equal(qr.payload.split('\n')[8],'00000016080');
 });
 
 test('FIN-F3 new advance UI keeps the offer link in text and does not add innerHTML',()=>{
