@@ -46,7 +46,7 @@
     const s = String(t || "invoice").toLowerCase();
     if(s.includes("pred") || s === "proforma") return "proforma";
     if(s.includes("avan") || s === "advance") return "advance";
-    if(s.includes("dobrop") || s === "credit") return "credit";
+    if(s.includes("dobrop") || s === "credit" || s === "credit_note" || s === "credit-note") return "credit";
     if(s.includes("pon") || s === "offer") return "offer";
     if(s.includes("intern") || s === "internal") return "internal";
     return "invoice";
@@ -255,7 +255,7 @@
       fetchJSON("/finance/received").catch(()=>[])
     ]);
     state.settings = { ...defaultSettings(), ...(settings || {}) };
-    state.docs = Array.isArray(docs) ? docs : [];
+    state.docs = Array.isArray(docs) ? docs.filter(d=>d&&typeof d==="object") : [];
     state.customers = Array.isArray(customers) ? customers : [];
     state.services = Array.isArray(services) ? services : [];
     state.materialPrices = materialPrices || { byId:{} };
@@ -285,16 +285,7 @@
     $("#payrollMonth").value ||= currentMonth();
   }
   function renderAll(){
-    renderBuilderRefs();
-    renderBuilder();
-    renderDashboard();
-    renderDocs();
-    renderCustomers();
-    renderCatalog();
-    renderPayments();
-    renderVat();
-    renderPayroll();
-    renderSettings(); renderBank(); renderReceived();
+    [renderBuilderRefs,renderBuilder,renderDashboard,renderDocs,renderCustomers,renderCatalog,renderPayments,renderVat,renderPayroll,renderSettings,renderBank,renderReceived].forEach(fn=>{try{fn();}catch(error){console.error("Finance render failed",error);}});
   }
 
   async function saveTransactions(){await fetchJSON('/finance/transactions',{method:'PUT',body:state.transactions});state.bankSummary=await fetchJSON('/finance/accounts');renderBank();renderPayments();}
@@ -399,11 +390,11 @@
   function renderBuilderRefs(){
     $("#customerSelect").innerHTML = `<option value="">Izberi stranko</option>` + state.customers.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""))).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.vatId ? " ("+esc(c.vatId)+")" : ""}</option>`).join("");
     renderProjectOptions(formDoc.customer?.id || "", formDoc.projectId || "");
-    const refDocs = state.docs.filter(d => normalizeType(d.type) === "invoice" && officialStatus(d.status));
+    const refDocs = state.docs.filter(d => d && normalizeType(d.type) === "invoice" && officialStatus(d.status));
     $("#referenceDoc").innerHTML = `<option value="">Brez vezave</option>` + refDocs.map(d=>`<option value="${esc(d.id)}">${esc(d.no || "")} - ${esc(d.customer?.name || "")} (${money(d.totals?.gross)})</option>`).join("");
   }
   function renderBuilder(){
-    $('#builderAdvances').innerHTML=state.docs.filter(d=>d.type==='advance'&&['plačano','paid','poravnano'].includes(String(d.status||'').toLowerCase())&&d.customer?.id===formDoc.customer?.id&&d.projectId===formDoc.projectId).map(d=>`<option value="${esc(d.id)}" ${(formDoc.advanceDocIds||[]).includes(d.id)?'selected':''}>${esc(d.no||'Avans')} · ${money(d.totals?.gross)}</option>`).join('');
+    $('#builderAdvances').innerHTML=state.docs.filter(d=>d&&d.type==='advance'&&['plačano','paid','poravnano'].includes(String(d.status||'').toLowerCase())&&d.customer?.id===formDoc.customer?.id&&d.projectId===formDoc.projectId).map(d=>`<option value="${esc(d.id)}" ${(formDoc.advanceDocIds||[]).includes(d.id)?'selected':''}>${esc(d.no||'Avans')} · ${money(d.totals?.gross)}</option>`).join('');
     $('#builderTaxReason').value=formDoc.taxManualReason||'';$('#builderTaxManual').checked=formDoc.taxManualConfirmed===true;
     const tax=formDoc.taxProfile||{};
     $$('[name="builderSupplyType"]').forEach(el=>el.checked=el.value===(tax.supplyType||''));
@@ -427,7 +418,7 @@
     $("#advancePercentField")?.classList.toggle("is-idle", !["offer","proforma","advance"].includes(normalizeType($("#docType").value)));
     $("#issuePlace").value = formDoc.issuePlace || "";
     $("#payMethod").value = "TRR";
-    $("#customerSelect").value = formDoc.customer?.id || "";
+    rememberCustomerOption(); $("#customerSelect").value = formDoc.customer?.id || "";
     $("#projectSelect").value = formDoc.projectId || "";
     if($("#propertyAddress"))$("#propertyAddress").value=formDoc.propertyAddress||"";
     if($("#paymentDays"))$("#paymentDays").value=formDoc.paymentDays??state.settings.paymentDays??8;
@@ -459,21 +450,21 @@
   function collectForm(){
     const personEmail=$('#docType').value==='internal'?$('#builderPersonSelect').value:'';
     const person=state.users[personEmail];
-    const customer = person?{id:personEmail,name:person.name||personEmail}:(state.customers.find(c => c.id === $("#customerSelect").value) || {});
+    const selectedCustomerId=$("#customerSelect").value; const listedCustomer=state.customers.find(c => String(c.id)===String(selectedCustomerId)); const savedCustomer=formDoc.customer&&String(formDoc.customer.id)===String(selectedCustomerId)?formDoc.customer:null; const customer = person?{id:personEmail,name:person.name||personEmail}:(listedCustomer||savedCustomer||{});
     const project = state.projects.find(p => p.id === $("#projectSelect").value) || null;
     const type = $("#docType").value ? normalizeType($("#docType").value) : "";
     const totals = HTFinanceCalc.documentTotals(state.items);
     const vatMode = $("#vatMode").value;
     return {
       id: editingDocId || formDoc.id || uid(),
-      type, personEmail, preparationQuestions:formDoc.preparationQuestions||[], preparationMode:window.HTDocumentWorkflow.mode(), status: $("#docStatus").value, no: $("#docNo").value.trim(), date: $("#docDate").value || today(),
+      type, personEmail, preparationQuestions:formDoc.preparationQuestions||[], preparationMode:(()=>{const radios=document.querySelectorAll('[name="documentMode"]'); const picked=radios.length?window.HTDocumentWorkflow?.mode?.():""; if(picked==='manual'||picked==='auto') return picked; return formDoc.preparationMode==='manual'?'manual':'auto';})(), status: $("#docStatus").value, no: $("#docNo").value.trim(), date: $("#docDate").value || today(),
       dueDate: type==="advance"?"":($("#dueDate").value || ""), dueDateManual:formDoc.dueDateManual===true, paidDate:type==="advance"?($("#advancePaidDate").value||""):formDoc.paidDate, serviceDate: type==="advance"?"":($("#serviceDate").value || ""),
       serviceRangeOn:formDoc.serviceRangeOn===true, serviceRange:{ from: $("#serviceDate").value || "", to: formDoc.serviceRangeOn===true?($("#serviceTo").value || ""):"" },
       issuePlace: $("#issuePlace").value || "", payMethod: "TRR", propertyAddress:$("#propertyAddress")?.value||"", paymentDays:$("#paymentDays")?.value||"", advancePercent:$("#advancePercent")?.value||formDoc.advancePercent||"",
       customer: customer.id ? { id:customer.id, name:customer.name, address:customer.address, post:customer.post, vatId:customer.vatId, vatStatus:customer.vatStatus,country:customer.country,vatPayer:!!customer.vatPayer, reverseCharge:!!customer.reverseCharge } : {},
       projectId: project?.id || "", project: project?.name || "",
       referenceDocId: type==="credit"?($("#referenceDoc").value || ""):(formDoc.referenceDocId||""), sourceDocumentNo:formDoc.sourceDocumentNo||"", advanceAmount:formDoc.advanceAmount, advanceAmountMode:formDoc.advanceAmountMode, vatMode, ddvClause: resolveDdvClause(vatMode),
-      notes: $("#notes").value || "", items: state.items.map(row=>({ ...row, net:recalcItem(row).net })),
+      notes: $("#notes").value || "", title:formDoc.title||"", subject:formDoc.subject||"", items: state.items.map(row=>({ ...row, net:recalcItem(row).net })),
       taxManualConfirmed:$('#builderTaxManual').checked,taxManualReason:$('#builderTaxReason').value,
       advanceDocIds:[...$('#builderAdvances').selectedOptions].map(o=>o.value),
       sourceKey:formDoc.sourceKey,sourceOfferId:formDoc.sourceOfferId||"",sourceOfferNo:formDoc.sourceOfferNo||"",sourcePziId:formDoc.sourcePziId,vatConfirmed:formDoc.vatConfirmed===true,advancesConfirmed:formDoc.advancesConfirmed===true,
@@ -568,7 +559,7 @@
     const d = state.docs.find(x => x.id === id);
     if(!d) return;
     editingDocId = d.id;
-    formDoc = { ...emptyDoc(), ...d, dueDateManual:d.dueDateManual===true||!!d.dueDate };
+    formDoc = { ...emptyDoc(), ...d, type:normalizeType(d.type), dueDateManual:d.dueDateManual===true||!!d.dueDate };
     state.items = Array.isArray(d.items) ? d.items.map(x=>({ id:uid(), ...x })) : [];
     switchView("builder");
     renderBuilder();
@@ -576,7 +567,7 @@
   function resetBuilder(type=""){
     showDocumentErrors=false;
     editingDocId = null;
-    formDoc = ensureNewAdvancePaidDate({...emptyDoc(),id:uid(),type:DOC_TYPES.some(([value])=>value===type)?type:"",dueDateManual:false});
+    window.HTDocumentWorkflow?.resetEntry?.(); const requested=String(type||"").trim(); const kind=requested?normalizeType(requested):""; formDoc = ensureNewAdvancePaidDate({...emptyDoc(),id:uid(),type:DOC_TYPES.some(([value])=>value===kind)?kind:"",dueDateManual:false});
     state.items = [];
     renderBuilder();
     scheduleDraft();
@@ -605,7 +596,7 @@
     renderItems();
   }
 
-  function renderDocs(){
+  function rememberCustomerOption(){const select=$("#customerSelect"); const customer=formDoc.customer; if(!select||!customer||!customer.id) return; const id=String(customer.id); if([...select.querySelectorAll("option")].some(option=>option.value===id)) return; const option=document.createElement("option"); option.value=id; option.textContent=customer.name||"Stranka"; select.appendChild(option);} function contextualNewType(explicit){const requested=String(explicit??"").trim(); if(requested==="settlement") return "internal"; if(requested){const kind=normalizeType(requested); return DOC_TYPES.some(([value])=>value===kind)?kind:"";} const focus=state.docsFocus||""; if(focus==="settlement") return "internal"; if(focus&&focus!=="all"){const kind=normalizeType(focus); return DOC_TYPES.some(([value])=>value===kind)?kind:"";} return "";} function syncDocsAddButton(){const button=document.querySelector("#docsSub .docs-add-btn"); if(!button) return; const kind=contextualNewType(""); button.setAttribute("data-new-document", kind); button.dataset.newDocument=kind; const label=kind?"Nov "+docTypeLabel(kind):"Nov dokument"; button.title=label; button.setAttribute("aria-label", label);} function renderDocs(){const docsBody=$("#docsBody"); if(!docsBody) return; state.docs=(state.docs||[]).filter(d=>d&&typeof d==="object");
     const q = String($("#docSearch").value || "").toLowerCase();
     const ft = $("#docFilterType").value || "all";
     const fs = $("#docFilterStatus").value || "all";
@@ -615,7 +606,7 @@
       $("#docsBody").innerHTML=rows.map(s=>`<tr><td>${esc(s.createdAt?new Date(s.createdAt).toLocaleDateString("sl-SI"):s.from||"")}</td><td><span class="pill">Obračun</span></td><td><b>${esc(s.number||s.id||"")}</b></td><td>${esc(s.title||"")}</td><td>${esc((s.from||"")+" – "+(s.to||""))}</td><td><span class="pill">Shranjeno</span></td><td class="num">${money(s.totals?.total??s.totals?.gross??s.totals?.net??0)}</td><td><button class="btn" data-open-settlement="${esc(s.id)}">Pregled</button> <button class="btn" data-pdf-settlement="${esc(s.id)}">PDF</button></td></tr>`).join("")||`<tr><td colspan="8" class="muted">Ni obračunov. <button type="button" class="btn btn-primary" data-new-document="internal">+ Nov dokument</button></td></tr>`;
       return;
     }
-    let list = state.docs.slice().reverse();if(year!=='all')list=list.filter(d=>String(d.date||'').startsWith(year+'-'));
+    let list = state.docs.filter(d=>d&&typeof d==="object").slice().reverse();if(year!=='all')list=list.filter(d=>String(d.date||'').startsWith(year+'-'));
     if(state.docsFocus && state.docsFocus!=="all") list=list.filter(d=>normalizeType(d.type)===state.docsFocus);
     if(ft !== "all") list = list.filter(d => normalizeType(d.type) === ft);
     if(fs !== "all") list = list.filter(d => String(d.status || "") === fs);
@@ -627,7 +618,7 @@
       <td>${esc(d.customer?.name || "")}</td><td>${esc(d.project || "")}</td><td>${statusPill(d)}</td><td class="num"><b>${money(signForDoc(d)*toNum(d.totals?.gross))}</b></td>
       <td class="num"><button class="icon-btn" data-edit="${d.id}" title="Uredi"><i class="fa-solid fa-pen"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button>${normalizeType(d.type)!=="invoice"?`<button class="btn" data-chain="advance" data-doc="${d.id}" type="button">Avans</button>`:""}${normalizeType(d.type)==='offer'?`<button class="btn" data-chain="proforma" data-doc="${d.id}" type="button">Predračun</button>`:''}${!["invoice","credit"].includes(normalizeType(d.type))?`<button class="btn" data-chain="invoice" data-doc="${d.id}" type="button">Pretvori v račun</button>`:""}<button class="btn" data-chain="credit" data-doc="${d.id}" type="button">Dobropis</button><button class="icon-btn" data-paid="${d.id}" title="Plačano"><i class="fa-solid fa-check"></i></button></td>
     </tr>`).join(""):`<tr><td colspan="8" class="docs-empty"><b>Ni dokumentov</b><button type="button" class="btn btn-primary" id="docsEmptyNew">+ Nov dokument</button></td></tr>`;
-    $("#docsEmptyNew")?.addEventListener("click",()=>{if(state.items.some(i=>String(i.desc||"").trim())&&!confirm("Odpreš nov dokument? Trenutni osnutek bo zamenjan."))return;resetBuilder(state.docsFocus==="settlement"?"internal":state.docsFocus==="all"?"":state.docsFocus);switchView("builder");});
+    $("#docsEmptyNew")?.addEventListener("click",()=>{if(state.items.some(i=>String(i.desc||"").trim())&&!confirm("Odpreš nov dokument? Trenutni osnutek bo zamenjan."))return;resetBuilder(contextualNewType(""));switchView("builder");});
     const filtersOn=["docFilterYear","docFilterType","docFilterStatus","docFilterCustomer","docFilterProject"].some(id=>$("#"+id)&&$("#"+id).value&&$("#"+id).value!=="all");
     $("#docFiltersClear")?.classList.toggle("hidden", !filtersOn);
     $("#docSearchClear")?.classList.toggle("hidden", !String($("#docSearch")?.value||"").trim());
@@ -650,7 +641,7 @@
 
   function renderDashboard(){
     const year = currentYear(), m = currentMonth();
-    const official = state.docs.filter(d => officialStatus(d.status) && !isCancelled(d));
+    const official = state.docs.filter(d => d && officialStatus(d.status) && !isCancelled(d));
     const revenueDocs = official.filter(d => ["invoice","advance"].includes(normalizeType(d.type)));
     const netOf=d=>toNum(d.totals?.net);
     const monthRevenue = revenueDocs.filter(d => monthKey(d.date) === m).reduce((s,d)=>s+netOf(d),0);
@@ -721,7 +712,7 @@
     toast("Cena materiala shranjena.");
   }
   function renderPayments(){
-    const invoices = state.docs.filter(d=>payableDoc(d) && officialStatus(d.status) && !isCancelled(d)).sort((a,b)=>String(a.dueDate||"").localeCompare(String(b.dueDate||"")));
+    const invoices = state.docs.filter(d=>d&&payableDoc(d) && officialStatus(d.status) && !isCancelled(d)).sort((a,b)=>String(a.dueDate||"").localeCompare(String(b.dueDate||"")));
     $("#paymentsList").innerHTML = invoices.map(d=>{const payments=(state.payments||[]).filter(p=>p.docId===d.id),paid=payments.reduce((sum,p)=>sum+toNum(p.amount),0);return `<div class="list-row"><div><b>${esc(d.no || docTypeLabel(d.type))} · ${esc(d.customer?.name||"")}</b><small>Rok: ${esc(d.dueDate || "brez roka")} · ${esc(d.status||"")}</small>${payments.length?`<small>Zabeležena plačila: ${money(paid)} · preostanek: ${money(Math.max(0,toNum(d.totals?.gross)-paid))}</small>`:''}</div><div><b>${money(signForDoc(d)*toNum(d.totals?.gross))}</b> <button class="btn" data-pay="${d.id}">Plačano</button></div></div>`;}).join("") || `<div class="muted">Ni plačil.</div>`;
     $("#paymentsList").querySelectorAll("[data-pay]").forEach(b=>b.onclick=()=>markPaid(b.dataset.pay));
   }
@@ -1016,9 +1007,9 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
     window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView});
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);
-    document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder(create.dataset.newDocument || (currentView==="docs" ? (state.docsFocus==="settlement"?"internal":state.docsFocus==="all"?"":state.docsFocus) : ""));switchView('builder');scheduleDraft();}});
+    document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder(contextualNewType(create.dataset.newDocument));switchView('builder');scheduleDraft();}});
     $('#builderApplyAdvances').onclick=async()=>{try{const result=await fetchJSON('/finance/v5/advance-preview',{method:'POST',body:collectForm()});state.items=result.items;formDoc={...formDoc,advanceDocIds:result.advanceDocIds,advancesConfirmed:false};renderItems();scheduleDraft();toast('Izbrani avansi so prikazani kot ločene odbitne postavke.');}catch(e){toast(e.message,true);}};
-    window.HTV5.init({fetchJSON,toast,customers:()=>state.customers,reload:loadAll,openDocument:doc=>{editingDocId=doc.id;formDoc={...emptyDoc(),...doc};state.items=doc.items.map(i=>({...i}));if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
+    window.HTV5.init({fetchJSON,toast,customers:()=>state.customers,reload:loadAll,openDocument:doc=>{if(!doc||typeof doc!=="object")return;editingDocId=doc.id;formDoc={...emptyDoc(),...doc,type:normalizeType(doc.type)};state.items=Array.isArray(doc.items)?doc.items.filter(Boolean).map(i=>({...i})):[];if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
     window.HTDocumentWorkflow.init({fetchJSON,toast,documents:()=>state.docs,settings:()=>state.settings,chain:(id)=>chainDocument(id,'invoice'),projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
     window.HTSettlements.init({fetchJSON,toast,useItems:report=>{
       const rows=report.kind==='people'?[
@@ -1054,6 +1045,7 @@ location.replace('./index.html');
     document.querySelectorAll("#financeSidebar [data-view]").forEach(b=>b.addEventListener("click", (event)=>{
       if(event.target.closest('[data-new-document]')){event.preventDefault();return;}
       if(b.dataset.docType){state.docsFocus=b.dataset.docType; state.newDocType=b.dataset.docType==='settlement'?'internal':b.dataset.docType==='all'?'':b.dataset.docType;}
+      syncDocsAddButton();
       switchView(b.dataset.view);
     }));
     const taxControls=["builderIssuer","builderRecipient","builderCountry","builderReverse","builderHousing","builderTaxReason","builderTaxManual"];
@@ -1387,7 +1379,7 @@ function downloadName(record){
       if(tab&&!tab.closed)tab.close();
       toast("PDF ni na voljo. Prikazan je trenutni osnutek.",true);
     }
-    renderLivePreview();
+    try{renderLivePreview();}catch(error){console.error(error);const host=$("#pdfPreviewBody");if(host){host.replaceChildren();const note=document.createElement("p");note.textContent="Predogleda ni bilo mogoče prikazati.";host.appendChild(note);}}
     dialog.showModal();
   }
   function sheetNode(tag, className, text){
@@ -1405,7 +1397,7 @@ function downloadName(record){
   function renderLivePreview(){
     const host=$("#pdfPreviewBody"); if(!host) return;
     const d=collectForm();
-    const billable=state.items.filter(row=>!row.advanceDeduction);
+    const billable=(Array.isArray(state.items)?state.items:[]).filter(row=>row&&!row.advanceDeduction);
     const advanceRows=normalizeType(d.type)==='invoice'?state.items.filter(row=>row.advanceDeduction):[];
     const totals=HTFinanceCalc.documentTotals(billable);
     const payableTotals=HTFinanceCalc.invoicePayable(state.items);

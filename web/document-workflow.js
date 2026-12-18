@@ -30,7 +30,7 @@
   currentDoc=doc;
   const type=doc.type||'',definition=definitions[type];
   if(type!==lastType){generation++;lastType=type;$('builderAIQuestions').textContent='';$('builderAIProgress').textContent='';}
-  $('builderStep2').classList.toggle('hidden',!definition);if(!definition)return;
+  $('builderStep2')?.classList.toggle('hidden',!definition);if(!definition||!$('builderStep2'))return;
   const selected=doc.preparationMode==='auto'?'auto':'manual';
   document.querySelectorAll('[name="documentMode"]').forEach(r=>r.checked=r.value===selected);
   $('builderPreparationQuestions').textContent=(doc.preparationQuestions||[]).join(' ');$('preparationTitle').textContent=definition[0];$('preparationHelp').textContent=definition[1];
@@ -45,11 +45,11 @@
   $('builderDueField').classList.toggle('hidden',['credit','internal','advance'].includes(type));
   $('builderPaidField').hidden=type!=='advance';$('builderPaidField').classList.toggle('hidden',type!=='advance');document.querySelector('.builder-days')?.classList.toggle('hidden',type==='advance');
   $('builderDueLabel').textContent=type==='offer'?'Veljavnost ponudbe':'Rok plačila';
-  $('builderAdvances').closest('details').classList.toggle('hidden',type!=='invoice');
+  $('builderAdvances')?.closest('details')?.classList.toggle('hidden',type!=='invoice');
   $('builderAutomaticTitle').textContent=type==='internal'?'Obračun iz projektov ali ljudi':'Postavke iz projektnih dnevnikov';
   $('builderSettlementHistory').classList.toggle('hidden',type!=='internal');
   ['settleSave','settleExcel','settlePdf'].forEach(id=>$(id).classList.toggle('hidden',type!=='internal'));
-  window.HTSettlements.configure(type);
+  window.HTSettlements?.configure?.(type);
   $('builderSourceTitle').textContent=type==='invoice'?'Račun iz obstoječega dokumenta':type==='credit'?'Priprava iz originalnega računa':'Podlaga za avansni račun';
   $('builderAdvanceField').classList.toggle('hidden',type!=='advance');
   $('builderSourceNote').textContent=type==='invoice'?'Izberi predračun, plačani avans ali obračun. Lahko uporabiš tudi projektne dnevnike spodaj.':type==='credit'?'Prenesejo se postavke originalnega računa. Pred shranjevanjem popravi količine in opiši razlog dobropisa.':'Znesek avansa vnesi iz dejanske podlage; izbira dokumenta sama ne potrdi plačila.';
@@ -63,6 +63,7 @@
    if(advanceContext!==advancePaidContext){
     if(paidInput){if(persisted) paidInput.value=doc.paidDate||''; else if(doc.paidDate) paidInput.value=doc.paidDate;}
     advanceAmountManual=persisted&&doc.advanceAmount!=null&&doc.advanceAmount!=='';
+    if($('builderAdvanceAmount')) $('builderAdvanceAmount').value=doc.advanceAmount!=null&&doc.advanceAmount!==''?String(doc.advanceAmount):'';
     if(percentInput) percentInput.value=doc.advancePercent!=null&&doc.advancePercent!==''?String(doc.advancePercent):(persisted?'':defaultAdvancePercent());
    }
    advancePaidContext=advanceContext;
@@ -73,8 +74,14 @@
   options('builderPersonSelect',api.people().map(p=>({id:p.email,name:p.name})),'Brez izbrane osebe');$('builderPersonSelect').value=doc.personEmail||'';$('builderPersonField').classList.toggle('hidden',type!=='internal');
   if(window.HTFinanceLegal&&['invoice','proforma','advance','credit'].includes(type)) window.HTFinanceLegal.schedule();
  }
+ function resetEntry(){
+  advancePaidContext='';
+  advanceAmountManual=false;
+  ['builderAdvanceAmount','builderAdvancePercent','builderAdvancePaidDate','builderSourceSelect'].forEach(id=>{if($(id))$(id).value='';});
+  if($('builderAdvanceTax')) $('builderAdvanceTax').textContent='';
+ }
  window.HTDocumentWorkflow={
-  render,mode,
+  render,mode,resetEntry,
   setPzi(rows){options('builderPlanPzi',rows.map(p=>({id:p.id,name:p.name||'PZI'})),'Izberi PZI / popis');},
   init(config){api=config;
    ['builderSourceSelect','builderAdvanceMode'].forEach(id=>$(id).addEventListener('input',updateAdvance));
