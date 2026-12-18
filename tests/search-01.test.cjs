@@ -55,6 +55,9 @@ test('SEARCH-01 refreshes the index on save and delete and enforces access first
   fs.writeFileSync(path.join(data,'projects.json'),'[]');
   fs.writeFileSync(path.join(data,'jobs.json'),'[]');
   fs.writeFileSync(path.join(data,'finance_settings.json'),JSON.stringify({companyName:'Testno podjetje d.o.o.'}));
+  const issued={id:'issued-doc',type:'invoice',status:'Izdano',no:'1/2026',date:'2026-05-04',customer:{name:'Stranka Test'},items:[{desc:'IZDAN-SEARCH-01'}],totals:{net:10,gross:12.2,vat:2.2}};
+  const archived={id:'archived-doc',type:'invoice',status:'Osnutek',no:'',date:'2026-05-04',archived:true,pdfArchive:{status:'archived'},customer:{name:'Stranka Test'},items:[{desc:'ARHIV-SEARCH-01'}],totals:{gross:5}};
+  fs.writeFileSync(path.join(data,'finance_docs.json'),JSON.stringify([issued,archived]));
   const child=spawn(process.execPath,['server/start.cjs'],{cwd:root,env:{...process.env,PORT:String(port),DATA_DIR:data,DATA_BACKEND:'local-json',NODE_ENV:'test',RENDER:'false',JWT_SECRET:secret,FINANCE_REQUIRE_2FA:'false',HT_SANDBOX:'',V5_IMPORT_REFERENCE_CATALOG:'false',ONEDRIVE_CLIENT_ID:'',ONEDRIVE_CLIENT_SECRET:'',ONEDRIVE_REFRESH_TOKEN:'',ONEDRIVE_DRIVE_ID:'',DATABASE_URL:''},stdio:['ignore','pipe','pipe']});
   let logs='';
   child.stdout.on('data',chunk=>{logs+=chunk;});
@@ -76,7 +79,7 @@ test('SEARCH-01 refreshes the index on save and delete and enforces access first
     assert.equal((await call('','/finance/search?q=Ajax')).status,401);
     assert.equal((await call('tv@example.invalid','/finance/search?q=Ajax+kamera')).status,403);
     assert.equal((await call('delavec.a@example.invalid','/finance/search?q=Ajax+kamera')).status,403);
-    const created=await call('owner@example.invalid','/finance/docs',[bullet,dome],'PUT');
+    const created=await call('owner@example.invalid','/finance/docs',[bullet,dome,issued,archived],'PUT');
     assert.equal(created.status,200,JSON.stringify(created.data));
     const found=await call('owner@example.invalid','/finance/search?q='+encodeURIComponent('Ajax kamera'));
     assert.equal(found.status,200,JSON.stringify(found.data));
@@ -85,7 +88,7 @@ test('SEARCH-01 refreshes the index on save and delete and enforces access first
     const onlyOffer=await call('owner@example.invalid','/finance/search?q=Ajax&type=offer&status=Osnutek&dateFrom=2026-05-01&dateTo=2026-05-31');
     assert.deepEqual(onlyOffer.data.results.map(row=>row.id),['cam-dome']);
     bullet.items=[{desc:'Navaden senzor',sku:'BC-100'}];
-    const edited=await call('owner@example.invalid','/finance/docs',[bullet,dome],'PUT');
+    const edited=await call('owner@example.invalid','/finance/docs',[bullet,dome,issued,archived],'PUT');
     assert.equal(edited.status,200,JSON.stringify(edited.data));
     const afterEdit=await call('owner@example.invalid','/finance/search?q='+encodeURIComponent('Ajax kamera'));
     assert.deepEqual(afterEdit.data.results.map(row=>row.id),['cam-dome']);
@@ -94,6 +97,15 @@ test('SEARCH-01 refreshes the index on save and delete and enforces access first
     assert.equal(removed.status,200,JSON.stringify(removed.data));
     const afterDelete=await call('owner@example.invalid','/finance/search?q='+encodeURIComponent('DomeCam'));
     assert.equal(afterDelete.data.total,0);
+    const keepIssued=await call('owner@example.invalid','/finance/docs/issued-doc',undefined,'DELETE');
+    assert.equal(keepIssued.status,409);
+    const keepArchived=await call('owner@example.invalid','/finance/docs/archived-doc',undefined,'DELETE');
+    assert.equal(keepArchived.status,409);
+    const docs=await call('owner@example.invalid','/finance/docs');
+    assert.equal(docs.data.some(row=>row.id==='issued-doc'),true);
+    assert.equal(docs.data.some(row=>row.id==='archived-doc'),true);
+    assert.equal((await call('owner@example.invalid','/finance/search?q='+encodeURIComponent('IZDAN-SEARCH-01'))).data.results.some(row=>row.id==='issued-doc'),true);
+    assert.equal((await call('owner@example.invalid','/finance/search?q='+encodeURIComponent('ARHIV-SEARCH-01'))).data.results.some(row=>row.id==='archived-doc'),true);
     assert.equal((await call('owner@example.invalid','/finance/search?q=')).status,400);
     assert.equal((await call('owner@example.invalid','/finance/search?q='+encodeURIComponent('.*+?()[]'))).status,200);
   }finally{

@@ -3349,14 +3349,15 @@ app.get('/finance/search', authRequired, financeAccess, (req,res)=>{
     res.json(found);
   }catch(e){res.status(e.status||400).json({error:e.message});}
 });
-app.delete('/finance/docs/:id', authRequired, financeAccess, (req,res)=>{
+app.delete('/finance/docs/:id', authRequired, financeAccess, (req,res,next)=>withFinanceWrite(async()=>{
   if(isTvOnly(req.user)) return res.status(403).json({error:'TV_READ_ONLY'});
   const existing=(finDocs||[]).find(doc=>String(doc.id)===String(req.params.id));
   if(!existing) return res.status(404).json({error:'Dokument ne obstaja'});
+  if(documentCheck.isImmutableDocument(existing)) return res.status(409).json({error:'Izdanega ali arhiviranega dokumenta ni dovoljeno brisati.'});
   finDocs=(finDocs||[]).filter(doc=>String(doc.id)!==String(req.params.id));
   saveFinDocs();
   res.json({ok:true,id:req.params.id});
-});
+}).catch(next));
 app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanceWrite(async()=>{
   if(!Array.isArray(req.body)) return res.status(400).json({error:'Pričakovan seznam dokumentov.'});
   const incoming = normalizeFinanceDocs(req.body);
