@@ -22,7 +22,7 @@
   };
   const labels = {
     invoice:"RAČUN", proforma:"PREDRAČUN", advance:"AVANSNI RAČUN",
-    credit:"DOBROPIS", offer:"PONUDBA", internal:"INTERNI OBRAČUN"
+    credit:"DOBROPIS", offer:"PONUDBA", internal:"OBRAČUN"
   };
   const noLabels = {
     invoice:"ŠT. RAČUNA", proforma:"ŠT. PREDRAČUNA", advance:"ŠT. AVANSNEGA RAČUNA",

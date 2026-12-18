@@ -3,7 +3,7 @@
  let api,workspace={folders:[],batches:[]},batch=null,busy=false;
  const call=(path,body)=>api.fetchJSON('/finance/v5/imports'+path,{method:body===undefined?'GET':'POST',body});
  const purpose=p=>({received:'Prejeti računi',issued:'Izdani računi',catalog:'Cenik in materiali',customers:'Stranke',archive:'Drugi dokumenti',unknown:'Potreben odgovor'}[p]||p);
- const outputLabels={invoice:'Računi',offer:'Ponudbe',proforma:'Predračuni',advance:'Avansni računi',credit:'Dobropisi',internal:'Interni obračuni'};
+ const outputLabels={invoice:'Računi',offer:'Ponudbe',proforma:'Predračuni',advance:'Avansni računi',credit:'Dobropisi',internal:'Obračuni'};
  const supported=f=>/\.(pdf|xlsx|xls|csv)$/i.test(f.name);
  const folderSearches=new Map();
  const folderView=folder=>'folder-'+encodeURIComponent(folder.id);

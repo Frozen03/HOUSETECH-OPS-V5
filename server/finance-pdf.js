@@ -3,7 +3,7 @@ const {jsPDF}=require('jspdf'),autoTable=require('jspdf-autotable').autoTable;
 const {configurationQuotes, swapColumnHeaders}=require('../web/document-items');
 const upnQr=require('./upn-qr');
 const folders={invoice:'Izdani računi',proforma:'Predračuni',offer:'Ponudbe',advance:'Avansni računi',credit:'Dobropisi',internal:'Obračuni'};
-const labels={invoice:'RAČUN',proforma:'PREDRAČUN',offer:'PONUDBA',advance:'AVANSNI RAČUN',credit:'DOBROPIS',internal:'INTERNI OBRAČUN'};
+const labels={invoice:'RAČUN',proforma:'PREDRAČUN',offer:'PONUDBA',advance:'AVANSNI RAČUN',credit:'DOBROPIS',internal:'OBRAČUN'};
 const safe=s=>String(s||'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,100);
 function pdfLineNet(i){const net=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100)/100;return Number.isFinite(net)?net:0;}
 function pdfBody(d,sign,eur){
