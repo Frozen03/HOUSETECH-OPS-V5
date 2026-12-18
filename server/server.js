@@ -3805,9 +3805,13 @@ app.post('/finance/catalog/cleanup/apply',authRequired,financeAccess,(req,res)=>
 app.post('/finance/catalog/cleanup/rollback',authRequired,financeAccess,(req,res)=>{
   if(!catalogClean.isOwner(users,req.user.email))return res.status(403).json({error:'Samo Owner ali CEO lahko povrne katalog.'});
   const backupId=String(req.body&&req.body.backupId||'');
-  const backupPath=path.join(DATA_DIR,'finance-catalog-backups',backupId+'.json');
-  if(!fs.existsSync(backupPath))return res.status(404).json({error:'Varnostna kopija ne obstaja.'});
-  const backup=readJSON(backupPath,null);
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(backupId))return res.status(400).json({error:'Neveljavna varnostna kopija.'});
+  if(!(catalogCleanup.backups||[]).some(row=>row.id===backupId))return res.status(404).json({error:'Varnostna kopija ne obstaja.'});
+  const backupDir=path.resolve(DATA_DIR,'finance-catalog-backups');
+  const targetPath=path.resolve(backupDir,backupId+'.json');
+  if(!targetPath.startsWith(backupDir+path.sep))return res.status(400).json({error:'Neveljavna varnostna kopija.'});
+  if(!fs.existsSync(targetPath))return res.status(404).json({error:'Varnostna kopija ne obstaja.'});
+  const backup=readJSON(targetPath,null);
   const result=catalogClean.rollback(catalogCleanup,users,req.user.email,backup);
   if(!result.ok)return res.status(result.status).json({error:result.error});
   restoreCleanupFile(finCatalog,result.catalog,value=>{centralCatalog=value;});

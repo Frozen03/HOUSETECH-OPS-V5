@@ -113,7 +113,7 @@ function apply(store, snapshot, users, actor, mappings, hash){
   if(current!==hash)return {ok:false,status:409,error:'Načrt se ne ujema s predogledom.'};
   const plan=store.plans.find(row=>row.hash===hash&&row.status!=='applied');
   const required=requiredApprovals(users);
-  const distinct=new Set((plan&&plan.approvals||[]).map(row=>row.email));
+  const distinct=new Set((plan&&plan.approvals||[]).map(row=>row.email).filter(address=>isOwner(users, address)));
   if(!plan||distinct.size<required)return {ok:false,status:403,error:'Premalo različnih odobritev Owner ali CEO.'};
   const errors=validate(snapshot.catalog, mappings);
   if(errors.length)return {ok:false,status:400,error:errors[0]};
@@ -162,7 +162,9 @@ function rollback(store, users, actor, backup){
   if(!isOwner(users, email))return {ok:false,status:403,error:'Samo Owner ali CEO lahko povrne katalog.'};
   if(!backup||typeof backup.catalog!=='string'||typeof backup.materials!=='string'||typeof backup.docs!=='string')return {ok:false,status:400,error:'Varnostna kopija ni popolna.'};
   const digest=crypto.createHash('sha256').update(backup.catalog).update(backup.materials).update(backup.docs).digest('hex');
-  if(backup.digest&&backup.digest!==digest)return {ok:false,status:409,error:'Varnostna kopija je spremenjena.'};
+  const presented=backup.digest;
+  const digestOk=typeof presented==='string'&&presented.length===digest.length&&crypto.timingSafeEqual(Buffer.from(presented),Buffer.from(digest));
+  if(!digestOk)return {ok:false,status:409,error:'Varnostna kopija je spremenjena.'};
   audit(store,{actor:email,action:'rollback',planId:backup.planId||'',backupId:backup.id||'',counts:{}});
   return {ok:true,status:200,catalog:backup.catalog,materials:backup.materials,docs:backup.docs};
 }

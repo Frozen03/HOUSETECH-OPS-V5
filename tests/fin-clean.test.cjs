@@ -54,6 +54,8 @@ test('FIN-CLEAN only owners can approve, and cleanup preserves history',{timeout
       assert.equal(denied.status,403,email+' '+pathname+' '+JSON.stringify(denied.data));
     }
   }
+  const traversal=await api(port,secret,'owner@example.invalid','/finance/catalog/cleanup/rollback',{backupId:'../finance_catalog'});
+  assert.equal(traversal.status,400);
   const catalogBefore=fs.readFileSync(path.join(data,'finance_catalog.json'));
   const materialsBefore=fs.readFileSync(path.join(data,'materials.json'));
   const docsBefore=fs.readFileSync(path.join(data,'finance_docs.json'));
@@ -100,6 +102,14 @@ test('FIN-CLEAN only owners can approve, and cleanup preserves history',{timeout
   assert.equal(docs.find(row=>row.id==='issued').items[0].catalogId,'cat-a');
   assert.equal(docs.find(row=>row.id==='archived').items[0].refId,'cat-a');
   assert.equal(docs.find(row=>row.id==='draft').items[0].catalogId,'cat-b');
+  const backupFile=path.join(data,'finance-catalog-backups',applied.data.backupId+'.json');
+  const backupCopy=fs.readFileSync(backupFile,'utf8');
+  const stripped=JSON.parse(backupCopy);
+  delete stripped.digest;
+  fs.writeFileSync(backupFile,JSON.stringify(stripped));
+  const missingDigest=await api(port,secret,'owner@example.invalid','/finance/catalog/cleanup/rollback',{backupId:applied.data.backupId});
+  assert.equal(missingDigest.status,409);
+  fs.writeFileSync(backupFile,backupCopy);
   const restored=await api(port,secret,'owner@example.invalid','/finance/catalog/cleanup/rollback',{backupId:applied.data.backupId});
   assert.equal(restored.status,200,JSON.stringify(restored.data));
   assert.equal(fs.readFileSync(path.join(data,'finance_catalog.json')).equals(catalogBefore),true);
@@ -117,6 +127,27 @@ test('FIN-CLEAN one owner can approve the cleanup alone',{timeout:90000},async t
   assert.equal(approved.data.ready,true);
   const applied=await api(port,secret,'owner@example.invalid','/finance/catalog/cleanup/apply',{mappings:mapping,planHash:preview.data.planHash});
   assert.equal(applied.status,200,JSON.stringify(applied.data));
+});
+
+test('FIN-CLEAN a demoted approver no longer counts toward the owner quorum',{timeout:90000},async t=>{
+  const {secret,port}=await boot(t,{
+    'owner@example.invalid':{roles:['Owner']},
+    'ceo@example.invalid':{roles:['CEO'],name:'Ceo'},
+    'second@example.invalid':{roles:['CEO'],name:'Second'}
+  });
+  const mapping=[{fromId:'cat-a',toId:'cat-b'}];
+  const preview=await api(port,secret,'owner@example.invalid','/finance/catalog/cleanup/preview',{mappings:mapping});
+  assert.equal(preview.status,200,JSON.stringify(preview.data));
+  assert.equal(preview.data.requiredApprovals,2);
+  const ownerToken=jwt.sign({sub:'owner@example.invalid',scope:'access',ver:0},secret,{expiresIn:'5m',algorithm:'HS256'});
+  const approved=await api(port,secret,'owner@example.invalid','/finance/catalog/cleanup/approve',{mappings:mapping,planHash:preview.data.planHash});
+  const second=await api(port,secret,'ceo@example.invalid','/finance/catalog/cleanup/approve',{mappings:mapping,planHash:preview.data.planHash});
+  assert.equal(approved.status,200);
+  assert.equal(second.data.ready,true);
+  const demote=await fetch('http://127.0.0.1:'+port+'/users/'+encodeURIComponent('ceo@example.invalid'),{method:'PATCH',headers:{Authorization:'Bearer '+ownerToken,'Content-Type':'application/json'},body:JSON.stringify({roles:['zaposlen']})});
+  assert.equal(demote.status,200,JSON.stringify(await demote.clone().json()));
+  const blocked=await api(port,secret,'owner@example.invalid','/finance/catalog/cleanup/apply',{mappings:mapping,planHash:preview.data.planHash});
+  assert.equal(blocked.status,403,JSON.stringify(blocked.data));
 });
 
 test('FIN-CLEAN cleanup controls stay on textContent',()=>{
