@@ -67,9 +67,17 @@ test('OBR-04 profiles redact excluded data and groups reconcile', async()=>{
   absent(externalText, ['7.13', '8.17', HIDDEN, FIXED, 'margin', 'purchaseTotal', 'purchaseUnit']);
   assert.equal(external.notes, NOTE);
   assert.equal(externalText.includes('Delavec B'), true);
-  const hidden=profiles.project(doc,{profile:'external'});
+  const shared=compile({mode:'people',periodFrom:'2026-05-01',periodTo:'2026-05-31',hours:[
+    {person:'Delavec A',personEmail:'a1@example.invalid',hours:1,purchaseUnit:1,saleUnit:2,description:'VRSTICA-A1'},
+    {person:'Delavec A',personEmail:'a2@example.invalid',hours:1,purchaseUnit:1,saleUnit:3,description:'VRSTICA-A2'}
+  ]});
+  const onlyA1=profiles.project(shared,{profile:'individual',person:{email:'a1@example.invalid',name:'Delavec A'}});
+  assert.equal(onlyA1.hours.length,1);
+  assert.equal(onlyA1.hours[0].personEmail,'a1@example.invalid');
+  absent(JSON.stringify(onlyA1), ['VRSTICA-A2','a2@example.invalid']);
+  const hidden=profiles.project({...doc,createdBy:'owner@example.invalid',updatedBy:'racun@example.invalid',lockedBy:'owner@example.invalid'},{profile:'external'});
   const hiddenText=JSON.stringify(hidden);
-  absent(hiddenText, ['Delavec A', 'Delavec B', NOTE, HIDDEN, FIXED, '7.13', '8.17', 'margin', 'purchase']);
+  absent(hiddenText, ['Delavec A', 'Delavec B', NOTE, HIDDEN, FIXED, '7.13', '8.17', 'margin', 'purchase', 'createdBy', 'updatedBy', 'lockedBy', 'owner@example.invalid', 'racun@example.invalid']);
   const ceoFile=await rendered(ceo);
   assert.equal(ceoFile.pdf.includes(NOTE), true);
   assert.equal(ceoFile.pdf.includes('Delavec B'), true);
@@ -111,7 +119,8 @@ test('OBR-04 profile routes keep excluded data out of files and leave the source
   fs.writeFileSync(path.join(data,'users.json'), JSON.stringify({
     'owner@example.invalid':{roles:['Owner'], name:'Owner'},
     'racun@example.invalid':{roles:['racunovodja'], name:'Racun'},
-    'delavec.a@example.invalid':{roles:['zaposlen'], name:'Delavec A'}
+    'delavec.a@example.invalid':{roles:['zaposlen'], name:'Delavec A'},
+    'tv@example.invalid':{roles:['TV zaslon'], name:'TV'}
   }));
   fs.writeFileSync(path.join(data,'projects.json'), '[]');
   fs.writeFileSync(path.join(data,'finance_settings.json'), JSON.stringify({companyName:'Testno podjetje d.o.o.', address:'Testna 1', post:'1000 Ljubljana'}));
@@ -143,6 +152,9 @@ test('OBR-04 profile routes keep excluded data out of files and leave the source
     const beforeJobs=fs.readFileSync(jobsFile);
     assert.equal((await call('racun@example.invalid','/finance/settlement-editor/'+id+'/view?profile=ceo')).status,403);
     assert.equal((await call('delavec.a@example.invalid','/finance/settlement-editor/'+id+'/view?profile=ceo')).status,403);
+    assert.equal((await call('delavec.a@example.invalid','/finance/settlement-editor/'+id+'/view?profile=accounting')).status,403);
+    assert.equal((await call('delavec.a@example.invalid','/finance/settlement-editor/'+id+'/excel?profile=external')).status,403);
+    assert.equal((await call('tv@example.invalid','/finance/settlement-editor/'+id+'/view?profile=individual')).status,403);
     assert.equal((await call('owner@example.invalid','/finance/settlement-editor/'+id+'/view?profile=secret')).status,400);
     assert.equal((await call('owner@example.invalid','/finance/settlement-editor/'+id+'/view?profile=ceo&groupBy=nope')).status,400);
     const own=await call('delavec.a@example.invalid','/finance/settlement-editor/'+id+'/view?profile=individual&personEmail=delavec.b@example.invalid');
@@ -155,6 +167,9 @@ test('OBR-04 profile routes keep excluded data out of files and leave the source
     const sheet=await call('owner@example.invalid','/finance/settlement-editor/'+id+'/excel?profile=individual&personEmail=delavec.a@example.invalid');
     assert.equal(sheet.status,200);
     absent(sheet.buffer.toString('utf8'), ['Delavec B', HIDDEN, NOTE, '7.13']);
+    const externalView=await call('owner@example.invalid','/finance/settlement-editor/'+id+'/view?profile=external');
+    assert.equal(externalView.status,200);
+    absent(JSON.stringify(externalView.data), ['createdBy','updatedBy','lockedBy','owner@example.invalid']);
     const preview=await call('owner@example.invalid','/finance/settlement-editor/'+id+'/pdf?profile=external');
     assert.equal(preview.status,200);
     const parser=new PDFParse({data:preview.buffer});
@@ -175,6 +190,43 @@ test('OBR-04 profile routes keep excluded data out of files and leave the source
     assert.equal(full.data.notes,NOTE);
     assert.deepEqual(fs.readFileSync(path.join(data,'finance_settlement_editor.json')), beforeSettlement);
     assert.deepEqual(fs.readFileSync(jobsFile), beforeJobs);
+  }finally{
+    child.kill();
+    await new Promise(resolve=>child.exitCode!==null?resolve():child.once('exit',resolve));
+    fs.rmSync(data,{recursive:true,force:true});
+  }
+});
+test('OBR-04 finance profiles keep the 2FA gate when a profile is requested', {timeout:90000}, async()=>{
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'obr04-2fa-'));
+  const secret='synthetic-obr04-2fa-secret-1234567890';
+  const port=await new Promise((resolve,reject)=>{const listener=net.createServer();listener.once('error',reject);listener.listen(0,'127.0.0.1',()=>{const assigned=listener.address().port;listener.close(()=>resolve(assigned));});});
+  fs.writeFileSync(path.join(data,'users.json'), JSON.stringify({'owner@example.invalid':{roles:['Owner'], name:'Owner'}}));
+  fs.writeFileSync(path.join(data,'projects.json'), '[]');
+  fs.writeFileSync(path.join(data,'jobs.json'), '[]');
+  fs.writeFileSync(path.join(data,'finance_settings.json'), JSON.stringify({companyName:'Testno podjetje d.o.o.'}));
+  const child=spawn(process.execPath,['server/start.cjs'],{cwd:root,env:{...process.env,PORT:String(port),DATA_DIR:data,DATA_BACKEND:'local-json',NODE_ENV:'test',RENDER:'false',JWT_SECRET:secret,FINANCE_REQUIRE_2FA:'true',HT_SANDBOX:'',V5_IMPORT_REFERENCE_CATALOG:'false',ONEDRIVE_CLIENT_ID:'',ONEDRIVE_CLIENT_SECRET:'',ONEDRIVE_REFRESH_TOKEN:'',ONEDRIVE_DRIVE_ID:'',DATABASE_URL:''},stdio:['ignore','pipe','pipe']});
+  let logs='';
+  child.stdout.on('data',chunk=>{logs+=chunk;});
+  child.stderr.on('data',chunk=>{logs+=chunk;});
+  try{
+    await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Server startup timed out\n'+logs)),25000);child.stdout.on('data',chunk=>{if(String(chunk).includes('Server running')){clearTimeout(timer);resolve();}});child.once('exit',code=>{clearTimeout(timer);reject(new Error('Server exited '+code+'\n'+logs));});});
+    const access=jwt.sign({sub:'owner@example.invalid',scope:'access',ver:0},secret,{expiresIn:'5m',algorithm:'HS256'});
+    const finance=jwt.sign({sub:'owner@example.invalid',scope:'finance',ver:0},secret,{expiresIn:'5m',algorithm:'HS256'});
+    async function call(url, withFinance){
+      const headers={Authorization:'Bearer '+access};
+      if(withFinance) headers['X-Finance-Token']=finance;
+      const response=await fetch('http://127.0.0.1:'+port+url,{headers});
+      return response.status;
+    }
+    const body={mode:'custom',periodFrom:'2026-05-01',periodTo:'2026-05-31',hours:[{person:'Delavec A',personEmail:'delavec.a@example.invalid',hours:1,purchaseUnit:1,saleUnit:2}]};
+    const created=await fetch('http://127.0.0.1:'+port+'/finance/settlement-editor',{method:'POST',headers:{Authorization:'Bearer '+access,'X-Finance-Token':finance,'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const saved=await created.json();
+    assert.equal(created.status,201,JSON.stringify(saved));
+    const id=saved.id;
+    for(const profile of ['ceo','accounting','external']) assert.equal(await call('/finance/settlement-editor/'+id+'/view?profile='+profile, false),401);
+    assert.equal(await call('/finance/settlement-editor/'+id+'/pdf?profile=external', false),401);
+    assert.equal(await call('/finance/settlement-editor/'+id+'/view?profile=individual&personEmail=delavec.a@example.invalid', false),401);
+    assert.equal(await call('/finance/settlement-editor/'+id+'/view?profile=ceo', true),200);
   }finally{
     child.kill();
     await new Promise(resolve=>child.exitCode!==null?resolve():child.once('exit',resolve));

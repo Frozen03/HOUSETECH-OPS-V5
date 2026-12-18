@@ -42,7 +42,7 @@ function matches(row, target) {
   const rowEmail = String(row.personEmail || row.email || '').trim().toLowerCase();
   const rowName = String(row.person || row.name || '').trim();
   const rowId = String(row.personId || '').trim();
-  if (email && rowEmail && rowEmail === email) return true;
+  if (email && rowEmail) return rowEmail === email;
   if (id && rowId && rowId === id) return true;
   if (name && rowName && rowName === name) return true;
   return false;
@@ -150,6 +150,11 @@ function project(record, options) {
     delete view.totals.purchaseTotal;
   }
   if (!visibility.spread) delete view.totals.margin;
+  if (profile === 'external') {
+    delete view.createdBy;
+    delete view.updatedBy;
+    delete view.lockedBy;
+  }
   view.groups = groupsOf(view, groupBy);
   view.profile = profile;
   view.groupBy = groupBy;

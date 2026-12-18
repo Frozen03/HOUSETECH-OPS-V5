@@ -3644,13 +3644,23 @@ function profileOptions(req){
 }
 function profileAccess(req,res,next){
   try{
+    if(isTvOnly(req.user)) return res.status(403).json({error:'TV_READ_ONLY'});
     const profile=settlementProfiles.normalizeProfile(req.query.profile);
-    if(profile==='ceo'&&!settlementIsCeo(req.user)) return res.status(403).json({error:'PROFILE_DENIED'});
-    if(!settlementIsFinance(req.user)&&profile!=='individual') return res.status(403).json({error:'PROFILE_DENIED'});
-    if(!settlementIsFinance(req.user)) req.forceSettlementPerson={email:req.user.email,name:users[req.user.email]?.name||req.user.email};
     if(req.query.groupBy) settlementProfiles.normalizeGroup(req.query.groupBy);
-    next();
-  }catch(e){res.status(e.status||400).json({error:e.message});}
+    const self=String(req.user.email||'').trim().toLowerCase();
+    const requested=String(req.query.personEmail||'').trim().toLowerCase();
+    const otherPerson=(requested&&requested!==self)||(!requested&&!!(String(req.query.personName||'').trim()||String(req.query.personId||'').trim()));
+    const financeUser=settlementIsFinance(req.user);
+    const needsFinance=profile!=='individual'||(financeUser&&otherPerson);
+    const proceed=()=>{
+      if(profile==='ceo'&&!settlementIsCeo(req.user)) return res.status(403).json({error:'PROFILE_DENIED'});
+      if(!financeUser&&profile!=='individual') return res.status(403).json({error:'PROFILE_DENIED'});
+      if(!financeUser) req.forceSettlementPerson={email:req.user.email,name:users[req.user.email]?.name||req.user.email};
+      next();
+    };
+    if(needsFinance) return financeAccess(req,res,proceed);
+    return proceed();
+  }catch(e){if(!res.headersSent)res.status(e.status||400).json({error:e.message});}
 }
 function editorExportAccess(req,res,next){return req.query.profile?profileAccess(req,res,next):financeAccess(req,res,next);}
 function editorCompany(){return {name:finSettings.companyName||'HOUSETECH',address:finSettings.address||'',post:finSettings.post||'',vat:finSettings.companyVat||'',email:finSettings.email||''};}
