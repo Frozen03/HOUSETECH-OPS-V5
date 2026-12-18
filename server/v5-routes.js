@@ -3,6 +3,7 @@ const core=require('./v5-core'),documents=require('./v5-documents');
 const legalAdvisory=require('./legal/advisory');
 const documentCheck=require('./legal/document-check');
 const payrollReview=require('./legal/payroll-review');
+const legalSnapshot=require('./legal/snapshot');
 module.exports=function installV5(app,c){
  const router=express.Router(),file=path.join(c.dataDir,'v5-workspace.json');
  let space=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):({pzi:[],meetings:[],recipes:[],plans:[],resources:{workers:{},locations:{}},catalogReviews:[]});
@@ -259,6 +260,26 @@ module.exports=function installV5(app,c){
   const plan={id:crypto.randomUUID(),...core.planTeams({tasks,workers,days,existing:c.bookings(days,config.locations||{}),maxDistanceKm:Number(req.body.maxDistanceKm)||40}),days,maxDistanceKm:Number(req.body.maxDistanceKm)||40,usedAI:false,automaticDays:!req.body.days?.length,createdAt:Date.now(),status:'predlog'};await c.storage.exclusive(()=>{space.plans.push(plan);save();});res.json(plan);
  }));
  router.post('/plan/:id/confirm',(req,res,next)=>{if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);next();},wrap(async(req,res)=>{const plan=space.plans.find(p=>p.id===req.params.id);if(!plan)throw new Error('Plan ne obstaja.');if(plan.status==='potrjen')return res.json(plan);if(req.body.confirmed!==true)throw new Error('Potrdi plan.');c.savePlan(plan.assignments,space.resources,plan.maxDistanceKm||40);plan.status='potrjen';plan.confirmedBy=req.user.email;save();res.json(plan);}));
+ const legalRouter=express.Router();
+ legalRouter.use(c.auth);
+ legalRouter.use((req,res,next)=>{
+  if(legalSnapshot.canReadCompliance(req.user))return next();
+  return res.status(403).json({error:'Ni dovoljenja'});
+ });
+ legalRouter.get('/compliance',(req,res)=>{
+  res.json(legalSnapshot.getComplianceOverview());
+ });
+ legalRouter.post('/snapshot/verify',(req,res)=>{
+  try{
+   const body=req.body;
+   const record=body&&typeof body==='object'&&!Array.isArray(body)&&Object.hasOwn(body,'snapshot')?body.snapshot:undefined;
+   res.json(legalSnapshot.verifySnapshot(record));
+  }catch{
+   res.json({ok:false,valid:false,reason:'verification-failed',errors:['unhandled']});
+  }
+ });
+ app.use('/legal',legalRouter);
+ app.use('/finance/v5/legal',legalRouter);
  app.use('/finance/v5',router);
  require('./v5-inbound-routes')(app,c);
 };

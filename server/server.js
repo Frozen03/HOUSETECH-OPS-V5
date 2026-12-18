@@ -3221,6 +3221,7 @@ const saveFinDocs = () => writeJSON(FIN.docs, finDocs);
 const financePdfLib=require('./finance-pdf');const financePdf=financePdfLib.create({dataDir:DATA_DIR,webDir:WEB_DIR,drive:driveArchive});
 const upnQr=require('./upn-qr');
 const documentCheck=require('./legal/document-check');
+const legalSnapshot=require('./legal/snapshot');
 async function archiveFinancePdf(kind,record){try{return await financePdf.prepare(kind,record);}catch(e){record.pdfArchive={status:'error',error:e.message};return null;}}
 const saveFinSettings = () => writeJSON(FIN.settings, finSettings);
 const saveFinTransactions = () => writeJSON(FIN.transactions, finTransactions);
@@ -3359,6 +3360,10 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
         const status=d.status,paidDate=d.paidDate;Object.assign(d,structuredClone(old),{status,paidDate:paidDate??old.paidDate});
         d.items=old.items;d.totals=old.totals;d.settingsSnapshot=old.settingsSnapshot;d.priceSnapshot=old.priceSnapshot;d.sourceKey=old.sourceKey;d.advanceDocIds=old.advanceDocIds;d.taxManualReview=old.taxManualReview;d.taxProfile=old.taxProfile;d.ddvClause=old.ddvClause;
       } else d.no=old.no;
+      if(documentCheck.isImmutableDocument(old)){
+        if(Object.hasOwn(old,'legalSnapshot'))d.legalSnapshot=old.legalSnapshot;
+        else delete d.legalSnapshot;
+      }
     } else if(String(d.status||'').toLowerCase()!=='osnutek'){
       const fieldErrors=require('../web/finance-calc').issueFieldErrors(d);
       if(fieldErrors.length)return res.status(400).json({error:fieldErrors[0]});
@@ -3387,13 +3392,15 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
       if(d.external===true) continue;
       const year=finDocYear(d);if(!year)return res.status(400).json({error:'Neveljaven datum dokumenta.'});
       const type=normalizeFinDocType(d.type),prefix=FIN_DOC_SERIES[type]||'';
+      const wasFresh=freshIssue.has(d.id);
       d.no=formatFinDocNo(type, maxSeriesSeq(incoming, prefix, year, freshIssue)+1, year);
       freshIssue.delete(d.id);
       const legalBlock=documentCheck.financeIssueGate(d);
       if(legalBlock)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Dokumenta ni dovoljeno izdati.',documentCheck:legalBlock});
+      if(wasFresh)d.legalSnapshot=legalSnapshot.createDocumentSnapshot(d, documentCheck.checkDocument(d,{purpose:'finance-issue'}));
     }
   }
-  for(const d of incoming)if(finDocDraft(d))d.no='';
+  for(const d of incoming)if(finDocDraft(d)){d.no='';delete d.legalSnapshot;}
   const issuedNumbers=new Set();
   for(const d of incoming){
     if(d.external===true||finDocDraft(d)) continue;
