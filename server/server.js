@@ -3466,21 +3466,24 @@ function payrollSettingsPayload(user){
   return {payroll:payrollSettings.present(payroll),access:payrollSettings.accessFor(user,payroll),membersDirectory:payrollSettings.directory(users)};
 }
 app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(payrollSettings.redactFinanceSettings(finSettings||{}, req.user)));
-app.put("/finance/settings", authRequired, financeAccess, (req,res)=>{
-  const body=req.body;
-  const plain=body&&typeof body==="object"&&!Array.isArray(body);
-  if(plain&&payrollSettings.payrollPayloadDiffers(body, finSettings&&finSettings.payroll))return res.status(403).json({error:'PAYROLL_SETTINGS_FORBIDDEN'});
-  const preserved=finSettings&&finSettings.payroll;
-  finSettings=plain||Array.isArray(body)?body:{};
-  if(plain){
-    if(preserved===undefined)delete finSettings.payroll;
-    else finSettings.payroll=preserved;
-  }
-  syncFinanceCountersFromDocs();
-  if(plain&&body.hourlyRate!==undefined){const c=centralCatalog.items.find(x=>x.defaultWorkRate);if(c){const price=parseMoneySI(body.hourlyRate);if(Number.isFinite(price)&&price>=0){if(c.activePrice!==price)c.priceHistory.push({at:Date.now(),price:c.activePrice,source:'previous-default-rate'});c.activePrice=price;const service=finServices.find(s=>s.id===c.serviceId);if(service)service.price=price;saveCatalog();saveFinServices();}}}
-  saveFinSettings();
-  res.json(plain?payrollSettings.redactFinanceSettings(finSettings, req.user):finSettings);
+app.use((err,req,res,next)=>{
+  if(req.method==='PUT'&&req.path==='/finance/settings'&&err&&err.type==='entity.parse.failed'&&typeof err.body==='string'&&!/^\s*[{[]/.test(err.body))return res.status(400).json({error:'INVALID_FINANCE_SETTINGS'});
+  next(err);
 });
+app.put("/finance/settings", authRequired, financeAccess, (req,res,next)=>withFinanceWrite(()=>{
+  const body=req.body;
+  const plain=!!body&&typeof body==="object"&&!Array.isArray(body);
+  if(!plain)return res.status(400).json({error:'INVALID_FINANCE_SETTINGS'});
+  if(payrollSettings.payrollPayloadDiffers(body, finSettings&&finSettings.payroll))return res.status(403).json({error:'PAYROLL_SETTINGS_FORBIDDEN'});
+  const preserved=finSettings&&finSettings.payroll;
+  finSettings=body;
+  if(preserved===undefined)delete finSettings.payroll;
+  else finSettings.payroll=preserved;
+  syncFinanceCountersFromDocs();
+  if(body.hourlyRate!==undefined){const c=centralCatalog.items.find(x=>x.defaultWorkRate);if(c){const price=parseMoneySI(body.hourlyRate);if(Number.isFinite(price)&&price>=0){if(c.activePrice!==price)c.priceHistory.push({at:Date.now(),price:c.activePrice,source:'previous-default-rate'});c.activePrice=price;const service=finServices.find(s=>s.id===c.serviceId);if(service)service.price=price;saveCatalog();saveFinServices();}}}
+  saveFinSettings();
+  res.json(payrollSettings.redactFinanceSettings(finSettings, req.user));
+}).catch(next));
 app.get('/manager/payroll-settings', authRequired, managerPayrollGuard('read'), (req,res)=>{
   res.json(payrollSettingsPayload(req.user));
 });

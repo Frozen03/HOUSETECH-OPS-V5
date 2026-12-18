@@ -459,6 +459,15 @@ test('manager payroll API enforces RBAC, redaction, audit keys, and read-only pr
   assert.equal(Object.hasOwn(financeKeep.data, 'payroll'), false);
   assert.equal(JSON.stringify(payrollOnDisk()), payrollBefore);
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'finance_settings.json'), 'utf8')).companyName, 'TEST COMPANY 3');
+  const payrollBeforeNonObject = JSON.stringify(payrollOnDisk());
+  const settingsBeforeNonObject = fs.readFileSync(path.join(data, 'finance_settings.json'), 'utf8');
+  for (const body of [[], null]) {
+    const rejected = await call(emails.finance, 'PUT', '/finance/settings', body, true);
+    assert.equal(rejected.status, 400, JSON.stringify(body) + ' ' + rejected.text);
+    assert.deepEqual(rejected.data, {error: 'INVALID_FINANCE_SETTINGS'});
+    assert.equal(JSON.stringify(payrollOnDisk()), payrollBeforeNonObject);
+    assert.equal(fs.readFileSync(path.join(data, 'finance_settings.json'), 'utf8'), settingsBeforeNonObject);
+  }
 
   const readPermission = await call(emails.owner, 'PUT', '/manager/payroll-settings', {permissions: {accountant: 'read'}}, true);
   assert.equal(readPermission.status, 200, readPermission.text);
