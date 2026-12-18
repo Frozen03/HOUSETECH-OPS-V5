@@ -2,7 +2,10 @@
 
 const engine = require('./engine');
 const advisory = require('./advisory');
-const siPack = require('./si-2026.json');
+const {loadPackForJurisdiction, resolveLegalScope} = require('./registry');
+const siLoaded = loadPackForJurisdiction('SI');
+if (!siLoaded.ok || !Array.isArray(siLoaded.rules)) throw new Error('SI jurisdiction pack is not available');
+const siPack = siLoaded.rules;
 
 const RULE_VERSION = engine.RULE_VERSION;
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -99,7 +102,8 @@ const FINANCE_HARD = new Set([
   'late-interest-override',
   'advance-amount-mismatch',
   'advance-payment-after-issue',
-  'rate-regime-mismatch'
+  'rate-regime-mismatch',
+  'non-eur-currency-unverified'
 ]);
 const ENFORCE_EXTRA = new Set([
   'credit-note-original',
@@ -189,7 +193,8 @@ const BLOCKER_TEXT = new Map([
   ['late-interest-unlisted', 'Zamudnih obresti ni mogoče potrditi, ker paket SI-2026 ne vsebuje odobrenega pravila SI-late-interest-2026 (ZPOMK-1).'],
   ['late-interest-override', 'Navedena višina zamudnih obresti ni v odobrenem pravilu paketa SI-2026.'],
   ['company-cannot-issue', 'Interna politika podjetja ne more nadomestiti zakona.'],
-  ['conflict', 'Spor med pravili iste ravni.']
+  ['conflict', 'Spor med pravili iste ravni.'],
+  ['non-eur-currency-unverified', 'Valuta ni EUR. Pretvorba v eure ni preverjena, zato izdaja ni dovoljena.']
 ]);
 const WARNING_TEXT = new Map([
   ['proforma-non-fiscal', 'Predračun ni davčni račun. Fiskalizacija in sklic SI00 nista pogoj za predogled.'],
@@ -295,11 +300,20 @@ function kindOf(document) {
 }
 
 function jurisdictionOf(document) {
+  const tax = own(document, 'taxJurisdiction');
+  const direct = own(document, 'jurisdiction');
+  if (typeof tax === 'string' && tax.length > 0 && typeof direct === 'string' && direct.length > 0 && tax !== direct) {
+    return {code: null, explicit: true, invalid: true};
+  }
+  if (typeof tax === 'string' && tax.length > 0 && (typeof direct !== 'string' || direct.length === 0)) {
+    if (/^[A-Z]{2}$/.test(tax)) return {code: tax, explicit: true};
+    return {code: null, explicit: true, invalid: true};
+  }
   const profile = own(document, 'taxProfile');
   const customer = own(document, 'customer');
   const context = own(document, 'context');
   const candidates = [
-    own(document, 'jurisdiction'),
+    direct,
     own(profile, 'country'),
     own(customer, 'country'),
     own(context, 'customerCountry')
@@ -311,6 +325,12 @@ function jurisdictionOf(document) {
     return {code: null, explicit: true, invalid: true};
   }
   return {code: 'SI', explicit: false};
+}
+
+function readProvided(document, options, key) {
+  if (isPlain(options) && hasOwn(options, key)) return {present: true, value: own(options, key)};
+  if (hasOwn(document, key)) return {present: true, value: own(document, key)};
+  return {present: false, value: undefined};
 }
 
 function dateOf(document) {
@@ -704,13 +724,37 @@ function checkDocument(document, options) {
   const warnings = [];
   const seen = new Set();
   const input = isPlain(document) ? document : {};
-  const jurisdiction = jurisdictionOf(input);
+  const detected = jurisdictionOf(input);
+  const company = readProvided(input, options, 'companyId');
+  const currency = readProvided(input, options, 'currency');
+  const language = readProvided(input, options, 'language');
+  const profiles = readProvided(input, options, 'companyProfiles');
+  const optionTax = readProvided(input, options, 'taxJurisdiction');
+  const optionJurisdiction = readProvided(input, options, 'jurisdiction');
+  const scopeInput = {};
+  if (optionTax.present) scopeInput.taxJurisdiction = optionTax.value;
+  else if (hasOwn(input, 'taxJurisdiction')) scopeInput.taxJurisdiction = own(input, 'taxJurisdiction');
+  if (optionJurisdiction.present) scopeInput.jurisdiction = optionJurisdiction.value;
+  else if (detected.invalid) scopeInput.jurisdiction = 'XX';
+  else if (detected.explicit && detected.code) scopeInput.jurisdiction = detected.code;
+  else if (!company.present && !profiles.present) scopeInput.jurisdiction = 'SI';
+  if (company.present) scopeInput.companyId = company.value;
+  if (profiles.present) scopeInput.companyProfiles = profiles.value;
+  if (currency.present) scopeInput.currency = currency.value;
+  if (language.present) scopeInput.language = language.value;
+  const scope = resolveLegalScope(scopeInput);
+  const jurisdictionCode = !detected.invalid && typeof scope.jurisdiction === 'string' && /^[A-Z]{2}$/.test(scope.jurisdiction)
+    ? scope.jurisdiction
+    : detected.code;
   const date = dateOf(input);
   const documentKind = kindOf(input);
 
-  if (jurisdiction.invalid || (jurisdiction.explicit && jurisdiction.code && jurisdiction.code !== 'SI')) {
+  if (detected.invalid || (jurisdictionCode && jurisdictionCode !== 'SI') || scope.supported !== true) {
     pushCode(blockers, seen, 'foreign-jurisdiction');
     pushCode(blockers, seen, 'unsupported-jurisdiction');
+  }
+  if (scope.blockers.indexOf('non-eur-currency-unverified') !== -1) {
+    pushCode(blockers, seen, 'non-eur-currency-unverified');
   }
   if (!isIsoDate(date)) pushCode(blockers, seen, 'invalid-date');
   if (!documentKind) pushCode(blockers, seen, 'unknown-document-kind');
@@ -744,13 +788,18 @@ function checkDocument(document, options) {
   let evaluated = null;
   if (usable.length > 0 && documentKind && isIsoDate(date)) {
     try {
-      evaluated = engine.evaluateTaxRule({
-        jurisdiction: jurisdiction.code || 'XX',
+      const engineQuery = {
+        jurisdiction: jurisdictionCode || 'XX',
         date,
         documentKind,
         lines: usable.map(line => ({regime: line.regime, rateBps: line.rateBps, netCents: line.netCents})),
         context
-      });
+      };
+      if (currency.present) engineQuery.currency = currency.value;
+      if (language.present) engineQuery.language = language.value;
+      if (company.present) engineQuery.companyId = company.value;
+      if (profiles.present) engineQuery.companyProfiles = profiles.value;
+      evaluated = engine.evaluateTaxRule(engineQuery);
     } catch {
       evaluated = null;
     }
@@ -837,11 +886,16 @@ function checkDocument(document, options) {
 
   let legalAdvisory;
   try {
-    legalAdvisory = advisory.legalContext(advisoryKind(documentKind, prepared, jurisdiction.code), {
-      jurisdiction: jurisdiction.code || 'SI',
+    const advisoryOptions = {
+      jurisdiction: jurisdictionCode || 'XX',
       date,
       context
-    });
+    };
+    if (currency.present) advisoryOptions.currency = currency.value;
+    if (language.present) advisoryOptions.language = language.value;
+    if (company.present) advisoryOptions.companyId = company.value;
+    if (profiles.present) advisoryOptions.companyProfiles = profiles.value;
+    legalAdvisory = advisory.legalContext(advisoryKind(documentKind, prepared, jurisdictionCode), advisoryOptions);
   } catch {
     legalAdvisory = closedAdvisory();
   }
@@ -861,11 +915,11 @@ function checkDocument(document, options) {
     informativeVatCents: computed.informativeVatCents
   } : emptyTotals();
   const canIssue = blockers.length === 0 && evaluated && evaluated.canIssue === true && legalAdvisory && legalAdvisory.canIssue === true;
-  return deepFreeze({
+  const result = {
     ok: canIssue === true,
     canIssue: canIssue === true,
     requiresReview: canIssue !== true,
-    jurisdiction: jurisdiction.code,
+    jurisdiction: jurisdictionCode,
     date: isIsoDate(date) ? date : null,
     documentKind,
     blockers,
@@ -875,7 +929,11 @@ function checkDocument(document, options) {
     totalsByRate: computed ? computed.buckets : [],
     totals,
     advisory: legalAdvisory || closedAdvisory()
-  });
+  };
+  if (company.present) result.companyId = scope.companyId;
+  if (currency.present) result.currency = scope.currency;
+  if (language.present) result.language = scope.language;
+  return deepFreeze(result);
 }
 
 function refusal(code, result) {
@@ -906,7 +964,7 @@ function financeIssueGate(document) {
   }
   const blockers = check.blockers.filter(item => FINANCE_HARD.has(item.code) || (enforce && ENFORCE_EXTRA.has(item.code))).concat(extra);
   if (blockers.length === 0) return null;
-  return deepFreeze({
+  const gated = {
     ok: false,
     canIssue: false,
     requiresReview: true,
@@ -920,7 +978,11 @@ function financeIssueGate(document) {
     totalsByRate: check.totalsByRate,
     totals: check.totals,
     advisory: check.advisory
-  });
+  };
+  if (hasOwn(check, 'companyId')) gated.companyId = check.companyId;
+  if (hasOwn(check, 'currency')) gated.currency = check.currency;
+  if (hasOwn(check, 'language')) gated.language = check.language;
+  return deepFreeze(gated);
 }
 
 module.exports = {

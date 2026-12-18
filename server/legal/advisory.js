@@ -2,10 +2,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const {createRegistry} = require('./registry');
+const {createRegistry, loadPackForJurisdiction, resolveLegalScope} = require('./registry');
 const engine = require('./engine');
 const jurisdictions = require('./jurisdictions.json');
-const siPack = require('./si-2026.json');
+const siLoaded = loadPackForJurisdiction('SI');
+if (!siLoaded.ok || !Array.isArray(siLoaded.rules)) throw new Error('SI jurisdiction pack is not available');
+const siPack = siLoaded.rules;
 
 const RULE_VERSION = 'SI-2026';
 const DEFAULT_SOURCES_DIR = path.join(__dirname, 'sources');
@@ -79,7 +81,8 @@ const ISSUE_TEXT = new Map([
   ['conflict', 'Spor med pravili iste ravni.'],
   ['company-cannot-issue', 'Interna politika podjetja ne more nadomestiti zakona.'],
   ['invalid-lines', 'Neveljavne postavke.'],
-  ['invalid-query', 'Neveljavno povpraševanje.']
+  ['invalid-query', 'Neveljavno povpraševanje.'],
+  ['non-eur-currency-unverified', 'Valuta ni EUR. Pretvorba v eure ni preverjena, zato izdaja ni dovoljena.']
 ]);
 
 const registry = createRegistry(siPack, jurisdictions);
@@ -464,9 +467,18 @@ function searchOfficialSources(input) {
     }
     if (!TOPIC_FILTERS.has(topic)) return deepFreeze([closedHit('Nepodprta tema. Tema ni v lokalnem uradnem seznamu SI-2026.')]);
   }
-  if (jurisdiction !== undefined) {
-    if (typeof jurisdiction !== 'string' || !registry.getJurisdiction(jurisdiction).supported) {
-      return deepFreeze([closedHit(jurisdictionFailure(jurisdiction))]);
+  if (jurisdiction !== undefined || hasOwn(input, 'taxJurisdiction') || hasOwn(input, 'companyId') || hasOwn(input, 'companyProfiles')) {
+    const scopeInput = {};
+    if (jurisdiction !== undefined) scopeInput.jurisdiction = jurisdiction;
+    if (hasOwn(input, 'taxJurisdiction')) scopeInput.taxJurisdiction = own(input, 'taxJurisdiction');
+    if (hasOwn(input, 'currency')) scopeInput.currency = own(input, 'currency');
+    if (hasOwn(input, 'language')) scopeInput.language = own(input, 'language');
+    if (hasOwn(input, 'companyId')) scopeInput.companyId = own(input, 'companyId');
+    if (hasOwn(input, 'companyProfiles')) scopeInput.companyProfiles = own(input, 'companyProfiles');
+    const scope = resolveLegalScope(scopeInput);
+    const requested = typeof jurisdiction === 'string' ? jurisdiction : scope.jurisdiction;
+    if (!scope.supported || typeof jurisdiction === 'string' && !registry.getJurisdiction(jurisdiction).supported) {
+      return deepFreeze([closedHit(jurisdictionFailure(requested))]);
     }
   }
   if (date !== undefined) {
@@ -524,6 +536,11 @@ function engineInput(kind, jurisdiction, date, options) {
     rateBps: pickRate(kind, options),
     documentKind: kind === 'proforma' || kind === 'advance' || kind === 'credit_note' ? kind : 'invoice'
   };
+  if (hasOwn(options, 'currency')) input.currency = own(options, 'currency');
+  if (hasOwn(options, 'language')) input.language = own(options, 'language');
+  if (hasOwn(options, 'companyId')) input.companyId = own(options, 'companyId');
+  if (hasOwn(options, 'taxJurisdiction')) input.taxJurisdiction = own(options, 'taxJurisdiction');
+  if (hasOwn(options, 'companyProfiles')) input.companyProfiles = own(options, 'companyProfiles');
   if (kind === 'reverse_charge') input.regime = 'REVERSE_CHARGE_76A';
   else if (kind === 'reduced_95') input.regime = 'REDUCED_95';
   else if (kind === 'reduced_5') input.regime = 'REDUCED_5';
@@ -607,9 +624,21 @@ function legalContext(kind, options) {
     return closedContext(uncertainty);
   }
 
-  const jurisdiction = hasOwn(settings, 'jurisdiction') ? own(settings, 'jurisdiction') : 'SI';
-  if (typeof jurisdiction !== 'string' || !registry.getJurisdiction(jurisdiction).supported) {
-    return closedContext(jurisdictionFailure(jurisdiction));
+  const hasTax = hasOwn(settings, 'taxJurisdiction');
+  const hasJurisdiction = hasOwn(settings, 'jurisdiction');
+  const hasCompany = hasOwn(settings, 'companyId') || hasOwn(settings, 'companyProfiles');
+  const scopeInput = {};
+  if (hasTax) scopeInput.taxJurisdiction = own(settings, 'taxJurisdiction');
+  if (hasJurisdiction) scopeInput.jurisdiction = own(settings, 'jurisdiction');
+  if (!hasTax && !hasJurisdiction && !hasCompany) scopeInput.jurisdiction = 'SI';
+  if (hasOwn(settings, 'currency')) scopeInput.currency = own(settings, 'currency');
+  if (hasOwn(settings, 'language')) scopeInput.language = own(settings, 'language');
+  if (hasOwn(settings, 'companyId')) scopeInput.companyId = own(settings, 'companyId');
+  if (hasOwn(settings, 'companyProfiles')) scopeInput.companyProfiles = own(settings, 'companyProfiles');
+  const scope = resolveLegalScope(scopeInput);
+  const jurisdiction = hasJurisdiction ? own(settings, 'jurisdiction') : (hasTax ? own(settings, 'taxJurisdiction') : scope.jurisdiction);
+  if (!scope.supported || typeof jurisdiction !== 'string' || !registry.getJurisdiction(scope.taxJurisdiction).supported) {
+    return closedContext(jurisdictionFailure(typeof jurisdiction === 'string' ? jurisdiction : scope.jurisdiction));
   }
   if (!hasOwn(settings, 'date')) return closedContext('Manjka datum uporabe pravila.');
   const date = own(settings, 'date');

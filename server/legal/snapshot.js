@@ -6,8 +6,10 @@
 
 const crypto = require('node:crypto');
 const {RULE_VERSION} = require('./engine');
-const jurisdictionsConfig = require('./jurisdictions.json');
-const siPack = require('./si-2026.json');
+const {loadPackForJurisdiction, listJurisdictions} = require('./registry');
+const siLoaded = loadPackForJurisdiction('SI');
+if (!siLoaded.ok || !Array.isArray(siLoaded.rules)) throw new Error('SI jurisdiction pack is not available');
+const siPack = siLoaded.rules;
 
 const PACK_FILE = 'si-2026.json';
 const PACK_VERSION = RULE_VERSION;
@@ -16,6 +18,9 @@ const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const COMPLIANCE_READ_ROLES = new Set(['Owner', 'CEO', 'vodja', 'racunovodja', 'računovodja', 'finance']);
 const SNAPSHOT_KEYS = ['schemaVersion', 'payload', 'sha256', 'packVersion', 'packSha256', 'ruleIds', 'capturedAt'];
 const HEX64 = /^[0-9a-f]{64}$/;
+const COMPANY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+const CURRENCY_CODE = /^[A-Z]{3}$/;
+const LANGUAGE_CODE = /^[a-z]{2}$/;
 const RULE_FIELDS = [
   'id',
   'jurisdiction',
@@ -280,6 +285,12 @@ function createSnapshot(context, meta) {
     documentKind: nullableString(picked(info, source, 'documentKind'), 'documentKind')
   };
   if (typeof payloadObject.legalText !== 'string') throw new TypeError('legalText');
+  const companyId = scopeString(info, source, 'companyId', COMPANY_ID);
+  const currency = scopeString(info, source, 'currency', CURRENCY_CODE);
+  const language = scopeString(info, source, 'language', LANGUAGE_CODE);
+  if (companyId !== undefined) payloadObject.companyId = companyId;
+  if (currency !== undefined) payloadObject.currency = currency;
+  if (language !== undefined) payloadObject.language = language;
   const payload = canonicalJson(payloadObject);
   if (canonicalJson(JSON.parse(payload)) !== payload) throw new TypeError('canonical');
   return deepFreeze({
@@ -367,11 +378,31 @@ function verify(record) {
   return verifySnapshot(record);
 }
 
+function scopeString(meta, source, key, pattern) {
+  const candidates = [meta, source];
+  for (let i = 0; i < candidates.length; i++) {
+    const value = own(candidates[i], key);
+    if (typeof value === 'string' && pattern.test(value)) return value;
+  }
+  return undefined;
+}
+
+function preferScope(meta, doc, check, key, pattern) {
+  const ordered = [meta, check, doc];
+  for (let i = 0; i < ordered.length; i++) {
+    if (!isPlain(ordered[i]) || !hasOwn(ordered[i], key)) continue;
+    const value = ordered[i][key];
+    if (typeof value === 'string' && pattern.test(value)) return value;
+  }
+  return undefined;
+}
+
 function createDocumentSnapshot(doc, checkResult, meta) {
   const check = isPlain(checkResult) ? checkResult : {};
   const info = isPlain(meta) ? meta : {};
+  const document = isPlain(doc) ? doc : {};
   const clauses = Array.isArray(check.legalClauses) ? check.legalClauses : [];
-  return createSnapshot({
+  const context = {
     jurisdiction: typeof check.jurisdiction === 'string' ? check.jurisdiction : null,
     date: typeof check.date === 'string' ? check.date : null,
     documentKind: typeof check.documentKind === 'string' ? check.documentKind : null,
@@ -380,7 +411,14 @@ function createDocumentSnapshot(doc, checkResult, meta) {
     legalText: typeof check.legalText === 'string' ? check.legalText : '',
     legalClauses: clauses,
     totals: hasOwn(check, 'totals') ? check.totals : undefined
-  }, info);
+  };
+  const companyId = preferScope(info, document, check, 'companyId', COMPANY_ID);
+  const currency = preferScope(info, document, check, 'currency', CURRENCY_CODE);
+  const language = preferScope(info, document, check, 'language', LANGUAGE_CODE);
+  if (companyId !== undefined) context.companyId = companyId;
+  if (currency !== undefined) context.currency = currency;
+  if (language !== undefined) context.language = language;
+  return createSnapshot(context, info);
 }
 
 function packRules(pack) {
@@ -523,21 +561,28 @@ function pendingReason(rule) {
 }
 
 function getComplianceOverview() {
-  const table = jurisdictionsConfig && jurisdictionsConfig.jurisdictions ? jurisdictionsConfig.jurisdictions : {};
-  const codes = Object.keys(table).filter(code => Object.hasOwn(table, code) && !isBlockedKey(code)).sort(compareText);
+  const listed = listJurisdictions();
   const jurisdictions = [];
   const pending = [];
-  for (let i = 0; i < codes.length; i++) {
-    const code = codes[i];
-    const entry = table[code];
-    const status = isPlain(entry) && typeof entry.status === 'string' ? entry.status : 'unsupported';
+  for (let i = 0; i < listed.length; i++) {
+    const meta = listed[i];
+    const code = meta.code;
+    const status = typeof meta.status === 'string' ? meta.status : 'unsupported';
+    const packFile = typeof meta.packFile === 'string' ? meta.packFile : null;
+    const loaded = status === 'active' ? loadPackForJurisdiction(code) : null;
     const row = {
       code,
+      name: typeof meta.name === 'string' ? meta.name : null,
       status,
-      supported: status === 'active',
-      currency: status === 'active' && typeof entry.currency === 'string' ? entry.currency : null,
-      language: status === 'active' && typeof entry.language === 'string' ? entry.language : null,
-      packs: status === 'active' && Array.isArray(entry.packs) ? entry.packs.filter(name => typeof name === 'string') : []
+      supported: status === 'active' && meta.supported === true,
+      priority: Number.isInteger(meta.priority) ? meta.priority : null,
+      currency: status === 'active' && typeof meta.currency === 'string' ? meta.currency : null,
+      language: status === 'active' && typeof meta.language === 'string' ? meta.language : null,
+      defaultCurrency: typeof meta.defaultCurrency === 'string' ? meta.defaultCurrency : null,
+      defaultLanguage: typeof meta.defaultLanguage === 'string' ? meta.defaultLanguage : null,
+      packFile,
+      packFileStatus: status === 'active' && packFile && loaded && loaded.ok === true ? 'loaded' : 'absent',
+      packs: status === 'active' && Array.isArray(meta.packs) ? meta.packs.filter(name => typeof name === 'string') : []
     };
     jurisdictions.push(row);
     if (status !== 'active') pending.push({kind: 'jurisdiction', code, status, reason: 'foreign'});
@@ -552,10 +597,7 @@ function getComplianceOverview() {
   }
   rules.sort((left, right) => compareText(left.id, right.id));
   pending.sort((left, right) => compareText(left.kind + ':' + (left.id || left.code), right.kind + ':' + (right.id || right.code)));
-  const knownPack = codes.some(code => {
-    const entry = table[code];
-    return isPlain(entry) && Array.isArray(entry.packs) && entry.packs.indexOf(PACK_FILE) !== -1;
-  });
+  const knownPack = jurisdictions.some(row => Array.isArray(row.packs) && row.packs.indexOf(PACK_FILE) !== -1);
   const packs = knownPack ? [{
     file: PACK_FILE,
     jurisdiction: 'SI',

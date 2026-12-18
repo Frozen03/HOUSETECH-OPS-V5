@@ -1,8 +1,10 @@
 'use strict';
 
-const {createRegistry} = require('./registry');
+const {createRegistry, loadPackForJurisdiction, resolveLegalScope} = require('./registry');
 const jurisdictions = require('./jurisdictions.json');
-const siPack = require('./si-2026.json');
+const siLoaded = loadPackForJurisdiction('SI');
+if (!siLoaded.ok || !Array.isArray(siLoaded.rules)) throw new Error('SI jurisdiction pack is not available');
+const siPack = siLoaded.rules;
 
 const RULE_VERSION = 'SI-2026';
 const REGIMES = Object.freeze([
@@ -320,7 +322,15 @@ function evaluateTaxRule(input) {
   };
 
   if (!registry.isValidIsoDate(dateValue)) return decision(Object.assign({}, shell, {issues: ['invalid-date']}));
-  if (!registry.getJurisdiction(jurisdictionCode).supported) {
+  const scopeInput = {};
+  if (typeof jurisdictionCode === 'string') scopeInput.jurisdiction = jurisdictionCode;
+  if (hasOwn(query, 'taxJurisdiction')) scopeInput.taxJurisdiction = own(query, 'taxJurisdiction');
+  if (hasOwn(query, 'currency')) scopeInput.currency = own(query, 'currency');
+  if (hasOwn(query, 'language')) scopeInput.language = own(query, 'language');
+  if (hasOwn(query, 'companyId')) scopeInput.companyId = own(query, 'companyId');
+  if (hasOwn(query, 'companyProfiles')) scopeInput.companyProfiles = own(query, 'companyProfiles');
+  const scope = resolveLegalScope(scopeInput);
+  if (!scope.supported || scope.jurisdiction !== jurisdictionCode) {
     return decision(Object.assign({}, shell, {issues: ['unsupported-jurisdiction']}));
   }
   if (!DOCUMENT_KIND_SET.has(documentKind)) {
@@ -328,6 +338,7 @@ function evaluateTaxRule(input) {
   }
 
   const documentIssues = [];
+  if (scope.blockers.indexOf('non-eur-currency-unverified') !== -1) pushIssue(documentIssues, 'non-eur-currency-unverified');
   if (isPlain(context) && hasOwn(context, 'customerCountry') && own(context, 'customerCountry') !== 'SI') {
     pushIssue(documentIssues, 'customer-country');
   }

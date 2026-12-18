@@ -62,14 +62,29 @@ test('jurisdictions.json publishes the deny-unverified policy and SI-only active
   assert.equal(jurisdictions.fallback, 'deny-unverified');
   assert.equal(jurisdictions.tenantOverrides, TENANT);
   assert.deepEqual(jurisdictions.jurisdictions.SI, {
+    code: 'SI',
+    name: 'Slovenia',
     currency: 'EUR',
     language: 'sl',
+    defaultCurrency: 'EUR',
+    defaultLanguage: 'sl',
     status: 'active',
-    packs: ['si-2026.json']
+    packs: ['si-2026.json'],
+    packFile: 'si-2026.json',
+    priority: 1
   });
-  for (const code of ['AT', 'DE', 'HR', 'IT']) {
-    assert.deepEqual(jurisdictions.jurisdictions[code], {status: 'unsupported'});
-  }
+  assert.deepEqual(jurisdictions.jurisdictions.AT, {
+    code: 'AT', name: 'Austria', status: 'unsupported', defaultCurrency: 'EUR', defaultLanguage: 'de', packFile: null, priority: 2
+  });
+  assert.deepEqual(jurisdictions.jurisdictions.HR, {
+    code: 'HR', name: 'Croatia', status: 'unsupported', defaultCurrency: 'EUR', defaultLanguage: 'hr', packFile: null, priority: 3
+  });
+  assert.deepEqual(jurisdictions.jurisdictions.IT, {
+    code: 'IT', name: 'Italy', status: 'unsupported', defaultCurrency: 'EUR', defaultLanguage: 'it', packFile: null, priority: 4
+  });
+  assert.deepEqual(jurisdictions.jurisdictions.DE, {
+    code: 'DE', name: 'Germany', status: 'unsupported', defaultCurrency: 'EUR', defaultLanguage: 'de', packFile: null, priority: 5
+  });
   const loaded = createRegistry([], jurisdictions);
   const si = loaded.getJurisdiction('SI');
   assert.equal(si.supported, true);

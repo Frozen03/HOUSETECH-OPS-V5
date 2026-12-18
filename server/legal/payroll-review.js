@@ -5,10 +5,12 @@
 // accountant comparison are approved (owner decision, 2026-12-18).
 // This module does not calculate statutory compensation, tax, or benefit caps.
 
-const {createRegistry} = require('./registry');
+const {createRegistry, loadPackForJurisdiction, resolveLegalScope} = require('./registry');
 const advisory = require('./advisory');
 const jurisdictions = require('./jurisdictions.json');
-const siPack = require('./si-2026.json');
+const siLoaded = loadPackForJurisdiction('SI');
+if (!siLoaded.ok || !Array.isArray(siLoaded.rules)) throw new Error('SI jurisdiction pack is not available');
+const siPack = siLoaded.rules;
 const {inspectBenefits, BENEFIT_FIELDS} = require('../payroll-benefits');
 
 const PAYROLL_ISSUANCE_APPROVED = false;
@@ -124,7 +126,8 @@ const BLOCKER_TEXT = new Map([
   ['malformed-benefit', 'Zapis dodatka ni veljaven.'],
   ['missing-benefit-type', 'Manjka vrsta dodatka.'],
   ['unknown-benefit-type', 'Neznana vrsta dodatka.'],
-  ['invalid-benefit-amount', 'Znesek dodatka ali odtegljaja ni veljavno število.']
+  ['invalid-benefit-amount', 'Znesek dodatka ali odtegljaja ni veljavno število.'],
+  ['non-eur-currency-unverified', 'Valuta ni EUR. Pretvorba v eure ni preverjena, zato izdaja ni dovoljena.']
 ]);
 
 const WARNING_TEXT = new Map([
@@ -238,9 +241,18 @@ function kindOf(source) {
 }
 
 function jurisdictionOf(source) {
-  if (!hasOwn(source, 'jurisdiction')) return registry.resolveJurisdiction('SI');
-  const code = own(source, 'jurisdiction');
-  return registry.resolveJurisdiction(code);
+  const tax = hasOwn(source, 'taxJurisdiction') ? own(source, 'taxJurisdiction') : undefined;
+  const jur = hasOwn(source, 'jurisdiction') ? own(source, 'jurisdiction') : undefined;
+  if (typeof tax === 'string' && typeof jur === 'string' && tax !== jur) return {supported: false, code: null};
+  if (typeof tax === 'string') return registry.resolveJurisdiction(tax);
+  if (typeof jur === 'string') return registry.resolveJurisdiction(jur);
+  const scope = resolveLegalScope({
+    companyId: hasOwn(source, 'companyId') ? own(source, 'companyId') : undefined,
+    companyProfiles: hasOwn(source, 'companyProfiles') ? own(source, 'companyProfiles') : undefined
+  });
+  if (typeof scope.taxJurisdiction === 'string') return registry.resolveJurisdiction(scope.taxJurisdiction);
+  if (hasOwn(source, 'companyId') || hasOwn(source, 'companyProfiles')) return {supported: false, code: null};
+  return registry.resolveJurisdiction('SI');
 }
 
 function dateOf(source) {
@@ -496,11 +508,16 @@ function reviewBenefits(source, blockers, blockerSeen, warnings, warningSeen, be
   return {count: items.length, requiresStatutoryReview: statutoryBenefit, items, calculated};
 }
 
-function loadAdvisory(kind, jurisdiction, date) {
+function loadAdvisory(kind, jurisdiction, date, scopeInput) {
   const advisoryKind = kind === 'payroll' || kind === 'settlement' ? kind : 'payroll';
   const code = jurisdiction && typeof jurisdiction.code === 'string' && jurisdiction.code ? jurisdiction.code : 'XX';
+  const options = {jurisdiction: code, date: date || ''};
+  if (scopeInput && hasOwn(scopeInput, 'currency')) options.currency = own(scopeInput, 'currency');
+  if (scopeInput && hasOwn(scopeInput, 'language')) options.language = own(scopeInput, 'language');
+  if (scopeInput && hasOwn(scopeInput, 'companyId')) options.companyId = own(scopeInput, 'companyId');
+  if (scopeInput && hasOwn(scopeInput, 'companyProfiles')) options.companyProfiles = own(scopeInput, 'companyProfiles');
   try {
-    return advisory.legalContext(advisoryKind, {jurisdiction: code, date: date || ''});
+    return advisory.legalContext(advisoryKind, options);
   } catch {
     return closedAdvisory();
   }
@@ -511,6 +528,16 @@ function reviewPayroll(input) {
   const selected = kindOf(source);
   const when = dateOf(source);
   const jurisdiction = jurisdictionOf(source);
+  const companyProvided = hasOwn(source, 'companyId');
+  const currencyProvided = hasOwn(source, 'currency');
+  const languageProvided = hasOwn(source, 'language');
+  const scopeInput = {};
+  if (companyProvided) scopeInput.companyId = own(source, 'companyId');
+  if (jurisdiction && typeof jurisdiction.code === 'string' && jurisdiction.code) scopeInput.jurisdiction = jurisdiction.code;
+  if (currencyProvided) scopeInput.currency = own(source, 'currency');
+  if (languageProvided) scopeInput.language = own(source, 'language');
+  if (hasOwn(source, 'companyProfiles')) scopeInput.companyProfiles = own(source, 'companyProfiles');
+  const scope = resolveLegalScope(scopeInput);
   const blockers = [];
   const warnings = [];
   const blockerSeen = new Set();
@@ -527,8 +554,11 @@ function reviewPayroll(input) {
   else if (selected.unknown) pushCode(blockers, blockerSeen, 'unknown-kind', blocker);
   if (when.mismatch) pushCode(blockers, blockerSeen, 'period-mismatch', blocker);
   else if (when.invalid) pushCode(blockers, blockerSeen, 'invalid-date', blocker);
-  if (!jurisdiction || jurisdiction.supported !== true || jurisdiction.code !== 'SI') {
+  if (!jurisdiction || jurisdiction.supported !== true || jurisdiction.code !== 'SI' || scope.supported !== true || scope.jurisdiction !== 'SI') {
     pushCode(blockers, blockerSeen, 'jurisdiction-unapproved', blocker);
+  }
+  if (scope.blockers.indexOf('non-eur-currency-unverified') !== -1) {
+    pushCode(blockers, blockerSeen, 'non-eur-currency-unverified', blocker);
   }
   if (when.date && when.date < PACK_START) pushCode(blockers, blockerSeen, 'historical-date-unverified', blocker);
   if (when.date && when.date >= FUTURE_START) pushCode(blockers, blockerSeen, 'future-rules-pending', blocker);
@@ -543,7 +573,7 @@ function reviewPayroll(input) {
   const official = kind === 'payroll';
   const informativeOnly = kind === 'settlement';
   const settlementAllowed = kind === 'settlement' && blockers.length === 0;
-  const legalAdvisory = loadAdvisory(kind, jurisdiction, when.date);
+  const legalAdvisory = loadAdvisory(kind, jurisdiction, when.date, source);
   return deepFreeze({
     ok: settlementAllowed,
     canIssue: settlementAllowed,
@@ -552,6 +582,10 @@ function reviewPayroll(input) {
     official,
     informativeOnly,
     jurisdiction: jurisdiction && typeof jurisdiction.code === 'string' ? jurisdiction.code : null,
+    taxJurisdiction: scope.taxJurisdiction,
+    companyId: companyProvided ? scope.companyId : null,
+    currency: currencyProvided ? scope.currency : null,
+    language: languageProvided ? scope.language : null,
     date: when.date,
     period: when.period,
     legalLabel: official ? PAYROLL_LABEL : (informativeOnly ? SETTLEMENT_LABEL : CLOSED_LABEL),
