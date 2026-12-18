@@ -82,7 +82,11 @@ function serviceText(record){
   if(from&&to&&to!==from) return shortDate(from)+' - '+shortDate(to);
   return shortDate(from);
 }
-function paymentReference(record){return upnQr.si00Reference(record);}
+function paymentReference(record){
+  const explicit=String(record&&(record.paymentReference||record.sklic)||'').trim();
+  if(explicit) return upnQr.isValidReference(explicit)?explicit:'';
+  return upnQr.si00Reference(record);
+}
 function useClassicFont(doc, name, style){
   try{doc.setFont(name, style);}catch(e){try{doc.setFont(name,'normal');}catch(err){}}
 }
@@ -308,7 +312,7 @@ async function paymentQr(record, payable){
   const reference=paymentReference(record);
   if(String(record.status||'').toLowerCase()==='osnutek'||!record.no) return {reference, reason:'osnutek'};
   if(type==='credit') return {reference, reason:'dobropis'};
-  if(type==='advance'||['plačano','paid','poravnano'].includes(String(record.status||'').toLowerCase()))return {reference:'',reason:'že plačano'};
+  if(type!=='advance'&&['plačano','paid','poravnano'].includes(String(record.status||'').toLowerCase())) return {reference, reason:'že plačano'};
   if(!(Number(payable)>0)) return {reference, reason:'znesek'};
   if(!reference) return {reference, reason:'sklic'};
   const settings=record.settingsSnapshot||{};
@@ -421,7 +425,9 @@ async function classicDocumentPdf(record, fallbackFont){
   const payable=Number(record.totals?.gross)||0;
   const upn=await paymentQr(record, payable);
   rows.push({label:'SKUPAJ ZA PLAČILO', value:eurClassic(payable), fill:true, bold:true, labelBold:true});
-  let y=drawTotals(doc, fontName, doc.lastAutoTable.finalY, rows)+8;
+  let totalsY=doc.lastAutoTable.finalY;
+  if(totalsY+rows.length*6.4>280){doc.addPage(); totalsY=16;}
+  let y=drawTotals(doc, fontName, totalsY, rows)+8;
   if(hasSwaps){
     y+=2;
     if(y>250){doc.addPage();y=16;}
@@ -442,6 +448,8 @@ async function classicDocumentPdf(record, fallbackFont){
     if(y>250){doc.addPage();y=16;}
     useClassicFont(doc, fontName, 'bold');doc.setFontSize(9.8);
     doc.setTextColor(20,52,71);doc.text('3. Končni zneski glede na izbiro', 16.6, y);
+    const swaps=swapQuotes.groups.map(group=>group.label+' ↔ '+(group.options||[]).map(opt=>opt.name).join(', ')).join('\n');
+    if(swaps) y=writeWrapped(doc, fontName, swaps, 16.6, y+4, 175, 'normal')+2;
     autoTable(doc,{
       startY:y+2, margin:{left:16.6,right:13.5,bottom:16},
       head:[['Konfiguracija','Neto','DDV','Z DDV']],
@@ -455,7 +463,8 @@ async function classicDocumentPdf(record, fallbackFont){
     if(swapQuotes.note) y=writeWrapped(doc, fontName, swapQuotes.note, 16.6, y, 175, 'normal')+3;
   }
   const map={iban:settings.iban||'', email:settings.email||'', days:String(settings.paymentDays||record.paymentDays||8), latePercent:String(pdfSetting(settings,'pdfLatePercent')), rate:String((vatRows[0]&&vatRows[0].rate)||settings.defaultVat||22), web:settings.website||''};
-  y=writeWrapped(doc, fontName, 'Nakazilo na TRR: '+(settings.iban||'')+' .', 17.2, y, upn.qr?132:175, 'normal');
+  const paymentLine='Nakazilo na TRR: '+(settings.iban||'')+' .'+(upn.reference?' Sklic: '+upn.reference:'');
+  y=writeWrapped(doc, fontName, paymentLine, 17.2, y, upn.qr?132:175, 'normal');
   let qrBottom=y;
   if(upn.qr){
     if(y>230){doc.addPage();y=16;}
@@ -463,6 +472,12 @@ async function classicDocumentPdf(record, fallbackFont){
     const png=String(upn.qr.pngDataUrl||'');
     const data=png.replace(/^data:image\/png;base64,/i,'');
     doc.addImage(data, 'PNG', x, y, size, size);
+    const matrix=upnQr.qrMatrix(upn.qr.payload);
+    const cell=size/matrix.length;
+    doc.setFillColor(255,255,255);
+    doc.rect(x, y, size, size, 'F');
+    doc.setFillColor(0,0,0);
+    for(let row=0;row<matrix.length;row++) for(let col=0;col<matrix.length;col++) if(matrix[row][col]) doc.rect(x+col*cell, y+row*cell, cell, cell, 'F');
     useClassicFont(doc, fontName, 'normal');doc.setFontSize(6);doc.setTextColor(0,0,0);
     doc.text('UPN QR', x+size/2, y+size+3.2, {align:'center'});
     doc.text(upn.reference, x+size/2, y+size+6.4, {align:'center'});
@@ -517,15 +532,20 @@ function create({dataDir,webDir,drive}){const font=fs.readFileSync(path.join(web
  return {prepare};
 }
 
+function safeNamePart(value, max){
+  let text=String(value||'').replace(/[\u0000-\u001F\u007F]/g,'').replace(/[<>:"/\\|?*]/g,'-');
+  text=text.replace(/\.\.+/g,'.').replace(/^\.+/,'').replace(/\s+/g,' ').trim().slice(0,max).replace(/[. ]+$/g,'');
+  return text;
+}
 function downloadName(record){
-  const part=(value,max=100)=>String(value||'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').replace(/\s+/g,' ').trim().slice(0,max).replace(/[. ]+$/g,'');
-  const no=part(record.no||record.number,60)||'Brez-stevilke';
-  const customer=part(record.customer?.name||record.customerName)||'Brez stranke';
+  const no=safeNamePart(record.no||record.number,60)||'Brez-stevilke';
+  const customer=safeNamePart(record.customer?.name||record.customerName,80)||'Brez stranke';
   return no+'-'+customer+'.pdf';
 }
 function contentDisposition(name){
-  const ascii=String(name).replace(/[^\x20-\x7E]/g,'_').replace(/"/g,'');
-  return 'inline; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(name);
+  const clean=String(name||'').replace(/[\u0000-\u001F\u007F]/g,'').replace(/"/g,'').replace(/[\\/]/g,'-');
+  const ascii=clean.replace(/[^\x20-\x7E]/g,'_');
+  return 'inline; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(clean);
 }
 module.exports={create,documentPdf,downloadName,contentDisposition,approvedPaymentTerm};
 

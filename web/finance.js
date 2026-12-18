@@ -1373,7 +1373,7 @@ function downloadName(record){
           const blob=await res.blob();
           const url=URL.createObjectURL(blob);
           if(tab&&!tab.closed){tab.location.replace(url);return;}
-          $("#pdfPreviewBody").innerHTML=`<iframe class="pdf-frame" title="Predogled PDF" src="${url}"></iframe>`;
+          const frame=document.createElement("iframe"); frame.className="pdf-frame"; frame.title="Predogled PDF"; frame.src=url; $("#pdfPreviewBody").replaceChildren(frame);
           dialog.showModal();
           return;
         }
@@ -1384,25 +1384,17 @@ function downloadName(record){
     renderLivePreview();
     dialog.showModal();
   }
-  function previewSheetRows(sign){
-    const groups=HTDocumentItems.sectionGroups(state.items);
-    const subs=HTDocumentItems.sectionSubtotals(state.items);
-    const html=[];
-    let zap=0;
-    groups.forEach((group,index)=>{
-      if(group.name) html.push(`<tr class="sheet-section"><td colspan="5"><b>${esc(group.name)}</b></td></tr>`);
-      group.lines.forEach(row=>{
-        zap+=1;
-        const name=row.name||row.desc||'';
-        const detail=typeof row.description==='string'?row.description:(row.detail||'');
-        const missing=row.price==null||row.price==='';
-        const priceN=missing?null:Number(row.price);
-        const before=priceN==null||!Number.isFinite(priceN)?null:toNum(row.qty)*priceN;
-        html.push(`<tr class="${missing?'price-missing':''}"><td><span class="sheet-no">${zap}.</span> ${esc(name)}${detail&&detail!==name?`<div class="sheet-detail">${esc(detail)}</div>`:''}</td><td>${qty(row.qty)}</td><td>${esc(row.uom||'')}</td><td>${missing?'Cena manjka':money(row.price)}</td><td>${before==null?'—':money(sign*before)}</td></tr>`);
-      });
-      if(group.name) html.push(`<tr class="sheet-subtotal"><td colspan="4">Vsota sklopa</td><td>${money(sign*(subs[index]?.net||0))}</td></tr>`);
-    });
-    return html.join('')||'<tr><td colspan="5">Ni postavk.</td></tr>';
+  function sheetNode(tag, className, text){
+    const node=document.createElement(tag);
+    if(className) node.className=className;
+    if(text!=null) node.textContent=text;
+    return node;
+  }
+  function sheetPair(parent, label, value, className){
+    const row=sheetNode("div", className||"");
+    row.appendChild(sheetNode("span", "", label));
+    row.appendChild(sheetNode("b", "", value));
+    parent.appendChild(row);
   }
   function renderLivePreview(){
     const host=$("#pdfPreviewBody"); if(!host) return;
@@ -1425,9 +1417,82 @@ function downloadName(record){
     const titles={invoice:'RAČUN',offer:'PONUDBA',proforma:'PREDRAČUN',advance:'AVANSNI RAČUN',credit:'DOBROPIS',internal:'INTERNI OBRAČUN'};
     const title=titles[normalizeType(d.type)]||'DOKUMENT';
     const payable=reverse?totals.net:totals.gross;
-    host.innerHTML=`<article class="sheet"><header class="sheet-head"><div class="sheet-company"><b>${esc(s.companyName||'HOUSETECH')}</b><div>${esc(s.address||'')}</div><div>${esc(s.post||'')}</div><div>${esc(s.companyVat||'')}</div><div>${esc(s.email||'')}</div><div>${esc(s.iban||'')}</div></div><div class="sheet-id"><div class="sheet-title">${title}</div><div>${esc(d.no||'NNN/LLLL')}</div></div></header><section class="sheet-party"><div class="muted">Prejemnik</div><b>${esc(d.customer?.name||'—')}</b><div>${esc(d.customer?.address||'')}</div><div>${esc(d.customer?.post||'')}</div><div>${esc(d.customer?.vatId||'')}</div></section><section class="sheet-meta"><div>Datum izdaje: ${esc(d.date||'')}</div><div>Datum opravljene storitve: ${esc(d.serviceDate||d.serviceRange?.from||'')}</div><div>Rok plačila: ${esc(d.dueDate||'')}</div>${d.propertyAddress?`<div>Nepremičnina: ${esc(d.propertyAddress)}</div>`:''}${d.referenceDocId?`<div>Vezano na: ${esc(state.docs.find(x=>x.id===d.referenceDocId)?.no||d.referenceDocId)}</div>`:''}</section><table class="sheet-lines"><thead><tr><th>Opis</th><th>Kol.</th><th>EM</th><th>Cena</th><th>Znesek</th></tr></thead><tbody>${previewSheetRows(sign)}</tbody></table><section class="sheet-sum"><div><span>Vsota (pred popustom)</span><b>${money(sign*sumBefore)}</b></div><div><span>Popust</span><b>${money(sign*discountSum)}</b></div>${(totals.vatBreakdown||[]).map(row=>`<div><span>Osnova s popustom ${esc(row.rate)} %</span><b>${money(sign*row.net)}</b></div>`).join('')}${(totals.vatBreakdown||[]).filter(row=>!row.reverseCharge).map(row=>`<div><span>DDV ${esc(row.rate)} %</span><b>${money(sign*row.vat)}</b></div>`).join('')}${advance?`<div><span>Odšteti avans</span><b>${money(sign*advance)}</b></div>`:''}<div class="sheet-total"><span>Skupaj za plačilo</span><b>${money(sign*payable)}</b></div>${reverse?`<p class="sheet-note">Obrnjena davčna obveznost. DDV ni vključen v Skupaj za plačilo. Informativni DDV: ${money(totals.reverseChargeVat||0)}.</p>`:''}<p class="sheet-note">V primeru zamude plačila se zaračunajo zakonske zamudne obresti.</p></section></article>`;
-    const sheet=host.querySelector(".sheet");
-    if(sheet) window.HTDocumentItems.appendSwapPreview?.(sheet, state.items);
+    const article=sheetNode("article", "sheet");
+    const header=sheetNode("header", "sheet-head");
+    const company=sheetNode("div", "sheet-company");
+    company.appendChild(sheetNode("b", "", s.companyName||"HOUSETECH"));
+    [s.address, s.post, s.companyVat, s.email, s.iban].filter(Boolean).forEach(line=>company.appendChild(sheetNode("div", "", line)));
+    const ident=sheetNode("div", "sheet-id");
+    ident.appendChild(sheetNode("div", "sheet-title", title));
+    ident.appendChild(sheetNode("div", "", d.no||"NNN/LLLL"));
+    header.append(company, ident);
+    const party=sheetNode("section", "sheet-party");
+    party.appendChild(sheetNode("div", "muted", "Prejemnik"));
+    party.appendChild(sheetNode("b", "", d.customer?.name||"—"));
+    [d.customer?.address, d.customer?.post, d.customer?.vatId].filter(Boolean).forEach(line=>party.appendChild(sheetNode("div", "", line)));
+    const meta=sheetNode("section", "sheet-meta");
+    meta.appendChild(sheetNode("div", "", "Datum izdaje: "+(d.date||"")));
+    meta.appendChild(sheetNode("div", "", "Datum opravljene storitve: "+(d.serviceDate||d.serviceRange?.from||"")));
+    meta.appendChild(sheetNode("div", "", "Rok plačila: "+(d.dueDate||"")));
+    if(d.propertyAddress) meta.appendChild(sheetNode("div", "", "Nepremičnina: "+d.propertyAddress));
+    if(d.referenceDocId) meta.appendChild(sheetNode("div", "", "Vezano na: "+(state.docs.find(x=>x.id===d.referenceDocId)?.no||d.referenceDocId)));
+    const table=sheetNode("table", "sheet-lines");
+    const thead=sheetNode("thead");
+    const headRow=sheetNode("tr");
+    ["Opis","Kol.","EM","Cena","Znesek"].forEach(label=>headRow.appendChild(sheetNode("th", "", label)));
+    thead.appendChild(headRow);
+    const tbody=sheetNode("tbody");
+    const groups=HTDocumentItems.sectionGroups(state.items);
+    const subs=HTDocumentItems.sectionSubtotals(state.items);
+    let zap=0, any=false;
+    groups.forEach((group,index)=>{
+      if(group.name){
+        const section=sheetNode("tr", "sheet-section");
+        const cell=sheetNode("td"); cell.colSpan=5; cell.appendChild(sheetNode("b", "", group.name));
+        section.appendChild(cell); tbody.appendChild(section);
+      }
+      group.lines.forEach(row=>{
+        any=true; zap+=1;
+        const name=row.name||row.desc||"";
+        const detail=typeof row.description==="string"?row.description:(row.detail||"");
+        const missing=row.price==null||row.price==="";
+        const priceN=missing?null:Number(row.price);
+        const before=priceN==null||!Number.isFinite(priceN)?null:toNum(row.qty)*priceN;
+        const tr=sheetNode("tr", missing?"price-missing":"");
+        const first=sheetNode("td");
+        first.appendChild(sheetNode("span", "sheet-no", zap+"."));
+        first.appendChild(document.createTextNode(" "+name));
+        if(detail&&detail!==name) first.appendChild(sheetNode("div", "sheet-detail", detail));
+        tr.append(first, sheetNode("td", "", qty(row.qty)), sheetNode("td", "", row.uom||""), sheetNode("td", "", missing?"Cena manjka":money(row.price)), sheetNode("td", "", before==null?"—":money(sign*before)));
+        tbody.appendChild(tr);
+      });
+      if(group.name){
+        const sub=sheetNode("tr", "sheet-subtotal");
+        const label=sheetNode("td", "", "Vsota sklopa"); label.colSpan=4;
+        sub.append(label, sheetNode("td", "", money(sign*(subs[index]?.net||0))));
+        tbody.appendChild(sub);
+      }
+    });
+    if(!any){const empty=sheetNode("tr"); const cell=sheetNode("td", "", "Ni postavk."); cell.colSpan=5; empty.appendChild(cell); tbody.appendChild(empty);}
+    table.append(thead, tbody);
+    const sum=sheetNode("section", "sheet-sum");
+    sheetPair(sum, "Vsota (pred popustom)", money(sign*sumBefore));
+    sheetPair(sum, "Popust", money(sign*discountSum));
+    (totals.vatBreakdown||[]).forEach(row=>sheetPair(sum, "Osnova s popustom "+row.rate+" %", money(sign*row.net)));
+    (totals.vatBreakdown||[]).filter(row=>!row.reverseCharge).forEach(row=>sheetPair(sum, "DDV "+row.rate+" %", money(sign*row.vat)));
+    if(advance) sheetPair(sum, "Odšteti avans", money(sign*advance));
+    sheetPair(sum, "Skupaj za plačilo", money(sign*payable), "sheet-total");
+    sheetPair(sum, "TRR", s.iban||"");
+    const reference=window.HTFinanceLegal?HTFinanceLegal.displayReference(d):"";
+    if(reference) sheetPair(sum, "Sklic", reference);
+    const legal=d.legalText||(reverse?(s.pdfVatReverse||""):(totals.vatBreakdown||[]).some(row=>Number(row.rate)&&Number(row.rate)<22)?(s.pdfVatReduced||""):(s.pdfVatStandard||""));
+    if(legal) sum.appendChild(sheetNode("p", "sheet-note", legal));
+    if(reverse) sum.appendChild(sheetNode("p", "sheet-note", "Obrnjena davčna obveznost. DDV ni vključen v Skupaj za plačilo. Informativni DDV: "+money(totals.reverseChargeVat||0)+"."));
+    sum.appendChild(sheetNode("p", "sheet-note", "V primeru zamude plačila se zaračunajo zakonske zamudne obresti."));
+    article.append(header, party, meta, table, sum);
+    const sheet=article;
+    host.replaceChildren(sheet);
+    window.HTDocumentItems.appendSwapPreview?.(sheet, state.items);
   }
   $('#financeSearch')?.addEventListener('input',()=>{const q=$('#financeSearch').value||''; if(currentView==='customers'&&$('#customerSearch')){$('#customerSearch').value=q; renderCustomers();} else if(currentView==='catalog'&&$('#catalogSearch')){$('#catalogSearch').value=q; renderCatalog();} else if(currentView==='received') renderReceived();});
   $('#docFilterCustomer')?.addEventListener('change',renderDocs); $('#docFilterProject')?.addEventListener('change',renderDocs);

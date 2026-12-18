@@ -28,6 +28,23 @@
   if(digits>20) return 'invalid-payment-reference';
   return null;
  }
+ function displayReference(doc){
+  const explicit=String(doc&&(doc.paymentReference||doc.sklic)||'').trim();
+  if(explicit) return paymentReferenceIssue(explicit)?'':explicit;
+  const status=String(doc&&doc.status||'').toLowerCase();
+  if(status==='osnutek') return '';
+  const number=String(doc&&(doc.no||doc.number)||'').trim();
+  const match=number.match(/^([A-Z]?)(\d+)\/(\d{4})$/);
+  if(!match) return '';
+  const seq=Number(match[2]);
+  const year=Number(match[3]);
+  if(!Number.isInteger(seq)||seq<1||!Number.isInteger(year)) return '';
+  const body=String(seq)+'-'+match[3];
+  const type=String(doc.type||'').toLowerCase();
+  if(match[1]==='A'||(match[1]===''&&type==='advance')) return 'SI00 '+body+'-2';
+  if(match[1]==='') return 'SI00 '+body;
+  return '';
+ }
  function referenceMessage(value){
   if(!String(value||'').trim()) return '';
   return paymentReferenceIssue(String(value).trim())?'Sklic ni veljaven. Dovoljene so samo števke in vezaji v modelu SI00, ali prazen SI99.':'';
@@ -195,7 +212,7 @@
     }
   }
  }
- const api={paymentReferenceIssue,referenceMessage,isImmutable,payload,renderCompliance,fillHousing,readHousing,lockForm,schedule:function(){}};
+ const api={paymentReferenceIssue,referenceMessage,displayReference,isImmutable,payload,renderCompliance,fillHousing,readHousing,lockForm,schedule:function(){}};
  root.HTFinanceLegal=api;
  if(typeof module==='object'&&module.exports) module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

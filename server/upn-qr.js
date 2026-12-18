@@ -169,6 +169,11 @@ function rfReferenceOk(value) {
   return mod97(expandIban(value.slice(4) + value.slice(0, 4))) === 1;
 }
 
+function isValidReference(value) {
+  try { normalizeReference(value); return true; }
+  catch { return false; }
+}
+
 function normalizeReference(value) {
   const compact = String(value ?? '').replace(/[\u0000-\u001F\u007F\u0080-\u009F\s]/g, '').toUpperCase();
   if (compact.length < 4 || compact.length > 26) throw fail('INVALID_REFERENCE');
@@ -250,6 +255,19 @@ function qrSegments(payload) {
   ];
 }
 
+function qrMatrix(payload) {
+  const QRCode = require('qrcode');
+  const symbol = QRCode.create(qrSegments(payload), QR_OPTIONS);
+  const size = symbol.modules.size;
+  const grid = [];
+  for (let row = 0; row < size; row++) {
+    const line = [];
+    for (let col = 0; col < size; col++) line.push(Boolean(symbol.modules.get(row, col)));
+    grid.push(line);
+  }
+  return grid;
+}
+
 async function buildUpnQr(input) {
   const payload = buildPayload(input);
   const segments = qrSegments(payload);
@@ -281,4 +299,4 @@ function si00Reference(doc) {
   return null;
 }
 
-module.exports = { buildUpnQr, si00Reference, encodeIso88592 };
+module.exports = { buildUpnQr, si00Reference, encodeIso88592, isValidReference, qrSegments, QR_OPTIONS, qrMatrix };
