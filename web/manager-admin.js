@@ -56,12 +56,13 @@ function admEditUser(email=null){
   document.getElementById('admEditorTitle').textContent=email?'Uredi uporabnika':'Dodaj uporabnika';
   document.getElementById('admUserEmail').readOnly=!!email;
   document.getElementById('admEditorError').hidden=true;
-  document.getElementById('roleTvZaslon').checked=(u.roles||[]).some(role=>String(role).trim().toLowerCase()==='tv zaslon');
+  document.getElementById('roleTvZaslon').checked=(u.roles||[]).some(role=>['tv','tv zaslon'].includes(String(role).trim().toLowerCase()));
   document.getElementById('admUserEmail').value=email||'';
   document.getElementById('admUserName').value=u.name||'';
   document.getElementById('roleOwner').checked   =(u.roles||[]).includes('Owner');
   document.getElementById('roleCEO').checked     =(u.roles||[]).includes('CEO');
   document.getElementById('roleManager').checked =(u.roles||[]).includes('vodja');
+  document.getElementById('leaveApproval').checked=u.leaveApproval===true;document.getElementById('leaveApproval').disabled=!document.getElementById('roleManager').checked;
   document.getElementById('roleEmployee').checked=(u.roles||[]).includes('zaposlen');
   document.getElementById('roleStudent').checked =(u.roles||[]).includes('študent');
   document.getElementById('roleContractor').checked =(u.roles||[]).some(r=>r==='sp'||r==='s.p.');
@@ -69,6 +70,7 @@ function admEditUser(email=null){
   document.getElementById('admUserDialog').showModal();
   document.getElementById('admUserName').focus();
 }
+document.getElementById('roleManager').onchange=e=>{const permission=document.getElementById('leaveApproval');permission.disabled=!e.target.checked;if(!e.target.checked)permission.checked=false;};
 document.getElementById('admNewUser').onclick=()=>admEditUser();
 document.getElementById('admCancelUser').onclick=()=>{if(!savingUser)document.getElementById('admUserDialog').close();};
 document.getElementById('admUserDialog').addEventListener('cancel',e=>{if(savingUser)e.preventDefault();});
@@ -98,7 +100,7 @@ document.getElementById('admUserForm').addEventListener('submit',async e=>{
   savingUser=true;document.getElementById('admAddUser').disabled=true;
   try{
   if(!editingUser){await fetchJSON('/users',{method:'POST',body:{email,name}});editingUser=email;document.getElementById('admUserEmail').readOnly=true;}
-  await fetchJSON('/users/'+encodeURIComponent(email), { method:'PATCH', body:{ name, roles } });
+  await fetchJSON('/users/'+encodeURIComponent(email), { method:'PATCH', body:{ name, roles,leaveApproval:roles.includes('vodja')&&document.getElementById('leaveApproval').checked } });
   document.getElementById('admUserDialog').close();
   toast('Uporabnik je shranjen.');
   await adminReload();

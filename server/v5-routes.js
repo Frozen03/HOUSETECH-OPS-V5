@@ -155,13 +155,23 @@ module.exports=function installV5(app,c){
   const record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,analysis:proposal.analysis,proposals,possibleMatches,counts:{materials:materials.length,catalog:catalog.filter(i=>i.kind==='MATERIAL').length,journals:c.jobs().length}};
   await c.storage.exclusive(()=>{if(review.revision(c.materials(),context().catalog)!==revision)throw new Error('Med pregledom se je spremenila zaloga ali cenik. Ponovi pregled.');space.materialReview=record;save();});res.json(record);
  }));
+ router.post('/materials/group',wrap(async(req,res)=>{
+  if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
+  const review=space.materialReview,core=require('./material-review');
+  if(!review||req.body.reviewId!==review.id||core.revision(c.materials(),context().catalog)!==review.revision)throw new Error('Ponovi pregled materiala.');
+  const ids=new Set(req.body.selectedIds||[]),selected=review.proposals.filter(r=>ids.has(r.id));
+  if(selected.length<2||selected.length!==ids.size)throw new Error('Izberi vsaj dva predloga, ki pomenita isti artikel.');
+  const previous=selected[0],name=String(req.body.name||previous.name).trim();
+  const grouped=core.proposals([{materialIds:selected.flatMap(r=>r.materialIds),catalogIds:selected.flatMap(r=>r.catalogIds),name,category:previous.category,reason:'Ročno izbrana združitev. Preveri model, enoto, ceno in dejansko zalogo.'}],c.materials(),context().catalog)[0];
+  grouped.selected=true;review.proposals=review.proposals.filter(r=>!ids.has(r.id));review.proposals.unshift(grouped);save();res.json(review);
+ }));
  router.post('/materials/apply',wrap(async(req,res)=>{
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
   const review=space.materialReview;if(req.body.confirmed!==true||!review||review.id!==req.body.reviewId)throw new Error('Najprej pripravi in potrdi pregled materiala.');
   if(require('./material-review').revision(c.materials(),context().catalog)!==review.revision)throw new Error('Zaloga ali cenik se je spremenil. Ponovi pregled.');
   const ids=new Set(req.body.selectedIds||[]),rows=review.proposals.filter(r=>ids.has(r.id)).map(r=>({...r}));if(!rows.length||rows.length!==ids.size)throw new Error('Izberi veljavne predloge.');
   const edits=req.body.edits||[];if(!Array.isArray(edits)||edits.length>rows.length||new Set(edits.map(e=>e.id)).size!==edits.length)throw new Error('Neveljavni popravki.');
-  for(const edit of edits){const row=rows.find(r=>r.id===edit.id);if(!row)throw new Error('Popravek ne pripada izbranemu predlogu.');const name=String(edit.name||'').trim();if(!name||name.length>300)throw new Error('Vnesi veljaven naziv.');if(edit.price!==null&&(typeof edit.price!=='number'||!Number.isFinite(edit.price)||edit.price<0))throw new Error('Vnesi veljavno ceno.');row.name=name;row.price=edit.price;}
+  for(const edit of edits){const row=rows.find(r=>r.id===edit.id);if(!row)throw new Error('Popravek ne pripada izbranemu predlogu.');const name=String(edit.name||'').trim();if(!name||name.length>300)throw new Error('Vnesi veljaven naziv.');if(edit.price!==null&&(typeof edit.price!=='number'||!Number.isFinite(edit.price)||edit.price<0))throw new Error('Vnesi veljavno ceno.');row.name=name;row.price=edit.price;if(edit.countedQty!==undefined&&edit.countedQty!==null){if(typeof edit.countedQty!=='number'||!Number.isFinite(edit.countedQty)||edit.countedQty<0)throw new Error('Prešteta zaloga mora biti nenegativna številka.');row.countedQty=edit.countedQty;}}
 
   const result=c.applyMaterialReview(rows,req.user.email),aliases=result.catalogAliases;
   function remap(value){if(!value||typeof value!=='object')return;for(const [key,v]of Object.entries(value)){if(key==='catalogId'&&aliases[v])value[key]=aliases[v];else if(v&&typeof v==='object')remap(v);}}

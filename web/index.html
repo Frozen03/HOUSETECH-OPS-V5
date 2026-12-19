@@ -521,7 +521,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 </style>
 <link rel="stylesheet" href="./day-theme.css">
 <script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script>
-</head>
+<style>#projectScheduleCreate,#projectEditPriority,#projectEditDeadline,#projectEditRequiredCrew,label[for="projectEditPriority"],label[for="projectEditDeadline"],label[for="projectEditRequiredCrew"],#projectEditForm .team-plan-hint{display:none!important}.plan-calendar-scroll{overflow-x:auto;max-width:100%}.plan-calendar-scroll #calGrid{grid-template-columns:42px repeat(7,minmax(125px,1fr))!important;min-width:960px}.plan-calendar-scroll .cal-wn{display:flex!important}.plan-calendar-scroll .cal-cell{min-width:0;gap:6px;opacity:1}.plan-calendar-scroll .cal-item{border-style:solid;border-left-width:3px;padding:.5rem;overflow-wrap:anywhere;white-space:normal}.plan-project-name{white-space:normal;overflow-wrap:anywhere}.plan-calendar-scroll .cal-cell.cal-out{opacity:.35}#projPreview{z-index:1000!important}.tv-kiosk-active #tvOverlay{z-index:1000!important}</style></head>
 <body>
 <!-- Toast obvestilo o shranjevanju -->
 <div id="saveNotification" class="save-notification" role="status" aria-live="polite"></div>
@@ -832,7 +832,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
       <div class="project-edit-icon"><i class="fas fa-pen" aria-hidden="true"></i></div>
       <button type="button" class="project-edit-close" onclick="closeProjectEditor()" aria-label="Zapri urejanje">×</button>
       <h2 id="projectEditTitle">Uredi projekt</h2>
-      <p id="projectEditDescription">Posodobi naziv, lokacijo in razpored projekta.</p>
+      <p id="projectEditDescription">Posodobi naziv in lokacijo projekta.</p>
     </header>
     <div class="project-edit-fields">
       <label for="projectEditName">Naziv projekta <span aria-hidden="true">*</span></label>
@@ -1001,7 +1001,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
     <button class="chip" data-cat="Servis">Servis</button>
   </div>
 
-<div id="calGrid" class="cal-grid"></div>
+<div class="plan-calendar-scroll"><div id="calGrid" class="cal-grid"></div></div>
 
 <div class="flex justify-end gap-2 mt-3">
   <button id="planSave" class="btn btn-primary"><i class="fas fa-save"></i> Shrani plan</button>
@@ -1485,6 +1485,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
         <button id="matNewBtn" class="btn btn-primary"><i class="fas fa-plus mr-1"></i> Dodaj / vrni zalogo</button>
         <button id="matOutBtn" class="btn btn-outline"><i class="fas fa-minus mr-1"></i> Odpis / poraba</button>
         <button id="matEditBtn" class="btn btn-outline"><i class="fas fa-pen mr-1"></i> Uredi material</button>
+        <button id="matInventoryBtn" class="btn btn-outline hidden"><i class="fas fa-clipboard-check mr-1"></i> Inventura</button>
         <button id="matTxBtn" class="btn btn-outline"><i class="fas fa-clock-rotate-left mr-1"></i> Zgodovina</button>
       </div>
     </div>
@@ -1802,6 +1803,7 @@ let materialsCatalog = {}; let materials = [];
 
 const isOwner = () => (me?.roles||[]).includes('Owner');
 const isAccountant = () => (me?.roles||[]).includes('racunovodja');
+const canApproveLeaves = () => isOwnerOrCeo()||!!me?.canApproveLeaves;
 const isOwnerOrCeo = () => (me?.roles||[]).some(r => r==='Owner' || r==='CEO');
 const isOwnerCeoVodja = () => isOwnerOrCeo()||!!me?.canLeadTeam;
 const isEmployeeOrStudent = () => (me?.roles||[]).some(r => r==='zaposlen' || r==='študent' || r==='student' || r==='sp' || r==='s.p.' || (r==='vodja'&&!me?.canLeadTeam));
@@ -1815,6 +1817,7 @@ let planMonth = { days:{} }; // 'YYYY-MM-DD': [ {projectId, people:[email], note
 
 /* ===== Tabs ===== */
 function selectTab(name){
+  if(name==="leaves"&&!canApproveLeaves())return;
   ["time","projects","plan","todo","jobs","journals","reports","material","finance", "admin","leaves"].forEach(t=>{
     const sec = document.getElementById("tab-"+t);
     if (sec) sec.classList.add("hidden");
@@ -2443,7 +2446,7 @@ function applyRoleUI(){
 
   document.getElementById('tabBtnProjects')?.classList.remove('hidden');
 
-  if (btnLeaves) btnLeaves.classList.toggle('hidden', !(isOwner || isCEO || isVodja));
+  if (btnLeaves) btnLeaves.classList.toggle('hidden', !canApproveLeaves());
 
   if (btnReports) btnReports.classList.toggle('hidden', !(isOwner || isCEO || isAcc || isVodja));
 
@@ -2453,10 +2456,11 @@ function applyRoleUI(){
   }
   const btnTodo = document.getElementById('tabBtnTodo');
   if (btnTodo) btnTodo.classList.remove('hidden');
-  document.getElementById('prAddWrap')?.classList.toggle('hidden', !isMgr);
+  document.getElementById('prAddWrap')?.classList.toggle('hidden', !(isOwner||isCEO));
+  document.getElementById('projectsManageTab')?.classList.toggle('hidden', !(isOwner||isCEO));
   syncProjectsCreateLayout();
-  document.getElementById('projectScheduleCreate')?.classList.toggle('hidden', !(isOwner || isCEO));
-  if(!isMgr)projectShowPage('overview');
+  document.getElementById('projectScheduleCreate')?.classList.add('hidden');
+  if(!(isOwner||isCEO))projectShowPage('overview');
   const todoControls = document.getElementById('todoManagerControls');
   if (todoControls) todoControls.classList.remove('hidden');
 
@@ -2485,6 +2489,7 @@ function applyRoleUI(){
   document.getElementById('matOutBtn')?.classList.toggle('hidden', !window.__canMatAddRemove);
   document.getElementById('matEditBtn')?.classList.toggle('hidden', !window.__canMatEdit);
   document.getElementById('matTxBtn')?.classList.toggle('hidden', !window.__canMatTx);
+  document.getElementById('matInventoryBtn')?.classList.toggle('hidden', !isOwnerOrCeo());
 
 
   // Accountant mode: pokaži samo Finance + Poročila (in skrij operativne module)
@@ -2516,7 +2521,7 @@ let __tvInterval = null;
 let __tvClockInterval = null;
 
 function isTvUser(){
-  return !!accessToken && !!me && (isTvKioskUser(me)||(me.roles||[]).includes('TV'));
+  return !!(accessToken||sessionViaCookie) && !!me && (isTvKioskUser(me)||(me.roles||[]).includes('TV'));
 }
 
 function tvTargetDayKey(){
@@ -3334,19 +3339,10 @@ async function refreshTvKiosk(){
   await renderTvKiosk();
 }
 async function enterTvKiosk(){
-  document.body.classList.add('tv-kiosk-active');
-  const root=ensureTvKioskShell();
-  root.classList.remove('hidden');
-  root.hidden=false;
-  document.getElementById('tabsNav')?.classList.add('hidden');
-  document.getElementById('authCard')?.classList.add('hidden');
-  document.getElementById('appFooter')?.classList.add('hidden');
-  if(document.querySelector) document.querySelector('#appRoot > header')?.classList.add('hidden');
-  tvKioskTick();
-  clearTvKioskTimers();
-  tvKioskClock=setInterval(tvKioskTick, 1000);
-  tvKioskTimer=setInterval(()=>{ refreshTvKiosk(); }, 300000);
-  await refreshTvKiosk();
+ document.body.classList.add('tv-kiosk-active');
+ clearTvKioskTimers();
+ document.getElementById('tvExitBtn').innerHTML='<i class="fas fa-right-from-bracket"></i> Odjava';
+ await tvOpen();
 }
 async function tvKioskLogout(){
   clearTvKioskTimers();
@@ -3505,6 +3501,7 @@ async function renderMyHours(){
 function renderProjectsAdmin(){
   const ul = document.getElementById('admProjectList');
   if (!ul) return;
+  if(!isOwnerOrCeo()){ul.replaceChildren();return;}
 
   const list = projects || [];
   if (!list.length){
@@ -3537,7 +3534,7 @@ function renderProjectsAdmin(){
             <span class="project-admin-status project-admin-status-${state}">${projectStatusLabel(state).text}</span>
             ${p.locked ? '<span class="project-admin-lock"><i class="fas fa-lock" aria-hidden="true"></i> Zaklenjen</span>' : ''}
             <span>${objectCount} ${objectLabel}</span>
-            <span>${escapeHtml(projectScheduleLabel(p))}</span>
+            
           </div>
         </div>
 
@@ -3683,7 +3680,7 @@ document.getElementById('projectEditForm').addEventListener('submit',async event
   const error=document.getElementById('projectEditError'),save=document.getElementById('projectEditSave');
   const schedule=readProjectSchedule('projectEdit');
   if(schedule.error){error.textContent=schedule.error;error.hidden=false;return;}
-  const id=projectEditId,body={name,address:document.getElementById('projectEditAddress').value.trim(),priority:schedule.priority,deadline:schedule.deadline,requiredCrew:schedule.requiredCrew};
+  const id=projectEditId,body={name,address:document.getElementById('projectEditAddress').value.trim()};
   error.hidden=true;
   projectEditSaving=true;
   save.disabled=true;save.textContent='Shranjujem …';
@@ -3722,6 +3719,21 @@ async function adminReload(){
   
 }
 
+document.getElementById('matInventoryBtn')?.addEventListener('click',async()=>{
+ if(!isOwnerOrCeo())return;
+ const button=document.getElementById('matInventoryBtn');button.disabled=true;
+ try{
+  const rows=await fetchJSON('/materials/inventory'),counts=new Map();
+  const dialog=document.createElement('dialog');dialog.className='project-edit-dialog';dialog.style.cssText='max-width:min(900px,96vw);width:100%;max-height:90vh;overflow:auto;color:var(--text);background:var(--card);padding:1.2rem';
+  dialog.innerHTML='<h2 class="text-lg font-bold">Inventura zaloge</h2><p>Vnesi samo fizično preštete količine. Prazne postavke ostanejo nespremenjene.</p><input type="search" placeholder="Išči artikel" aria-label="Išči artikel v inventuri"><div data-inventory-list style="max-height:55vh;overflow:auto"></div><p data-inventory-status role="status"></p><div class="flex gap-2"><button type="button" class="btn btn-outline" data-inventory-close>Zapri</button><button type="button" class="btn btn-primary" data-inventory-save>Potrdi inventuro</button></div>';
+  document.body.appendChild(dialog);const list=dialog.querySelector('[data-inventory-list]'),search=dialog.querySelector('input'),status=dialog.querySelector('[data-inventory-status]');
+  const render=()=>{const q=search.value.toLowerCase();list.replaceChildren();for(const r of rows.filter(r=>[r.name,r.category].join(' ').toLowerCase().includes(q))){const label=document.createElement('label');label.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,120px);gap:10px;padding:8px;border-bottom:1px solid var(--border);align-items:center';const name=document.createElement('span');name.textContent=r.name+' · Evidenčno: '+r.qty+' '+r.uom;const input=document.createElement('input');input.type='number';input.min='0';input.step='any';input.placeholder='Prešteto';input.value=counts.get(r.id)??'';input.oninput=()=>{if(input.value==='')counts.delete(r.id);else counts.set(r.id,input.value);status.textContent='Preštetih: '+counts.size;};label.append(name,input);list.append(label);}};
+  search.oninput=render;render();
+  dialog.querySelector('[data-inventory-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  dialog.querySelector('[data-inventory-save]').onclick=async e=>{const save=e.currentTarget,selected=rows.filter(r=>counts.has(r.id)).map(r=>({id:r.id,expectedQty:r.qty,counted:Number(counts.get(r.id))}));if(!selected.length||selected.some(r=>!Number.isFinite(r.counted)||r.counted<0)){status.textContent='Vnesi veljavne količine.';return;}if(!confirm('Potrdi fizično stanje '+selected.length+' artiklov? Spremembe bodo zapisane v zgodovino zaloge.'))return;save.disabled=true;try{const result=await fetchJSON('/materials/inventory',{method:'POST',body:{rows:selected,confirmed:true}});dialog.close();await renderMaterialPanel();toast('Inventura potrjena: '+result.checked+' artiklov.');}catch(error){status.textContent=error.message;}finally{save.disabled=false;}};
+  dialog.showModal();
+ }catch(e){toast(e.message,true);}finally{button.disabled=false;}
+});
 /* ===== Material panel (inventar) ===== */
 let matStock = [];
 let matStockAll = [];
@@ -4316,7 +4328,7 @@ function updatePresenceButtons(entries){
 // === Projekti ===
 let prCache = [];            // seznam projektov
 function projectShowPage(page){
-  const manage=page==='manage'&&isOwnerCeoVodja();document.getElementById('tab-projects').classList.toggle('projects-show-manage',manage);
+  const manage=page==='manage'&&isOwnerOrCeo();document.getElementById('tab-projects').classList.toggle('projects-show-manage',manage);
   for(const [id,active]of [['projectsOverviewTab',!manage],['projectsManageTab',manage]]){const button=document.getElementById(id);button.classList.toggle('btn-primary',active);button.classList.toggle('btn-outline',!active);button.setAttribute('aria-pressed',String(active));}
 }
 function syncProjectsCreateLayout(){
@@ -4842,6 +4854,7 @@ async function openProjectPreview(item){
   if (download) download.classList.add('hidden');
   if (openBtn) openBtn.classList.add('hidden');
   if (title) title.textContent = 'Predogled';
+  document.body.appendChild(modal);modal.style.zIndex='1000';
   modal.classList.remove('hidden');
   const showFile = (message) => {
     const box = document.createElement('div');
@@ -6250,9 +6263,9 @@ function drawCalendar(){
 
         return `
         <div class="cal-item ${colorCls}" onclick="openPlanDetails('${key}', ${idx})">
-          <div class="font-semibold truncate">${escapeHtml(projName)}</div>
+          <div class="font-semibold plan-project-name">${escapeHtml(projName)}</div>
           <div class="text-[11px]" style="color:var(--muted)">${it.time ? escapeHtml(it.time) + ' • ' : ''}${escapeHtml(peopleNames.join(', ') || '—')}</div>
-          ${it.note ? `<div class="text-[11px] italic mt-0.5 truncate">${escapeHtml(it.note)}</div>` : ''}
+          ${it.note ? `<div class="text-[11px] italic mt-0.5 plan-project-name">${escapeHtml(it.note)}</div>` : ''}
           ${planMaterialsSummary(it)}
           ${statusLine}
           ${isOwnerCeoVodja()&&!it.teamShared ? `
@@ -7546,7 +7559,7 @@ function renderLeavesRows(){
   const labels={pending:'V obravnavi',approved:'Odobreno',rejected:'Zavrnjeno'};
   for(const [key,id]of [['pending','leavesPendingCount'],['approved','leavesApprovedCount'],['rejected','leavesRejectedCount']])document.getElementById(id).textContent=leavesPanelRows.filter(row=>row.status===key).length;
   document.getElementById('leavesResultInfo').textContent='Prikazanih '+visibleRows.length+' od '+rows.length+' ustreznih prošenj';
-  const manager=(me?.roles||[]).some(role=>['Owner','CEO','vodja'].includes(role));
+  const manager=canApproveLeaves();
   table.innerHTML=visibleRows.map(row=>`<tr class="leave-row">
     <td class="leave-person" data-label="Zaposleni"><strong>${escapeHtml(row.name||row.email)}</strong><small>${escapeHtml(row.email||'')}</small></td>
     <td data-label="Vrsta">${row.collectiveId?'Kolektivni dopust':row.type==='leave'?'Dopust':'Bolniška'}</td>
@@ -7557,6 +7570,7 @@ function renderLeavesRows(){
   </tr>`).join('')||'<tr class="leave-empty"><td colspan="6">Ni prošenj za izbrane filtre.</td></tr>';
 }
 async function refreshLeavesPanel(){
+  if(!canApproveLeaves())return;
   const version=refreshLeavesPanel.version=(refreshLeavesPanel.version||0)+1;
   const table=document.getElementById('leavesTable');if(!table)return;
   if(!leavesPanelInitialized){
@@ -7616,7 +7630,7 @@ async function refreshLeavesBadge(){
   const badge = document.getElementById('leavesTabBadge');
   if(!btn || !badge || !accessToken) return;
   // samo za Owner/CEO je ta tab viden — njim prikažemo pending št.
-  if(!(isOwnerOrCeo && isOwnerOrCeo())) { badge.classList.add('hidden'); return; }
+  if(!canApproveLeaves()) { badge.classList.add('hidden'); return; }
   try{
     const list = await fetchJSON('/leaves?status=pending', { toastError:false });
     const n = Array.isArray(list) ? list.length : 0;
