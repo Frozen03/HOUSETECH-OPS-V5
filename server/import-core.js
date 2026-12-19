@@ -73,30 +73,7 @@ function spreadsheetTransactions(file) {
   }return result;
 }
 const supported = name => ['.csv','.xls','.xlsx','.pdf'].includes(path.extname(name).toLowerCase());
-function unzip(file,root) {
-  const buf=fs.readFileSync(file.path);let end=-1;
-  for(let i=buf.length-22;i>=Math.max(0,buf.length-65557);i--)if(buf.readUInt32LE(i)===0x06054b50){end=i;break;}
-  if(end<0)throw new Error('Neveljaven ZIP.');
-  const count=buf.readUInt16LE(end+10);if(count>1000||buf.readUInt16LE(end+4)||buf.readUInt16LE(end+6))throw new Error('ZIP presega 1000 datotek ali je večdelen.');
-  const dir=path.join(root,'zip-'+crypto.randomUUID());fs.mkdirSync(dir,{recursive:true});let off=buf.readUInt32LE(end+16),total=0,out=[];
-  try{for(let i=0;i<count;i++){
-    if(off+46>buf.length||buf.readUInt32LE(off)!==0x02014b50)throw new Error('Poškodovan ZIP imenik.');
-    const flags=buf.readUInt16LE(off+8),method=buf.readUInt16LE(off+10),compressed=buf.readUInt32LE(off+20),size=buf.readUInt32LE(off+24),nl=buf.readUInt16LE(off+28),xl=buf.readUInt16LE(off+30),cl=buf.readUInt16LE(off+32),lo=buf.readUInt32LE(off+42),attrs=buf.readUInt32LE(off+38);
-    const name=buf.subarray(off+46,off+46+nl).toString('utf8').replace(/\\/g,'/');off+=46+nl+xl+cl;
-    if(off>buf.length||name.split('/').includes('..')||/^[/]|^[A-Za-z]:/.test(name)||name.includes('\0')||((attrs>>>16)&0xf000)===0xa000)throw new Error('ZIP vsebuje nevarno pot ali simbolno povezavo.');
-    if(name.endsWith('/')||!supported(name))continue;
-    if(flags&1)throw new Error('Šifriran ZIP ni podprt.');
-    if(size>50*1024*1024||total+size>250*1024*1024)throw new Error('ZIP presega varno velikost (50 MB/datoteko, 250 MB skupaj).');
-    if(lo+30>buf.length||buf.readUInt32LE(lo)!==0x04034b50)throw new Error('Poškodovan ZIP zapis.');
-    const start=lo+30+buf.readUInt16LE(lo+26)+buf.readUInt16LE(lo+28);if(start+compressed>buf.length)throw new Error('Poškodovana dolžina ZIP zapisa.');
-    const packed=buf.subarray(start,start+compressed);
-    const data=method===0?packed:method===8?zlib.inflateRawSync(packed,{maxOutputLength:50*1024*1024}):null;
-    if(!data)throw new Error('Nepodprta ZIP kompresija.');
-    if(data.length!==size||total+data.length>250*1024*1024)throw new Error('Neveljavna razpakirana velikost ZIP.');
-    let crc=0xffffffff;for(const byte of data){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}if(((crc^0xffffffff)>>>0)!==buf.readUInt32LE(off-46-nl-xl-cl+16))throw new Error('ZIP CRC preverjanje ni uspelo.');
-    total+=data.length;const target=path.join(dir,crypto.randomUUID()+path.extname(name));fs.writeFileSync(target,data);out.push({path:target,originalname:name,mimetype:''});
-  }return out;}catch(e){for(const f of out)try{fs.unlinkSync(f.path);}catch{}try{fs.rmdirSync(dir);}catch{}throw e;}
-}
+function unzip(file,root) { return require('./bounded-zip').unpack(file,root); }
 async function documentText(f){
   const ext=path.extname(f.originalname).toLowerCase();
   if(ext==='.pdf'){const {PDFParse}=require('pdf-parse');const parser=new PDFParse({data:new Uint8Array(fs.readFileSync(f.path)),isEvalSupported:false});try{return String((await parser.getText()).text||'');}finally{await parser.destroy();}}
