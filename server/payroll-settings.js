@@ -29,7 +29,7 @@ const DEFAULT_KEYS = ['annualLeaveMinDays', 'weeklyHours', 'mealMinHours', 'meal
 const TOP_LEVEL_KEYS = new Set(['permissions', 'defaults', 'members']);
 const MEMBER_KEYS = new Set([
   'contract', 'mealMinHours', 'mealPerDay', 'commuteKm', 'kmRate',
-  'bonuses', 'overtimeMultiplier', 'holidayMultiplier', 'deductions',
+  'bonuses', 'overtimeMultiplier', 'holidayMultiplier', 'deductions', 'overtimeMode', 'overtimePremiumPct', 'holidayPremiumPct',
   'hourlyRate', 'monthlySalary', 'type', 'meal', 'transport', 'bonus', 'active', 'name', 'notes'
 ]);
 const CONTRACT_KEYS = new Set([
@@ -151,7 +151,9 @@ function accessFor(user, payroll) {
   };
 }
 
-function directory(users) {
+function directory(users, stored) {
+  const defaults=presentDefaults(readOwn(stored,'defaults'));
+  const members=readOwn(stored,'members')||{};
   const list = [];
   if (!isPlain(users)) return list;
   for (const email of Object.keys(users)) {
@@ -163,6 +165,7 @@ function directory(users) {
       email,
       name: typeof user.name === 'string' ? user.name : '',
       role: roles[0] || '',
+      suggestedEmployment:suggestedEmployment(user,readOwn(members,email),defaults),
       active: user.disabled !== true
     });
   }
@@ -203,12 +206,19 @@ function presentEntries(value) {
   return entries;
 }
 
-function deriveContract(raw, defaults) {
+function suggestedEmployment(user, raw, defaults) {
+  const roles=roleList(user).map(r=>r.toLowerCase());
+  if(roles.some(r=>['student','študent'].includes(r)))return 'student';
+  if(roles.some(r=>['sp','s.p.','s. p.'].includes(r)))return 'contractor';
+  const hours=readOwn(readOwn(raw,'contract'),'weeklyHours');
+  return finiteNumber(hours)&&hours>0&&hours<defaults.weeklyHours?'part_time':'full_time';
+}
+function deriveContract(raw, defaults, user) {
   const contract = isPlain(readOwn(raw, 'contract')) ? readOwn(raw, 'contract') : {};
   const legacyType = readOwn(raw, 'type');
   const employmentType = readOwn(contract, 'employmentType');
   const payModel = readOwn(contract, 'payModel');
-  const resolvedType = EMPLOYMENT_TYPES.has(employmentType) ? employmentType : 'full_time';
+  const resolvedType = EMPLOYMENT_TYPES.has(employmentType) ? employmentType : suggestedEmployment(user,raw,defaults);
   const resolvedPay = PAY_MODELS.has(payModel) ? payModel : (legacyType === 'monthly' ? 'monthly' : 'hourly');
   const baseSalary = finiteNumber(readOwn(contract, 'baseSalary'))
     ? readOwn(contract, 'baseSalary')
@@ -233,15 +243,22 @@ function deriveContract(raw, defaults) {
   };
 }
 
-function presentMember(raw, defaults) {
+function presentMember(raw, defaults, user) {
   const source = isPlain(raw) ? raw : {};
-  const contract = deriveContract(source, defaults);
+  const contract = deriveContract(source, defaults, user);
+  const benefitKeys=['mealMinHours','mealPerDay','kmRate'];
+  const benefitOverrides=Object.fromEntries(benefitKeys.map(k=>[k,finiteNumber(readOwn(source,k))&&readOwn(readOwn(source,'inheritBenefits'),k)!==true]));
+  const benefit=k=>benefitOverrides[k]?source[k]:EMPLOYEE_TYPES.has(contract.employmentType)?defaults[k]:0;
   const member = {
     contract,
-    mealMinHours: finiteNumber(readOwn(source, 'mealMinHours')) ? readOwn(source, 'mealMinHours') : defaults.mealMinHours,
-    mealPerDay: finiteNumber(readOwn(source, 'mealPerDay')) ? readOwn(source, 'mealPerDay') : defaults.mealPerDay,
+    mealMinHours: benefit('mealMinHours'),
+    mealPerDay: benefit('mealPerDay'),
     commuteKm: finiteNumber(readOwn(source, 'commuteKm')) ? readOwn(source, 'commuteKm') : 0,
-    kmRate: finiteNumber(readOwn(source, 'kmRate')) ? readOwn(source, 'kmRate') : defaults.kmRate,
+    kmRate: benefit('kmRate'),
+    benefitOverrides,
+    overtimeMode: readOwn(source,'overtimeMode')==='time_off'?'time_off':'paid',
+    overtimePremiumPct: finiteNumber(readOwn(source,'overtimePremiumPct'))?source.overtimePremiumPct:null,
+    holidayPremiumPct: finiteNumber(readOwn(source,'holidayPremiumPct'))?source.holidayPremiumPct:null,
     bonuses: presentEntries(readOwn(source, 'bonuses')),
     overtimeMultiplier: finiteNumber(readOwn(source, 'overtimeMultiplier')) ? readOwn(source, 'overtimeMultiplier') : 0,
     holidayMultiplier: finiteNumber(readOwn(source, 'holidayMultiplier')) ? readOwn(source, 'holidayMultiplier') : 0,
@@ -259,14 +276,14 @@ function presentMember(raw, defaults) {
   return member;
 }
 
-function present(stored) {
+function present(stored, users={}) {
   const source = isPlain(stored) ? stored : {};
   const defaults = presentDefaults(readOwn(source, 'defaults'));
   const members = {};
   const rawMembers = readOwn(source, 'members');
   const owned = ownKeys(rawMembers);
   if (owned.ok) {
-    for (const email of owned.keys) members[email] = presentMember(rawMembers[email], defaults);
+    for (const email of owned.keys) members[email] = presentMember(rawMembers[email], defaults, users[email]);
   }
   return {
     permissions: {accountant: accountantPermission(source)},
@@ -446,7 +463,7 @@ function numericField(source, key, fallback, path, errors, cap) {
   return nonNegative(value) && !(cap !== undefined && value > cap) ? value : fallback;
 }
 
-function validateMember(email, incoming, stored, defaults, errors) {
+function validateMember(email, incoming, stored, defaults, errors, user) {
   if (incoming === null) return null;
   if (!isPlain(incoming)) {
     errors.push('members.' + email);
@@ -461,18 +478,31 @@ function validateMember(email, incoming, stored, defaults, errors) {
     if (!MEMBER_KEYS.has(key)) errors.push('members.' + email + '.' + key);
   }
   const previous = isPlain(stored) ? stored : {};
-  const baseline = contractBaseline(previous, defaults);
+  const baseline = isPlain(stored)?contractBaseline(previous, defaults, user):deriveContract({},defaults,user);
   const contract = Object.hasOwn(incoming, 'contract') || !isPlain(stored)
     ? validateContract(readOwn(incoming, 'contract'), baseline, defaults, errors)
     : (baseline || deriveContract(previous, defaults));
   const member = {};
   if (contract) member.contract = contract;
-  member.mealMinHours = numericField(incoming, 'mealMinHours', finiteNumber(readOwn(previous, 'mealMinHours')) ? readOwn(previous, 'mealMinHours') : defaults.mealMinHours, 'members.' + email + '.mealMinHours', errors, MEAL_HOURS_CAP);
-  member.mealPerDay = numericField(incoming, 'mealPerDay', finiteNumber(readOwn(previous, 'mealPerDay')) ? readOwn(previous, 'mealPerDay') : defaults.mealPerDay, 'members.' + email + '.mealPerDay', errors);
+  member.mealMinHours = numericField(incoming.mealMinHours===null?{}:incoming, 'mealMinHours', finiteNumber(readOwn(previous, 'mealMinHours')) ? readOwn(previous, 'mealMinHours') : defaults.mealMinHours, 'members.' + email + '.mealMinHours', errors, MEAL_HOURS_CAP);
+  member.mealPerDay = numericField(incoming.mealPerDay===null?{}:incoming, 'mealPerDay', finiteNumber(readOwn(previous, 'mealPerDay')) ? readOwn(previous, 'mealPerDay') : defaults.mealPerDay, 'members.' + email + '.mealPerDay', errors);
   member.commuteKm = numericField(incoming, 'commuteKm', finiteNumber(readOwn(previous, 'commuteKm')) ? readOwn(previous, 'commuteKm') : 0, 'members.' + email + '.commuteKm', errors);
-  member.kmRate = numericField(incoming, 'kmRate', finiteNumber(readOwn(previous, 'kmRate')) ? readOwn(previous, 'kmRate') : defaults.kmRate, 'members.' + email + '.kmRate', errors);
+  member.kmRate = numericField(incoming.kmRate===null?{}:incoming, 'kmRate', finiteNumber(readOwn(previous, 'kmRate')) ? readOwn(previous, 'kmRate') : defaults.kmRate, 'members.' + email + '.kmRate', errors);
+  member.inheritBenefits={};
+  for(const key of ['mealMinHours','mealPerDay','kmRate']){
+    const inherit=Object.hasOwn(incoming,key)?incoming[key]===null:readOwn(readOwn(previous,'inheritBenefits'),key)===true||!finiteNumber(readOwn(previous,key));
+    if(inherit){member.inheritBenefits[key]=true;member[key]=EMPLOYEE_TYPES.has(contract?.employmentType)?defaults[key]:0;}
+  }
   member.overtimeMultiplier = numericField(incoming, 'overtimeMultiplier', finiteNumber(readOwn(previous, 'overtimeMultiplier')) ? readOwn(previous, 'overtimeMultiplier') : 0, 'members.' + email + '.overtimeMultiplier', errors);
   member.holidayMultiplier = numericField(incoming, 'holidayMultiplier', finiteNumber(readOwn(previous, 'holidayMultiplier')) ? readOwn(previous, 'holidayMultiplier') : 0, 'members.' + email + '.holidayMultiplier', errors);
+  const overtimeMode=Object.hasOwn(incoming,'overtimeMode')?incoming.overtimeMode:readOwn(previous,'overtimeMode')||'paid';
+  if(!['paid','time_off'].includes(overtimeMode))errors.push('members.'+email+'.overtimeMode');
+  else member.overtimeMode=overtimeMode;
+  for(const key of ['overtimePremiumPct','holidayPremiumPct']){
+    const v=Object.hasOwn(incoming,key)?incoming[key]:readOwn(previous,key);
+    if(v!=null&&(!nonNegative(v)||v<=0||v>1000))errors.push('members.'+email+'.'+key);
+    else member[key]=v??null;
+  }
   if (Object.hasOwn(incoming, 'bonuses')) member.bonuses = readEntries(incoming.bonuses, 'members.' + email + '.bonuses', errors) || [];
   else member.bonuses = presentEntries(readOwn(previous, 'bonuses'));
   if (Object.hasOwn(incoming, 'deductions')) member.deductions = readEntries(incoming.deductions, 'members.' + email + '.deductions', errors) || [];
@@ -516,7 +546,7 @@ function validateMember(email, incoming, stored, defaults, errors) {
   return member;
 }
 
-function contractBaseline(member, defaults) {
+function contractBaseline(member, defaults, user) {
   if (!isPlain(member)) return null;
   const contract = isPlain(readOwn(member, 'contract')) ? readOwn(member, 'contract') : {};
   const legacyPay = readOwn(member, 'type') === 'monthly' ? 'monthly' : (readOwn(member, 'type') === 'hourly' ? 'hourly' : undefined);
@@ -533,7 +563,7 @@ function contractBaseline(member, defaults) {
       annualLeaveDays: readOwn(contract, 'annualLeaveDays'),
       effectiveFrom: readOwn(contract, 'effectiveFrom')
     }
-  }, defaults);
+  }, defaults, user);
 }
 
 function applyUpdate({stored, body, users, canManagePermissions}) {
@@ -583,7 +613,7 @@ function applyUpdate({stored, body, users, canManagePermissions}) {
           errors.push('members.' + email);
           continue;
         }
-        const nextMember = validateMember(email, incomingMembers[email], members[email], defaults, errors);
+        const nextMember = validateMember(email, incomingMembers[email], members[email], defaults, errors, users[email]);
         if (nextMember === null) delete members[email];
         else members[email] = nextMember;
       }
@@ -696,7 +726,7 @@ function buildPreview({from, to, jobs, leaves, payroll, users}) {
     error.status = 400;
     throw error;
   }
-  const view = present(payroll);
+  const view = present(payroll, users);
   const hourMap = hoursFor(jobs, range.from, range.to);
   const leaveRows = absenceRows(leaves, range.from, range.to, 'leave');
   const sickRows = absenceRows(leaves, range.from, range.to, 'sick');
@@ -707,7 +737,7 @@ function buildPreview({from, to, jobs, leaves, payroll, users}) {
   const reviewBenefits = [];
   const reviewAbsences = [];
   for (const email of [...emails].filter(email => typeof email === 'string' && !isBlockedKey(email)).sort()) {
-    const member = view.members[email] || presentMember({}, view.defaults);
+    const member = view.members[email] || presentMember({}, view.defaults, users[email]);
     const entries = (hourMap.get(email) || []).slice().sort((left, right) => left.date < right.date ? -1 : left.date > right.date ? 1 : 0);
     const byDate = sumByDate(entries);
     const leave = leaveRows.filter(row => row.email === email);
@@ -721,7 +751,7 @@ function buildPreview({from, to, jobs, leaves, payroll, users}) {
     employees.push({
       email,
       name: displayName(users, email, ''),
-      active: knownUser(users, email) ? users[email].disabled !== true : member.active !== false,
+      active: member.active!==false&&(knownUser(users,email)?users[email].disabled!==true:true),
       inPayroll: Object.hasOwn(view.members, email),
       contract: member.contract,
       allowances: {
@@ -730,6 +760,7 @@ function buildPreview({from, to, jobs, leaves, payroll, users}) {
         commuteKm: member.commuteKm,
         kmRate: member.kmRate,
         bonuses: member.bonuses,
+        overtimeMode:member.overtimeMode, overtimePremiumPct:member.overtimePremiumPct, holidayPremiumPct:member.holidayPremiumPct,
         overtimeMultiplier: member.overtimeMultiplier,
         holidayMultiplier: member.holidayMultiplier
       },
@@ -768,6 +799,7 @@ module.exports = {
   EMPLOYEE_LEAVE_FLOOR,
   present,
   presentMember,
+  suggestedEmployment,
   accessFor,
   directory,
   redactFinanceSettings,

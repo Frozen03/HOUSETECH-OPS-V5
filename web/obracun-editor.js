@@ -41,7 +41,7 @@
     const box=el('div','','obracun-row');
     box.dataset.rowGroup=group;
     box.dataset.rowId=row?.id||'';
-    box.dataset.sourceJobId=row?.sourceJobId||'';
+    box.dataset.sourceJobId=row?.sourceJobId||'';box._source={...row};
     box.appendChild(el('strong', title));
     cells.forEach(cell=>box.appendChild(cell));
     return box;
@@ -50,17 +50,7 @@
     if(!host) return;
     const source=doc&&typeof doc==='object'?doc:{};
     host.replaceChildren();
-    const mode=document.createElement('select');
-    mode.dataset.field='mode';
-    MODES.forEach(([value,label])=>{
-      const option=document.createElement('option');
-      option.value=value;
-      option.textContent=label;
-      if((source.mode||'people')===value) option.selected=true;
-      mode.appendChild(option);
-    });
-    mode.value=source.mode||'people';
-    host.appendChild(field('Način obračuna', mode));
+    host._record=source;
     const profile=document.createElement('select');
     profile.id='obracunProfile';
     [['','Celoten obračun'],['ceo','CEO'],['accounting','Računovodstvo'],['individual','Posameznik'],['external','Zunanji']].forEach(([value,label])=>{
@@ -92,24 +82,20 @@
       external.appendChild(wrap);
     });
     host.appendChild(field('Zunanji profil', external));
-    host.appendChild(field('Obdobje od', control('input', source.periodFrom||'', 'meta', 'periodFrom', 'date')));
-    host.appendChild(field('Obdobje do', control('input', source.periodTo||'', 'meta', 'periodTo', 'date')));
-    host.appendChild(field('Ljudje', control('input', (source.people||[]).map(item=>item.name).filter(Boolean).join(', '), 'meta', 'people')));
-    host.appendChild(field('Projekti', control('input', (source.projects||[]).map(item=>item.name).filter(Boolean).join(', '), 'meta', 'projects')));
-    host.appendChild(field('Objekti', control('input', (source.sites||[]).map(item=>item.name).filter(Boolean).join(', '), 'meta', 'sites')));
     host.appendChild(el('h3', 'Ure'));
     (source.hours||[]).forEach(row=>host.appendChild(rowBox('hours', 'Vrstica ur', [
       field('Oseba', control('input', row.person, 'hours', 'person')),
       field('Ure', control('input', row.hours, 'hours', 'hours', 'number')),
       field('Nabavna cena', control('input', row.purchaseUnit, 'hours', 'purchaseUnit', 'number')),
       field('Prodajna cena', control('input', row.saleUnit, 'hours', 'saleUnit', 'number')),
-      field('Opis', control('input', row.description, 'hours', 'description')),
+      field('Opis dela', control('textarea', row.description, 'hours', 'description')),
       field('Zaračunljivo', control('input', row.billable, 'hours', 'billable', 'checkbox'))
     ], row)));
     host.appendChild(el('h3', 'Material'));
     (source.materials||[]).forEach(row=>host.appendChild(rowBox('materials', 'Vrstica materiala', [
       field('Material', control('input', row.description, 'materials', 'description')),
       field('Količina', control('input', row.qty, 'materials', 'qty', 'number')),
+      field('Enota',control('input',row.uom||'kos','materials','uom')),
       field('Nabavna cena', control('input', row.purchaseUnit, 'materials', 'purchaseUnit', 'number')),
       field('Prodajna cena', control('input', row.saleUnit, 'materials', 'saleUnit', 'number')),
       field('Zaračunljivo', control('input', row.billable, 'materials', 'billable', 'checkbox'))
@@ -140,6 +126,14 @@
       field('Opis', control('input', row.description, 'fixedPayments', 'description')),
       field('Znesek', control('input', row.amount, 'fixedPayments', 'amount', 'number'))
     ], row)));
+    if(!source.issued&&!source.archived&&!['Izdano','Arhivirano'].includes(source.status)){
+      const actions=el('div','','row-actions');
+      for(const [group,label,row] of [['hours','+ Delo',{person:'',description:'',hours:0,purchaseUnit:0,saleUnit:0,billable:true}],['materials','+ Material',{description:'',qty:0,uom:'kos',purchaseUnit:0,saleUnit:0,billable:true}],['additions','+ Dodatek / odbitek',{kind:'dodatek',person:'',description:'',amount:0}],['fixedPayments','+ Fiksno plačilo',{person:'',description:'',amount:0}]]){
+        const b=el('button',label,'btn');b.type='button';b.onclick=()=>{const parsed=read(host);if(!parsed.ok){document.getElementById('obracunEditorError').textContent=parsed.error;return;}render(host,{...source,...parsed.value,[group]:[...parsed.value[group],row]});};actions.append(b);
+      }
+      host.append(actions);
+      host.querySelectorAll('[data-row-group]').forEach(box=>{const b=el('button','Odstrani vrstico','btn');b.type='button';b.onclick=()=>{box.remove();};box.append(b);});
+    }
     const notes=document.createElement('textarea');
     notes.dataset.field='notes';
     notes.value=source.notes||'';
@@ -148,6 +142,7 @@
     const summary=el('p', 'Nabavni znesek '+totals.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+totals.saleTotal.toFixed(2)+' € · Marža '+totals.margin.toFixed(2)+' €');
     summary.id='obracunTotals';
     host.appendChild(summary);
+    host.oninput=()=>{const parsed=read(host);if(parsed.ok){const t=preview(parsed.value);const extras=parsed.value.additions.reduce((sum,r)=>sum+(r.kind==='odbitek'?-1:1)*r.amount,0)+parsed.value.fixedPayments.reduce((sum,r)=>sum+r.amount,0);summary.textContent='Nabavni znesek '+t.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+t.saleTotal.toFixed(2)+' € · Dodatki / fiksna plačila '+extras.toFixed(2)+' €';}};
     if(source.status==='Izdano'||source.status==='Arhivirano'||source.issued||source.archived){
       host.appendChild(el('p', 'Izdan ali arhiviran obračun je nespremenljiv.'));
       host.querySelectorAll('input,select,textarea').forEach(node=>{node.disabled=true;});
@@ -158,10 +153,10 @@
   }
   function read(host){
     try{
-      const meta={};
+      const source=host._record||{},meta={mode:source.mode||'custom',periodFrom:document.getElementById('settleFrom').value,periodTo:document.getElementById('settleTo').value,people:source.people||[],projects:source.projects||[],sites:source.sites||[]};
       host.querySelectorAll('[data-row="meta"], textarea[data-field="notes"], select[data-field="mode"]').forEach(node=>{meta[node.dataset.field]=node.value;});
       const grouped=(group, fields)=>[...host.querySelectorAll('[data-row-group="'+group+'"]')].map(box=>{
-        const row={id:box.dataset.rowId||'', sourceJobId:box.dataset.sourceJobId||''};
+        const row={...box._source,id:box.dataset.rowId||'', sourceJobId:box.dataset.sourceJobId||''};
         box.querySelectorAll('[data-row="'+group+'"]').forEach(node=>{row[node.dataset.field]=node.type==='checkbox'?node.checked:node.value;});
         fields.forEach(name=>{if(!(name in row)) row[name]='';});
         return row;
@@ -172,7 +167,7 @@
       const fixedPayments=grouped('fixedPayments', ['amount']).map(row=>({...row, amount:amount(row.amount)}));
       const invalid=[...hours, ...materials, ...additions, ...fixedPayments].some(row=>Object.values(row).some(value=>Number.isNaN(value)||(typeof value==='number'&&value<0)));
       if(invalid||!meta.periodFrom||!meta.periodTo||meta.periodFrom>meta.periodTo) return {ok:false, error:'Preveri obdobje, ure in cene. Nabavna in prodajna cena ostaneta ločeni.'};
-      return {ok:true, value:{mode:meta.mode, periodFrom:meta.periodFrom, periodTo:meta.periodTo, people:names(meta.people), projects:names(meta.projects), sites:names(meta.sites), hours, materials, additions, fixedPayments, notes:meta.notes||''}};
+      return {ok:true, value:{mode:meta.mode, periodFrom:meta.periodFrom, periodTo:meta.periodTo, people:meta.people, projects:meta.projects, sites:meta.sites,title:source.title, hours, materials, additions, fixedPayments, notes:meta.notes||''}};
     }catch(error){
       return {ok:false, error:error.message||'Obračuna ni mogoče prebrati.'};
     }
@@ -248,6 +243,7 @@
       const error=document.getElementById('obracunEditorError');
       const parsed=read(host);
       if(!parsed.ok){if(error) error.textContent=parsed.error; return;}
+      if(!parsed.value.hours.length&&!parsed.value.materials.length&&!parsed.value.additions.length&&!parsed.value.fixedPayments.length){if(error)error.textContent='Dodaj vsaj eno postavko.';return;}
       const current=api.document()?.obracun;
       if(current&&(current.status==='Izdano'||current.status==='Arhivirano'||current.issued||current.archived)){if(error) error.textContent='Izdan ali arhiviran obračun je nespremenljiv.'; return;}
       try{

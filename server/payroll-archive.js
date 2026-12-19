@@ -1,7 +1,7 @@
 'use strict';
 // Private payroll files: not served through the public uploads directory or sent to AI.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const TYPES=Object.freeze({payslip:'Plačilna lista',payment:'Plačilni nalog / seznam plačil',tax:'Davčni dokument / REK',support:'Drugo dokazilo za plače'});
+const TYPES=Object.freeze({draft:'Osnutek obračuna plače',payslip:'Plačilna lista',payment:'Plačilni nalog / seznam plačil',tax:'Davčni dokument / REK',support:'Drugo dokazilo za plače'});
 const validMonth=value=>typeof value==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 function validateDocument(bytes,name,month,type){
  if(!validMonth(month)||!Object.hasOwn(TYPES,type))throw new Error('Izberi mesec in vrsto dokumenta.');

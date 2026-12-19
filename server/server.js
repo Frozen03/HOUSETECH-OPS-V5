@@ -3484,7 +3484,7 @@ function managerPayrollGuard(mode){
 }
 function payrollSettingsPayload(user){
   const payroll=finSettings&&finSettings.payroll;
-  return {payroll:payrollSettings.present(payroll),access:payrollSettings.accessFor(user,payroll),membersDirectory:payrollSettings.directory(users)};
+  return {payroll:payrollSettings.present(payroll,users),access:payrollSettings.accessFor(user,payroll),membersDirectory:payrollSettings.directory(users,payroll)};
 }
 function financeSettingsPayload(req){const result=payrollSettings.redactFinanceSettings(finSettings||{},req.user);if(req.query.omitPayroll==='1')delete result.payroll;return result;}
 app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(financeSettingsPayload(req)));
@@ -3521,6 +3521,21 @@ app.post('/finance/payroll/documents',authRequired,financeAccess,managerPayrollG
 app.get('/finance/payroll/documents/:id',authRequired,financeAccess,managerPayrollGuard('read'),(req,res)=>{
  try{const row=payrollArchive.get(req.params.id);if(!row)return res.sendStatus(404);res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).type(row.mime).attachment(row.filename).sendFile(row.target);}catch(e){res.status(500).json({error:'Dokument ni dosegljiv.'});}
 });
+// Draft creation never bypasses the legal issuance guard and never posts to banking or tax systems.
+const payrollDraft=require('./payroll-draft');
+app.post('/finance/payroll/draft',authRequired,financeAccess,managerPayrollGuard('write'),(req,res,next)=>withFinanceWrite(()=>{
+ try{
+  const body=req.body||{},email=String(body.email||''),person=Object.hasOwn(users,email)?users[email]:null;
+  if(!person||person.disabled===true)throw Error('Izberi aktivnega zaposlenega.');
+  const view=payrollSettings.present(finSettings.payroll,users);
+  const member=view.members[email];if(!member)throw Error('Najprej potrdi pogodbo osebe v Manager PRO.');
+  const result=payrollDraft.calculate(body,member);
+  if(body.save!==true)return res.set('Cache-Control','no-store').json(result);
+  const bytes=payrollDraft.pdf(result,{person:person.name||email,companyName:finSettings.companyName});
+  const document=payrollArchive.add({bytes,name:'Osnutek-place-'+result.period+'-'+crypto.randomUUID().slice(0,8)+'.pdf',month:result.period,type:'draft',by:req.user.email});
+  res.set('Cache-Control','no-store').status(201).json({document,result});
+ }catch(e){res.status(400).json({error:e.message});}
+}).catch(next));
 app.get('/manager/payroll-settings', authRequired, managerPayrollGuard('read'), (req,res)=>{
   res.json(payrollSettingsPayload(req.user));
 });
@@ -3538,7 +3553,7 @@ app.put('/manager/payroll-settings', authRequired, managerPayrollGuard('write'),
 app.get('/manager/payroll-preview', authRequired, managerPayrollGuard('read'), (req,res)=>{
   const range=payrollSettings.parseRange(req.query?req.query.from:undefined, req.query?req.query.to:undefined);
   if(!range.ok)return res.status(400).json({error:'INVALID_PAYROLL_RANGE', message:range.message});
-  res.json(payrollSettings.buildPreview({from:range.from, to:range.to, jobs, leaves, payroll:finSettings&&finSettings.payroll, users}));
+  res.set('Cache-Control','no-store').json(payrollSettings.buildPreview({from:range.from, to:range.to, jobs, leaves, payroll:finSettings&&finSettings.payroll, users}));
 });
 
 app.get("/finance/next-number", authRequired, financeAccess, (req,res)=>{
@@ -3690,12 +3705,13 @@ app.post('/finance/work-settlements',authRequired,financeAccess,async(req,res)=>
   try {
     const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
     const report=reviewed.report, payrollLegal=reviewed.review;
+    if(req.body?.monthlyAdjustments?.some(a=>a.kind==='deduction')&&req.body.deductionsConfirmed!==true)return res.status(400).json({error:'Potrdi zakonito podlago odbitkov.'});
     if(payrollLegal.canIssue!==true)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Informativnega obračuna ni dovoljeno shraniti.',payrollReview:payrollLegal});
     if(!report.work.length&&!report.adjustments.length)return res.status(400).json({error:'Za izbrane filtre ni dnevnikov.'});
     if(report.issues.length)return res.status(400).json({error:report.issues[0],issues:report.issues});
     await withFinanceWrite(async()=>{
       const year=new Date().getFullYear();
-      Object.assign(report,{id:crypto.randomUUID(),number:nextObrNumber(workSettlements, year),createdAt:Date.now(),createdBy:req.user.email});
+      Object.assign(report,{id:crypto.randomUUID(),number:nextObrNumber([...workSettlements,...settlementEditors], year),createdAt:Date.now(),createdBy:req.user.email});
       await archiveFinancePdf('settlement',report);
       const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;refreshFinanceSearch();
       res.status(201).json(Object.assign({}, report, {payrollReview:payrollLegal}));
@@ -3730,6 +3746,7 @@ try{settlementEditors=fs.existsSync(settlementEditorFile)?JSON.parse(fs.readFile
 catch(e){throw new Error('Urejevalnika obračunov ni mogoče prebrati: '+e.message);}
 function saveSettlementEditors(){writeJSON(settlementEditorFile,settlementEditors);refreshFinanceSearch();}
 refreshFinanceSearch();
+app.get('/finance/settlement-editor',authRequired,financeAccess,(req,res)=>res.json(settlementEditors.map(({id,number,title,periodFrom,periodTo,totals,createdAt,status,mode})=>({id,number,title,from:periodFrom,to:periodTo,totals,createdAt,status,mode,editor:true})).reverse()));
 app.get('/finance/settlement-editor/:id',authRequired,financeAccess,(req,res)=>{
   const record=settlementEditors.find(row=>row.id===req.params.id);
   if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});
@@ -3740,7 +3757,7 @@ app.post('/finance/settlement-editor',authRequired,financeAccess,async(req,res)=
     const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
     const compiled=settlementEditor.compile(body.snapshot?settlementEditor.snapshot(jobs,body):body);
     await withFinanceWrite(async()=>{
-      const record={...compiled,id:crypto.randomUUID(),number:nextObrNumber(settlementEditors,new Date().getFullYear()),status:'Osnutek',issued:false,archived:false,createdAt:Date.now(),createdBy:req.user.email};
+      const record={...compiled,id:crypto.randomUUID(),number:nextObrNumber([...workSettlements,...settlementEditors],new Date().getFullYear()),status:'Osnutek',issued:false,archived:false,createdAt:Date.now(),createdBy:req.user.email};
       settlementEditors=[...settlementEditors,record];
       saveSettlementEditors();
       res.status(201).json(record);

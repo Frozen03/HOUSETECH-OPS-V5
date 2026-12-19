@@ -592,3 +592,14 @@ body.dark-mode .legal-check .legal-clause,body.dark-mode .legal-check h3{color:#
 .sale-review-links{margin-bottom:1rem}.sale-review-links button{margin:.25rem .25rem .25rem 0}
 @media(max-width:1100px){.settings-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.payroll-settings-layout{grid-template-columns:minmax(0,1fr)}.payroll-people{position:static}#mpPeople{max-height:220px}.settings-fields{grid-template-columns:minmax(0,1fr)}.settings-section{padding:.8rem}.payroll-archive-toolbar,.payroll-archive-toolbar form{display:grid;grid-template-columns:minmax(0,1fr);width:100%}.payroll-document{grid-template-columns:30px minmax(0,1fr)}.payroll-document .btn{grid-column:2;justify-self:start}}
+
+/* Unified settlement and payroll settings */
+.settlement-description textarea{width:100%;min-width:12rem;resize:vertical;min-height:3.5rem;color:inherit;background:var(--field-bg,transparent);border:1px solid var(--border,rgba(150,160,180,.25));border-radius:8px;padding:.5rem}
+.settlement-monthly-row{display:grid;grid-template-columns:minmax(8rem,1fr) minmax(8rem,1fr) minmax(10rem,2fr) minmax(6rem,.6fr) auto;gap:.5rem;margin:.5rem 0}
+.payroll-override{border:1px solid var(--border,rgba(150,160,180,.2));border-radius:10px;padding:.75rem}
+.payroll-override>label:first-child{display:flex;gap:.5rem;align-items:center;font-size:.85rem}
+#settleResultActions{justify-content:flex-end;margin-top:.75rem}
+#pdRoot{margin-top:1rem}
+#pdFields[hidden],#pdRoot[hidden],.payroll-override [hidden],#mpEmployeeOvertime[hidden]{display:none!important}
+#pdResult{margin-top:1rem}
+@media(max-width:680px){.settlement-monthly-row{grid-template-columns:1fr 1fr}.settlement-monthly-row input[data-adjust-field="description"]{grid-column:1/-1}.settlement-description textarea{min-width:9rem}}
