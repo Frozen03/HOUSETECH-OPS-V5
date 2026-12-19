@@ -4,6 +4,7 @@ const legalAdvisory=require('./legal/advisory');
 const documentCheck=require('./legal/document-check');
 const payrollReview=require('./legal/payroll-review');
 const legalSnapshot=require('./legal/snapshot');
+const intelligence=require('./intelligence-core');
 module.exports=function installV5(app,c){
  const router=express.Router(),file=path.join(c.dataDir,'v5-workspace.json');
  let space=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):({pzi:[],meetings:[],recipes:[],plans:[],resources:{workers:{},locations:{}},catalogReviews:[]});
@@ -114,15 +115,15 @@ module.exports=function installV5(app,c){
   if(!['offer','proforma'].includes(req.body.type))throw new Error('Spisek načrtovanih del je namenjen ponudbi ali predračunu.');
   const pzi=req.body.pziId?space.pzi.find(p=>p.id===req.body.pziId):null;
   if(req.body.pziId&&!pzi)throw new Error('Izbrani PZI ne obstaja.');
-  let items,planQuestions=[];
+  let items,planQuestions=[],analysis;
   if(pzi)items=core.cleanItems(pzi.items).map((i,index)=>({...i,sourcePziId:pzi.id,sourcePziLineId:pzi.items[index].id,source:'Načrtovani popis PZI: '+pzi.name}));
   else{
    const text=String(req.body.text||'').trim();if(!text)throw new Error('Vnesi spisek načrtovanih del ali izberi PZI.');
    if(text.length>100000)throw new Error('Razdeli spisek na manjše dele.');
-   const plan=require('./planned-quote').prepare(text,context().catalog,c.materials());items=plan.items;planQuestions=plan.questions;
+   const proposed=intelligence.analyze('document-plan',{text},{catalog:context().catalog,materials:c.materials()});const plan=proposed.result;items=plan.items;planQuestions=plan.questions;analysis=proposed.analysis;
   }
   if(!items.length)throw new Error('V izbranem popisu ni postavk.');
-  res.json({type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,questions:[...new Set([...planQuestions,...(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null))?['Dopolni manjkajoče načrtovane količine in cene.']:[])])]});
+  res.json({type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,...(analysis?{analysis}:{}),questions:[...new Set([...planQuestions,...(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null))?['Dopolni manjkajoče načrtovane količine in cene.']:[])])]});
  }));
  router.post('/document-prepare',c.upload.array('files',5),(req,res)=>{
   for(const f of req.files||[])try{fs.unlinkSync(f.path);}catch{}
@@ -131,8 +132,8 @@ module.exports=function installV5(app,c){
  router.post('/materials/review',wrap(async(req,res)=>{
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
   const review=require('./material-review'),materials=structuredClone(c.materials()),catalog=structuredClone(context().catalog);
-  const revision=review.revision(materials,catalog),raw=review.exactGroups(materials,catalog);
-  const proposals=review.proposals(raw,materials,catalog),record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,proposals,possibleMatches:review.possibleMatches(materials,catalog),counts:{materials:materials.length,catalog:catalog.filter(i=>i.kind==='MATERIAL').length,journals:c.jobs().length}};
+  const proposal=intelligence.analyze('material-review',{},{catalog,materials});const {revision,proposals,possibleMatches}=proposal.result;
+  const record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,analysis:proposal.analysis,proposals,possibleMatches,counts:{materials:materials.length,catalog:catalog.filter(i=>i.kind==='MATERIAL').length,journals:c.jobs().length}};
   await c.storage.exclusive(()=>{if(review.revision(c.materials(),context().catalog)!==revision)throw new Error('Med pregledom se je spremenila zaloga ali cenik. Ponovi pregled.');space.materialReview=record;save();});res.json(record);
  }));
  router.post('/materials/apply',wrap(async(req,res)=>{
@@ -183,10 +184,11 @@ module.exports=function installV5(app,c){
    if(!rows.length)errors.push({file:f.originalname,error:'Ni razpoznavnih tabel. Dopolni popis ročno.'});
    all.push(...rows);
   }catch(e){errors.push({file:f.originalname,error:e.message});}}
-  res.json({items:all,proposals:documents.catalogProposal(all,context().catalog),errors,legalAdvisory:safeLegal('received',req.body)});
+  const proposal=intelligence.analyze('catalog-review',{rows:all},{catalog:context().catalog});
+  res.json({items:all,proposals:proposal.result.proposals,analysis:proposal.analysis,errors,legalAdvisory:safeLegal('received',req.body)});
  }));
  router.post('/catalog/review',wrap(async(req,res)=>{
-  const proposals=documents.catalogProposal(req.body.items||[],context().catalog);space.catalogReviews.push({id:crypto.randomUUID(),at:Date.now(),by:req.user.email,proposals});save();res.json({proposals});
+  const proposal=intelligence.analyze('catalog-review',{rows:req.body.items||[]},{catalog:context().catalog});const {proposals}=proposal.result;space.catalogReviews.push({id:crypto.randomUUID(),at:Date.now(),by:req.user.email,proposals});save();res.json({proposals,analysis:proposal.analysis});
  }));
  router.post('/catalog/apply',wrap(async(req,res)=>{
   if(req.body.confirmed!==true)throw new Error('Potrdi pregled cenika.');
@@ -195,14 +197,14 @@ module.exports=function installV5(app,c){
  }));
  router.post('/interpret',c.upload.single('image'),wrap(async(req,res)=>{
   const text=String(req.body.text||'').slice(0,120000),catalog=context().catalog;
-  const items=core.parsedLines(text,catalog);
-  const quote=core.composeQuote(items,{includeLabour:req.body.includeLabour===true||req.body.includeLabour==='true',recipes:space.recipes,catalog});
+  const proposal=intelligence.analyze('interpret',{text,includeLabour:req.body.includeLabour===true||req.body.includeLabour==='true'},{catalog,recipes:space.recipes});const quote=proposal.result;
   const legalKindName=['proforma','advance','credit_note','invoice'].includes(req.body.type)?req.body.type:'invoice';
-  res.json({...quote,questions:quote.questions,usedAI:false,legalAdvisory:safeLegal(legalKindName,req.body)});
+  res.json({...quote,questions:quote.questions,usedAI:false,analysis:proposal.analysis,legalAdvisory:safeLegal(legalKindName,req.body)});
  }));
  router.post('/journal-analysis',wrap(async(req,res)=>{
   const ids=new Set(req.body.jobIds||[]),jobs=c.jobs().filter(j=>ids.has(j.id));if(jobs.length>100)throw new Error('Razčleni največ 100 dnevnikov naenkrat.');
-  res.json({items:jobs.flatMap(j=>core.workFromJournal(j,context().catalog)),legalAdvisory:safeLegal('invoice',req.body)});
+  const proposal=intelligence.analyze('journal-analysis',{},{catalog:context().catalog,jobs});
+  res.json({items:proposal.result.items,analysis:proposal.analysis,legalAdvisory:safeLegal('invoice',req.body)});
  }));
  router.post('/recipes',wrap(async(req,res)=>{
   const row=req.body;if(row.confirmed!==true||!context().catalog.some(i=>i.id===row.catalogId))throw new Error('Izberi glavno postavko in potrdi sestavo.');

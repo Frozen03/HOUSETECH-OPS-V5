@@ -24,7 +24,7 @@ Visible Git history includes LEG-01–10, KB-01, FIN-F0–F5, FIN-CLEAN, OBR-01�
 - [x] F0 code-path audit and gap inventory.
 - [ ] KB-02 live sandbox/whole-suite acceptance; implementation committed.
 - [ ] KB-03 use scoped knowledge across all analyses; begin with request-local sources and identity checks, validate tenant isolation before multi-tenant rollout.
-- [ ] F1 shared proposal contract: adapt planned quote, material, catalog/import, journal, legacy interpreter, PZI, bank and settlement one at a time; no write/confirm side effects in analysis.
+- [ ] F1 shared proposal contract (partial: local-rules envelope and server-scoped adapters wired for planned quote, material, catalog/import, journal and legacy interpreter; 24 focused tests passed, catalog adapter exercised with a test double; full route/integration suite and real-provider tests remain): adapt planned quote, material, catalog/import, journal, legacy interpreter, PZI, bank and settlement one at a time; no write/confirm side effects in analysis.
 - [ ] F2 shared field validation and legal decision integration; do not turn null into zero.
 - [ ] F3/F4/F5 common editable review, manual workflow, source evidence, alternatives, material and price catalog.
 - [ ] F6-01–06 review existing import/export, file security, extraction, originals, duplicate detection, filtered exports, audit history. Preserve original requirements and phase IDs.

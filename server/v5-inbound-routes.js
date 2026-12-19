@@ -4,6 +4,7 @@ const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const invoiceKey=row=>[row.vatId?String(row.vatId).replace(/\s/g,'').replace(/^si/i,'').toLowerCase():String(row.supplier||'').replace(/[^a-z0-9čšž]/gi,'').toLowerCase(),String(row.no||'').replace(/\s/g,'').toLowerCase(),row.date].join('|');
 const folderPurpose=require('./folder-purpose');
 const {assertReview}=require('./review-core');
+const intelligence=require('./intelligence-core');
 module.exports=function(app,c){
  const router=express.Router(),file=path.join(c.dataDir,'inbound-workspace.json'),dir=path.join(c.dataDir,'inbound-files');fs.mkdirSync(dir,{recursive:true});
  const space=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{folders:[],batches:[]};space.folders||=[];space.batches||=[];
@@ -64,12 +65,12 @@ module.exports=function(app,c){
    }else{
     const lines=await documents.extract(f);
     if(!lines.length)throw new Error('Ni razpoznavnega popisa.');
-    rows.push(...documents.catalogProposal(lines,c.catalog().items).map(r=>({...r,sourceFile:f.originalname,selected:false})));
+    rows.push(...intelligence.analyze('catalog-review',{rows:lines},{catalog:c.catalog().items}).result.proposals.map(r=>({...r,sourceFile:f.originalname,selected:false})));
    }
   }catch(e){errors.push({file:f.originalname,error:e.message});}finally{if(f.remote)try{fs.unlinkSync(f.path);}catch{}}}
   if(rows.length>5000||purchaseLines.length>5000)throw new Error('Razdeli uvoz na manj kot 5.000 postavk.');
   const batch={id:crypto.randomUUID(),purpose,rows,errors,createdAt:Date.now(),by:email};
-  const related=purchaseLines.length?{id:crypto.randomUUID(),purpose:'catalog',rows:documents.catalogProposal(purchaseLines,c.catalog().items).map(r=>({...r,sourcePrice:r.proposedPrice,proposedPrice:null,selected:false,sourceType:'purchase-cost',note:'Nabavna cena '+(r.price??'ni znana')+' EUR. Pred objavo vnesi svojo prodajno ceno.'})),errors:[],createdAt:Date.now(),by:email}:null;
+  const related=purchaseLines.length?{id:crypto.randomUUID(),purpose:'catalog',rows:intelligence.analyze('catalog-review',{rows:purchaseLines},{catalog:c.catalog().items}).result.proposals.map(r=>({...r,sourcePrice:r.proposedPrice,proposedPrice:null,selected:false,sourceType:'purchase-cost',note:'Nabavna cena '+(r.price??'ni znana')+' EUR. Pred objavo vnesi svojo prodajno ceno.'})),errors:[],createdAt:Date.now(),by:email}:null;
   if(related)batch.relatedBatchId=related.id;
   await c.storage.exclusive(()=>{space.batches.push(batch);if(related)space.batches.push(related);save();});if(purpose!=='received')cleanupStaged(files.map(f=>f.path));return publicBatch(batch);
  }
