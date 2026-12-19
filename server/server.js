@@ -3479,14 +3479,15 @@ function managerPayrollGuard(mode){
     const access=payrollSettings.accessFor(req.user,finSettings&&finSettings.payroll);
     req.payrollAccess=access;
     if(mode==='write'? !access.canWrite : !access.canRead)return res.status(403).json({error:'PAYROLL_ACCESS_DENIED'});
-    return finance2faRequired(req,res,next);
+    return FINANCE_REQUIRE_2FA ? finance2faRequired(req,res,next) : next();
   };
 }
 function payrollSettingsPayload(user){
   const payroll=finSettings&&finSettings.payroll;
   return {payroll:payrollSettings.present(payroll),access:payrollSettings.accessFor(user,payroll),membersDirectory:payrollSettings.directory(users)};
 }
-app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(payrollSettings.redactFinanceSettings(finSettings||{}, req.user)));
+function financeSettingsPayload(req){const result=payrollSettings.redactFinanceSettings(finSettings||{},req.user);if(req.query.omitPayroll==='1')delete result.payroll;return result;}
+app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(financeSettingsPayload(req)));
 app.use((err,req,res,next)=>{
   if(req.method==='PUT'&&req.path==='/finance/settings'&&err&&err.type==='entity.parse.failed'&&typeof err.body==='string'&&!/^\s*[{[]/.test(err.body))return res.status(400).json({error:'INVALID_FINANCE_SETTINGS'});
   next(err);
@@ -3503,8 +3504,23 @@ app.put("/finance/settings", authRequired, financeAccess, (req,res,next)=>withFi
   syncFinanceCountersFromDocs();
   if(body.hourlyRate!==undefined){const c=centralCatalog.items.find(x=>x.defaultWorkRate);if(c){const price=parseMoneySI(body.hourlyRate);if(Number.isFinite(price)&&price>=0){if(c.activePrice!==price)c.priceHistory.push({at:Date.now(),price:c.activePrice,source:'previous-default-rate'});c.activePrice=price;const service=finServices.find(s=>s.id===c.serviceId);if(service)service.price=price;saveCatalog();saveFinServices();}}}
   saveFinSettings();
-  res.json(payrollSettings.redactFinanceSettings(finSettings, req.user));
+  res.json(financeSettingsPayload(req));
 }).catch(next));
+// Payroll documents are kept outside /uploads and require both finance authentication and payroll access.
+const payrollArchiveLib=require('./payroll-archive'),payrollArchive=payrollArchiveLib.create(DATA_DIR,writeJSON);
+const payrollArchiveUpload=require('multer')({storage:require('multer').memoryStorage(),limits:{fileSize:8*1024*1024,files:1,fields:2,fieldSize:100,parts:3}}).single('file');
+app.get('/finance/payroll/documents',authRequired,financeAccess,managerPayrollGuard('read'),(req,res)=>{
+ if(req.query.month&&!payrollArchiveLib.validMonth(req.query.month))return res.status(400).json({error:'Neveljaven mesec.'});
+ try{res.set('Cache-Control','no-store').json({documents:payrollArchive.list(req.query.month),canWrite:req.payrollAccess.canWrite});}catch(e){res.status(500).json({error:'Arhiv plač trenutno ni dosegljiv.'});}
+});
+app.post('/finance/payroll/documents',authRequired,financeAccess,managerPayrollGuard('write'),(req,res)=>{
+ payrollArchiveUpload(req,res,error=>{if(error||!req.file)return res.status(400).json({error:'Izberi eno PDF/XML datoteko do 8 MB.'});
+  try{const row=payrollArchive.add({bytes:req.file.buffer,name:req.file.originalname,month:req.body.month,type:req.body.type,by:req.user.email});res.set('Cache-Control','no-store').status(201).json(row);}catch(e){res.status(400).json({error:e.message});}
+ });
+});
+app.get('/finance/payroll/documents/:id',authRequired,financeAccess,managerPayrollGuard('read'),(req,res)=>{
+ try{const row=payrollArchive.get(req.params.id);if(!row)return res.sendStatus(404);res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).type(row.mime).attachment(row.filename).sendFile(row.target);}catch(e){res.status(500).json({error:'Dokument ni dosegljiv.'});}
+});
 app.get('/manager/payroll-settings', authRequired, managerPayrollGuard('read'), (req,res)=>{
   res.json(payrollSettingsPayload(req.user));
 });
@@ -3536,7 +3552,11 @@ app.get("/finance/next-number", authRequired, financeAccess, (req,res)=>{
 
 
 app.get('/finance/accounts',authRequired,financeAccess,(req,res)=>res.json(bankAccounts.summary(finAccounts,finTransactions)));
-app.post('/finance/accounts',authRequired,financeAccess,(req,res)=>{try{const raw=req.body||{},row=bankAccounts.normalize(raw);if(!row.name)throw new Error('Vpiši naziv računa.');if(raw.id&&!finAccounts.some(a=>a.id===raw.id))throw new Error('Račun ne obstaja.');if(row.linkedAccountId){const parent=finAccounts.find(a=>a.id===row.linkedAccountId);if(!parent||parent.id===row.id||parent.linkedAccountId||parent.currency!==row.currency||row.kind!=='card')throw new Error('Kartico poveži z veljavnim glavnim računom iste valute.');}const next=structuredClone(finAccounts),index=next.findIndex(a=>a.id===row.id),old=next[index];row.snapshots=old?.snapshots||[];if(raw.closingBalance!==undefined&&raw.closingBalance!==null&&raw.closingBalance!==''){const value=imports.money(raw.closingBalance);if(!Number.isFinite(value)||!require('./journal-date').validDate(raw.balanceDate))throw new Error('Vpiši veljavno stanje in datum.');row.snapshots=row.snapshots.filter(s=>s.date!==raw.balanceDate);row.snapshots.push({date:raw.balanceDate,amount:value,source:'ročno'});}if(index>=0)next[index]=row;else next.push(row);writeJSON(FIN.accounts,next);finAccounts=next;res.json(bankAccounts.summary(finAccounts,finTransactions));}catch(e){res.status(400).json({error:e.message});}});
+app.post('/finance/accounts',authRequired,financeAccess,(req,res)=>{try{const raw=req.body||{},row=bankAccounts.normalize(raw);if(!row.name)throw new Error('Vpiši naziv računa.');if(raw.id&&!finAccounts.some(a=>a.id===raw.id))throw new Error('Račun ne obstaja.');if(row.linkedAccountId){const parent=finAccounts.find(a=>a.id===row.linkedAccountId);if(!parent||parent.archivedAt||parent.id===row.id||parent.linkedAccountId||parent.currency!==row.currency||row.kind!=='card')throw new Error('Kartico poveži z veljavnim glavnim računom iste valute.');}const next=structuredClone(finAccounts),index=next.findIndex(a=>a.id===row.id),old=next[index];row.snapshots=old?.snapshots||[];if(old?.archivedAt)row.archivedAt=old.archivedAt;if(raw.closingBalance!==undefined&&raw.closingBalance!==null&&raw.closingBalance!==''){const value=imports.money(raw.closingBalance);if(!Number.isFinite(value)||!require('./journal-date').validDate(raw.balanceDate))throw new Error('Vpiši veljavno stanje in datum.');row.snapshots=row.snapshots.filter(s=>s.date!==raw.balanceDate);row.snapshots.push({date:raw.balanceDate,amount:value,source:'ročno'});}if(index>=0)next[index]=row;else next.push(row);writeJSON(FIN.accounts,next);finAccounts=next;res.json(bankAccounts.summary(finAccounts,finTransactions));}catch(e){res.status(400).json({error:e.message});}});
+app.patch('/finance/accounts/:id/archive',authRequired,financeAccess,(req,res)=>{
+ if(typeof req.body?.archived!=='boolean'||req.body?.confirmed!==true)return res.status(400).json({error:'Potrdi spremembo računa.'});
+ try{const next=bankAccounts.setArchived(finAccounts,req.params.id,req.body.archived);writeJSON(FIN.accounts,next);finAccounts=next;res.json(bankAccounts.summary(finAccounts,finTransactions));}catch(e){res.status(400).json({error:e.message});}
+});
 app.post('/finance/catalog/price-tier',authRequired,financeAccess,(req,res)=>{
   const body=req.body||{}, price=Number(body.price);
   if(!Number.isFinite(price)||price<0) return res.status(400).json({error:'Neveljavna cena.'});

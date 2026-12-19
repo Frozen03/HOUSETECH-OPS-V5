@@ -6,7 +6,7 @@ const folderPurpose=require('./folder-purpose');
 const {assertReview}=require('./review-core');
 const intelligence=require('./intelligence-core');
 const {cleanDraft}=require('./import-review-draft');
-const zip=require('./bounded-zip'),issued=require('./issued-document-import');
+const zip=require('./bounded-zip'),issued=require('./issued-document-import'),sales=require('./issued-sales-learning');
 module.exports=function(app,c){
  const router=express.Router(),file=path.join(c.dataDir,'inbound-workspace.json'),dir=path.join(c.dataDir,'inbound-files');fs.mkdirSync(dir,{recursive:true});
  const space=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{folders:[],batches:[]};space.folders||=[];space.batches||=[];space.archive||=[];
@@ -14,20 +14,20 @@ module.exports=function(app,c){
  c.drive?.setConnectedFolders?.(()=>space.folders,save);
  // Preserve all existing originals; no deletion or migration on service startup.
  function cleanupStaged(files){for(const f of files){const target=path.resolve(f);if(!target.startsWith(path.resolve(dir)+path.sep)||!/^[-a-f0-9]{36}\.(pdf|xlsx|xls|csv)$/i.test(path.basename(target)))continue;try{if(fs.lstatSync(target).isFile()&&!space.batches.some(b=>b.rows.some(r=>!r.applied&&r.localFile===target)))fs.unlinkSync(target);}catch{}}}
- const publicBatch=(b,email)=>({id:b.id,purpose:b.purpose,relatedBatchId:b.relatedBatchId,createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>({...r,hasOriginal:Boolean(uploadedOriginal)})),draft:(b.drafts||[]).find(d=>d.by===email)||null});
+ const publicBatch=(b,email)=>({id:b.id,purpose:b.purpose,relatedBatchIds:b.purpose==='issued-documents'?(b.relatedBatchIds||[]):[],createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>({...r,hasOriginal:Boolean(uploadedOriginal)})),draft:(b.drafts||[]).find(d=>d.by===email)||null});
  const localDir=path.join(c.dataDir,'inbound-originals');fs.mkdirSync(localDir,{recursive:true});
  const sourcePath=id=>{if(typeof id!=='string'||!/^[-a-f0-9]{36}\.pdf$/.test(id))throw new Error('Neveljavna povezava do izvirnika.');return path.join(localDir,id);};
  const localUpload=require('multer')({dest:os.tmpdir(),limits:{fileSize:zip.LIMITS.archive,files:1,fields:4,fieldSize:1000,parts:5}}).single('file');
  let localBusy=false;
 
  router.use(c.auth,c.finance);
- router.get('/workspace',(req,res)=>res.json({folders:space.folders,batches:space.batches.map(b=>({id:b.id,purpose:b.purpose,createdAt:b.createdAt,count:b.rows.length,remaining:b.rows.filter(r=>!r.applied&&(!r.duplicate||b.purpose==='issued-documents')).length,by:b.by,errors:b.errors?.length||0}))}));
+ router.get('/workspace',(req,res)=>res.json({folders:space.folders,batches:space.batches.filter(b=>!sales.purchaseBatch(b)).map(b=>({id:b.id,purpose:b.purpose,sourceType:b.sourceType,createdAt:b.createdAt,count:b.rows.length,remaining:b.rows.filter(r=>!r.applied&&(!r.duplicate||b.purpose==='issued-documents')).length,by:b.by,errors:b.errors?.length||0}))}));
  router.get('/archive',(req,res)=>res.json(space.archive.map(({uploadedOriginal,importHash,...r})=>r)));
  router.get('/archive/:id/original',wrap(async(req,res)=>{const r=space.archive.find(x=>x.id===req.params.id);if(!r)return res.sendStatus(404);const target=sourcePath(r.uploadedOriginal);if(!fs.existsSync(target)||!fs.lstatSync(target).isFile())return res.sendStatus(404);res.set('Cache-Control','no-store').type('application/pdf').attachment(path.basename(r.sourceFile)).sendFile(target);}));
- router.get('/batches/:id',(req,res)=>{const b=space.batches.find(b=>b.id===req.params.id);if(!b)return res.sendStatus(404);res.json(publicBatch(b,req.user.email));});
+ router.get('/batches/:id',(req,res)=>{const b=space.batches.find(b=>b.id===req.params.id);if(!b||sales.purchaseBatch(b))return res.sendStatus(404);res.json(publicBatch(b,req.user.email));});
  router.get('/batches/:id/original/:rowId',wrap(async(req,res)=>{
   const batch=space.batches.find(b=>b.id===req.params.id),row=batch?.rows.find(r=>r.id===req.params.rowId);
-  if(!row?.uploadedOriginal)return res.sendStatus(404);
+  if(!row?.uploadedOriginal||sales.purchaseBatch(batch))return res.sendStatus(404);
   const local=sourcePath(row.uploadedOriginal),published=path.join(c.dataDir,'uploads','finance-received',row.uploadedOriginal);
   const target=[local,published].find(f=>fs.existsSync(f)&&fs.lstatSync(f).isFile());if(!target)return res.sendStatus(404);
   res.set('Cache-Control','no-store').type('application/pdf').attachment(path.basename(row.sourceFile||'racun.pdf')).sendFile(target);
@@ -58,7 +58,7 @@ module.exports=function(app,c){
  }));
  router.post('/folders/:id/scan',wrap(async(req,res)=>{const folder=space.folders.find(f=>f.id===req.params.id);if(!folder)throw new Error('Mapa ne obstaja.');const listing=await c.drive.listSharedFolder(folder.link);await c.storage.exclusive(()=>{folder.files=listing.files;folder.remote=listing.remote;folder.truncated=listing.truncated;folder.lastScan=Date.now();save();});res.json(folder);}));
  async function stage(files,purpose,useAI,email){
-  const rows=[],errors=[],purchaseLines=[];for(const f of files){try{
+  const rows=[],errors=[];for(const f of files){try{
    if(f.load)await f.load();
    const digest=hash(fs.readFileSync(f.path));
    if(purpose==='customers'){
@@ -74,9 +74,7 @@ module.exports=function(app,c){
    }else if(purpose==='received'){
     let parsed;
     try{parsed=await c.analyzeIncoming(f);}catch(error){if(!f.localUpload)throw error;parsed={supplier:'',no:'',date:'',net:null,vatAmount:null,amount:null,analysisError:String(error.message||error).slice(0,500)};}
-    const {items:parsedItems,...data}=parsed,duplicate=c.received().some(r=>r.importHash===digest||(data.no&&data.date&&invoiceKey(r)===invoiceKey(data)));
-    let lines=Array.isArray(parsedItems)?parsedItems:[];if(!lines.length)try{lines=await documents.extract(f);}catch{}
-    purchaseLines.push(...lines.filter(r=>String(r.name||'').trim()).map(r=>({...r,sourceFile:f.originalname,referenceCatalog:false})));
+    const {items:_discardedPurchaseItems,...data}=parsed,duplicate=c.received().some(r=>r.importHash===digest||(data.no&&data.date&&invoiceKey(r)===invoiceKey(data)));
     let uploadedOriginal=null;
     if(f.localUpload&&!duplicate){uploadedOriginal=crypto.randomUUID()+'.pdf';fs.copyFileSync(f.path,sourcePath(uploadedOriginal),fs.constants.COPYFILE_EXCL);fs.chmodSync(sourcePath(uploadedOriginal),0o600);f.retainedOriginal=uploadedOriginal;}
     rows.push({...data,id:crypto.randomUUID(),sourceFile:f.originalname,importHash:digest,uploadedOriginal,remote:f.remote||null,duplicate,selected:false,status:'Za pregled',note:duplicate?'Račun že obstaja.':data.analysisError?'Besedilo ni zanesljivo prepoznano. Vnesi podatke ročno: '+data.analysisError:'Preveri dobavitelja, številko, datum in skupni znesek.'});
@@ -86,11 +84,9 @@ module.exports=function(app,c){
     rows.push(...intelligence.analyze('catalog-review',{rows:lines},{catalog:c.catalog().items}).result.proposals.map(r=>({...r,sourceFile:f.originalname,selected:false})));
    }
   }catch(e){errors.push({file:f.originalname,error:e.message});}finally{if(f.remote)try{fs.unlinkSync(f.path);}catch{}}}
-  if(rows.length>5000||purchaseLines.length>5000)throw new Error('Razdeli uvoz na manj kot 5.000 postavk.');
+  if(rows.length>5000)throw new Error('Razdeli uvoz na manj kot 5.000 postavk.');
   const batch={id:crypto.randomUUID(),purpose,rows,errors,createdAt:Date.now(),by:email};
-  const related=purchaseLines.length?{id:crypto.randomUUID(),purpose:'catalog',rows:intelligence.analyze('catalog-review',{rows:purchaseLines},{catalog:c.catalog().items}).result.proposals.map(r=>({...r,sourcePrice:r.proposedPrice,proposedPrice:null,selected:false,sourceType:'purchase-cost',note:'Nabavna cena '+(r.price??'ni znana')+' EUR. Pred objavo vnesi svojo prodajno ceno.'})),errors:[],createdAt:Date.now(),by:email}:null;
-  if(related)batch.relatedBatchId=related.id;
-  await c.storage.exclusive(()=>{space.batches.push(batch);if(related)space.batches.push(related);save();});if(purpose!=='received')cleanupStaged(files.map(f=>f.path));return publicBatch(batch,email);
+  await c.storage.exclusive(()=>{space.batches.push(batch);save();});if(purpose!=='received')cleanupStaged(files.map(f=>f.path));return publicBatch(batch,email);
  }
  router.post('/analyze',wrap(async(req,res)=>{
   const folder=space.folders.find(f=>f.id===req.body.folderId);if(!folder)throw new Error('Izberi mapo.');
@@ -118,12 +114,12 @@ module.exports=function(app,c){
   }finally{/* Retained original PDFs are never removed by import cleanup. Only temporary upload files are cleaned. */if(temp)fs.rmSync(temp,{recursive:true,force:true});if(upload)try{fs.unlinkSync(upload.path);}catch{}if(ownsBusy)localBusy=false;}
  }));
  router.post('/batches/:id/draft',wrap(async(req,res)=>{
-  const batch=space.batches.find(b=>b.id===req.params.id);if(!batch)throw new Error('Paket ne obstaja.');
+  const batch=space.batches.find(b=>b.id===req.params.id);if(!batch||sales.purchaseBatch(batch))throw new Error('Paket ne obstaja ali je iz prejetega računa.');
   const draft=await c.storage.mutate(()=>{const draft={...cleanDraft(batch,req.body),by:req.user.email,at:Date.now()};batch.drafts=(batch.drafts||[]).filter(d=>d.by!==req.user.email);batch.drafts.push(draft);save();return draft;});res.json({draft});
  }));
  router.post('/customers',c.upload.single('file'),wrap(async(req,res)=>{if(!req.file||!['.xlsx','.xls','.csv'].includes(path.extname(req.file.originalname).toLowerCase()))throw new Error('Izberi Excel ali CSV seznam strank.');res.json(await stage([req.file],'customers',req.body.useAI==='true',req.user.email));}));
  router.post('/apply',wrap(async(req,res)=>{
-  const batch=space.batches.find(b=>b.id===req.body.batchId);if(!batch||req.body.confirmed!==true)throw new Error('Potrdi pregled uvoza.');
+  const batch=space.batches.find(b=>b.id===req.body.batchId);if(!batch||sales.purchaseBatch(batch)||req.body.confirmed!==true)throw new Error('Potrdi pregled dovoljenega uvoza. Nabavne cene iz prejetih računov niso prodajni cenik.');
   const ids=new Set(req.body.selectedIds||[]),rows=batch.rows.filter(r=>ids.has(r.id)&&!r.applied);if(!rows.length||rows.length!==ids.size)throw new Error('Izberi še neuvožene postavke.');
   const edits=cleanDraft(batch,{selectedIds:[...ids],edits:req.body.edits||{}}).edits;let added=0,skipped=0;
   if(batch.purpose==='customers'){
@@ -146,7 +142,9 @@ module.exports=function(app,c){
     if(edit.duplicateAction==='skip'||edit.duplicateAction==='attach')throw new Error('Za izbrani dokument ni več podvojitve. Izberi uvoz novega dokumenta.');
     const matches=c.customers().filter(x=>String(x.name||'').trim().toLowerCase()===row.customerName.toLowerCase());
     const doc=issued.toDocument(edit,edit.items,source,matches.length===1?matches[0]:null,req.user.email,require('../web/finance-calc').issuedDocumentTotals);
+    const saleRows=sales.saleRows(doc,c.catalog().items),proposals=saleRows.length?intelligence.analyze('catalog-review',{rows:saleRows},{catalog:c.catalog().items}).result.proposals:[];
     await c.addHistoricalDocument(doc);
+    if(proposals.length){const related={id:crypto.randomUUID(),purpose:'catalog',sourceType:'historical-sale',sourceDocumentId:doc.id,rows:proposals.map(r=>({...r,selected:false,sourceType:'historical-sale',note:'Potrjena izdana postavka; zgodovinska prodajna cena brez DDV pred popustom. Pred objavo preveri vrsto in trenutno ceno.'})),errors:[],createdAt:Date.now(),by:req.user.email};space.batches.push(related);batch.relatedBatchIds=[...(batch.relatedBatchIds||[]),related.id];}
     space.archive.push({...row,id:crypto.randomUUID(),docId:doc.id,sourceFile:source.sourceFile,uploadedOriginal:source.uploadedOriginal,importHash:source.importHash,decision:'imported',importedAt:Date.now(),importedBy:req.user.email});added++;
    }
   }else if(batch.purpose==='received'){

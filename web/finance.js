@@ -119,7 +119,6 @@
   // Each guarded action owns a specific save workflow; requests themselves stay unchanged.
   saveDocument=HTSaveGuard.wrap(saveDocument,'finance:document',()=>[$('#saveDraftBtn'),$('#issueDocBtn')]);
   saveSettings=HTSaveGuard.wrap(saveSettings,'finance:settings');
-  savePayroll=HTSaveGuard.wrap(savePayroll,'finance:payroll');
   saveMaterialPrice=HTSaveGuard.wrap(saveMaterialPrice,'finance:material-price');
   saveTransactions=HTSaveGuard.wrap(saveTransactions,'finance:transactions');
   saveReceived=HTSaveGuard.wrap(saveReceived,'finance:received');
@@ -232,8 +231,7 @@
       aiLanguage:"sl",
       aiLearning:"confirm",
       aiInstructions:"Uporabljaj slovenski jezik. Upoštevaj HOUSETECH cenik in pretekle potrjene popravke. Cen, DDV režima in pravnih klavzul ne spreminjaj brez potrditve uporabnika.",
-      learnedRules:[], matchTolerance:0.05, vatBusinessType:"general", worklistAddons:{material:true, travel:true}, worklistMemory:[],
-      payroll:{ members:{} }
+      learnedRules:[], matchTolerance:0.05, vatBusinessType:"general", worklistAddons:{material:true, travel:true}, worklistMemory:[]
     };
   }
 
@@ -242,7 +240,7 @@
     $("#userBadge").textContent = me?.name || me?.email || "Finance";
     $("#financeControlLink")?.classList.toggle("hidden", !(me?.roles||[]).some(role=>role==="Owner"||role==="CEO"));
     const [settings, docs, customers, services, materialPrices, materials, projects, users, reports, transactions, received] = await Promise.all([
-      fetchJSON("/finance/settings"),
+      fetchJSON("/finance/settings?omitPayroll=1"),
       fetchJSON("/finance/docs"),
       fetchJSON("/finance/customers"),
       fetchJSON("/finance/services"),
@@ -266,10 +264,8 @@
     state.users = users || {};
     state.bankSummary=await fetchJSON('/finance/accounts');
     state.reports = reports; state.transactions=Array.isArray(transactions)?transactions:[]; state.received=Array.isArray(received)?received:[]; state.settlements=await fetchJSON("/finance/work-settlements").catch(()=>[]);
-    ensurePayrollMembers();
     hydrateSelects();
     if(!draftLoaded){loadDraft();draftLoaded=true;}
-    await loadPayrollMonth();
     renderAll();
     await window.HTSettlements.load();
     await window.HTV5.load();
@@ -285,22 +281,23 @@
     $("#payrollMonth").value ||= currentMonth();
   }
   function renderAll(){
-    [renderBuilderRefs,renderBuilder,renderDashboard,renderDocs,renderCustomers,renderCatalog,renderPayments,renderVat,renderPayroll,renderSettings,renderBank,renderReceived].forEach(fn=>{try{fn();}catch(error){console.error("Finance render failed",error);}});
+    [renderBuilderRefs,renderBuilder,renderDashboard,renderDocs,renderCustomers,renderCatalog,renderPayments,renderVat,renderSettings,renderBank,renderReceived].forEach(fn=>{try{fn();}catch(error){console.error("Finance render failed",error);}});
   }
 
   async function saveTransactions(){await fetchJSON('/finance/transactions',{method:'PUT',body:state.transactions});state.bankSummary=await fetchJSON('/finance/accounts');renderBank();renderPayments();}
   async function saveReceived(rows=state.received){ state.received=await fetchJSON('/finance/received',{method:'PUT',body:rows}); renderReceived();renderDashboard(); }
-  function renderBankBalances(){const summary=state.bankSummary||{accounts:[],totals:{},unassigned:0},accounts=summary.accounts;const units=n=>new Intl.NumberFormat('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
+  function renderBankBalances(){const summary=state.bankSummary||{accounts:[],totals:{},unassigned:0},accounts=summary.accounts,activeAccounts=accounts.filter(a=>!a.archivedAt);const units=n=>new Intl.NumberFormat('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
     const totals=Object.entries(summary.totals).map(([currency,t])=>`<div class="list-row"><b>${esc(currency)} · Banke in samostojne kartice: ${units(t.bank)} · Gotovina: ${units(t.cash)}</b><b>${t.unknown?'Znani del skupaj':'Skupaj'}: ${units(t.total)} ${esc(currency)}${t.unknown?' · '+t.unknown+' stanj ni znanih':''}</b></div>`).join('');
     const groups=new Map();accounts.filter(a=>a.included&&a.kind!=='cash').forEach(a=>{const key=(a.bankName||a.name)+' · '+a.currency,g=groups.get(key)||{total:0,unknown:0};if(a.balance==null)g.unknown++;else g.total+=a.balance;groups.set(key,g);});
-    $('#bankBalances').innerHTML=totals+[...groups].map(([name,g])=>`<p>${esc(name)}: <b>${units(g.total)}</b>${g.unknown?' · manjkajoča stanja: '+g.unknown:''}</p>`).join('')+accounts.map(a=>`<div class="list-row"><div><b>${esc(a.name)}${a.accountIban?' · '+esc(a.accountIban):a.cardLast4?' · kartica •••• '+esc(a.cardLast4):''}</b><small>${a.linkedAccountId?'Vezana kartica · izločena iz skupnega seštevka':a.balanceDate?'Zadnje znano stanje na '+esc(a.balanceDate):'Manjka začetno ali končno stanje'} · ${a.transactionCount} transakcij</small></div><b>${a.balance==null?'Ni znano':units(a.balance)+' '+esc(a.currency)}</b><button class="btn" data-edit-bank-account="${esc(a.id)}">Uredi stanje</button></div>`).join('')+(summary.unassigned?`<p>${summary.unassigned} transakcij nima določenega lastnega računa.</p>`:'')+(!accounts.length?'<p>Uvozi izpisek z oznako lastnega računa ali dodaj račun oziroma gotovino.</p>':'');
-    const selected=$('#bankImportAccount').value;$('#bankImportAccount').innerHTML='<option value="">Samodejno prepoznaj račun</option>'+accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.accountIban||a.cardLast4||a.kind)} · ${esc(a.currency)}</option>`).join('');$('#bankImportAccount').value=selected;
+    $('#bankBalances').innerHTML=totals+[...groups].map(([name,g])=>`<p>${esc(name)}: <b>${units(g.total)}</b>${g.unknown?' · manjkajoča stanja: '+g.unknown:''}</p>`).join('')+activeAccounts.map(a=>`<div class="list-row bank-account-row"><div><b>${esc(a.name)}${a.accountIban?' · '+esc(a.accountIban):a.cardLast4?' · kartica •••• '+esc(a.cardLast4):''}</b><small>${a.linkedAccountId?'Vezana kartica · izločena iz skupnega seštevka':a.balanceDate?'Zadnje znano stanje na '+esc(a.balanceDate):'Manjka začetno ali končno stanje'} · ${a.transactionCount} transakcij</small></div><b>${a.balance==null?'Ni znano':units(a.balance)+' '+esc(a.currency)}</b><div class="row-actions"><button class="btn" data-edit-bank-account="${esc(a.id)}">Uredi stanje</button><button class="icon-btn received-delete" title="Arhiviraj račun" aria-label="Arhiviraj račun" data-archive-bank-account="${esc(a.id)}"><i class="fa-solid fa-box-archive"></i></button></div></div>`).join('')+(accounts.some(a=>a.archivedAt)?`<details class="bank-archived"><summary>Arhivirani računi (${accounts.filter(a=>a.archivedAt).length})</summary>${accounts.filter(a=>a.archivedAt).map(a=>`<div class="list-row bank-account-row"><div><b>${esc(a.name)}</b><small>${a.transactionCount} transakcij · izločen iz aktivnega stanja</small></div><button class="btn" data-restore-bank-account="${esc(a.id)}">Ponovno aktiviraj</button></div>`).join('')}</details>`: '')+(summary.unassigned?`<p>${summary.unassigned} transakcij nima določenega lastnega računa.</p>`:'')+(!accounts.length?'<p>Uvozi izpisek z oznako lastnega računa ali dodaj račun oziroma gotovino.</p>':'');
+    const selected=$('#bankImportAccount').value;$('#bankImportAccount').innerHTML='<option value="">Samodejno prepoznaj račun</option>'+activeAccounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.accountIban||a.cardLast4||a.kind)} · ${esc(a.currency)}</option>`).join('');$('#bankImportAccount').value=activeAccounts.some(a=>a.id===selected)?selected:'';
   }
-  function openBankAccount(a={}){openEntity(a.id?'Račun in stanje':'Dodaj račun / gotovino',[{id:'baName',label:'Naziv',value:a.name},{id:'baBank',label:'Banka',value:a.bankName},{id:'baIban',label:'Lastni IBAN',value:a.accountIban},{id:'baCard',label:'Zadnje 4 številke kartice',value:a.cardLast4},{id:'baCurrency',label:'Valuta',value:a.currency||'EUR'},{id:'baKind',label:'Vrsta',value:a.kind||'bank'},{id:'baBalance',label:'Stanje ob koncu dneva (dolg je negativen)',value:''},{id:'baDate',label:'Datum stanja',type:'date',value:today()},{id:'baLinked',label:'Kartica uporablja sredstva računa',value:''}],async()=>{state.bankSummary=await fetchJSON('/finance/accounts',{method:'POST',body:{id:a.id,name:$('#baName').value,bankName:$('#baBank').value,accountIban:$('#baIban').value,cardLast4:$('#baCard').value,currency:$('#baCurrency').value,kind:$('#baKind').value,closingBalance:$('#baBalance').value,balanceDate:$('#baDate').value,linkedAccountId:$('#baLinked').value}});renderBank();});$('#baKind').outerHTML=`<select id="baKind"><option value="bank">Bančni račun</option><option value="card">Samostojna kartica</option><option value="cash">Gotovina</option></select>`;$('#baKind').value=a.kind||'bank';$('#baLinked').outerHTML='<select id="baLinked"><option value="">Samostojna kartica (ni vezana na račun)</option>'+(state.bankSummary?.accounts||[]).filter(x=>x.id!==a.id&&!x.linkedAccountId&&x.currency===(a.currency||'EUR')).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')+'</select>';$('#baLinked').value=a.linkedAccountId||'';const toggleLinked=()=>{const card=$('#baKind').value==='card';$('#baLinked').closest('label').hidden=!card;$('#baLinked').disabled=!card;if(!card)$('#baLinked').value='';};$('#baKind').onchange=toggleLinked;toggleLinked();if(a.id){$('#baIban').readOnly=true;$('#baCard').readOnly=true;$('#baCurrency').readOnly=true;}}
+  function openBankAccount(a={}){openEntity(a.id?'Račun in stanje':'Dodaj račun / gotovino',[{id:'baName',label:'Naziv',value:a.name},{id:'baBank',label:'Banka',value:a.bankName},{id:'baIban',label:'Lastni IBAN',value:a.accountIban},{id:'baCard',label:'Zadnje 4 številke kartice',value:a.cardLast4},{id:'baCurrency',label:'Valuta',value:a.currency||'EUR'},{id:'baKind',label:'Vrsta',value:a.kind||'bank'},{id:'baBalance',label:'Stanje ob koncu dneva (dolg je negativen)',value:''},{id:'baDate',label:'Datum stanja',type:'date',value:today()},{id:'baLinked',label:'Kartica uporablja sredstva računa',value:''}],async()=>{state.bankSummary=await fetchJSON('/finance/accounts',{method:'POST',body:{id:a.id,name:$('#baName').value,bankName:$('#baBank').value,accountIban:$('#baIban').value,cardLast4:$('#baCard').value,currency:$('#baCurrency').value,kind:$('#baKind').value,closingBalance:$('#baBalance').value,balanceDate:$('#baDate').value,linkedAccountId:$('#baLinked').value}});renderBank();});$('#baKind').outerHTML=`<select id="baKind"><option value="bank">Bančni račun</option><option value="card">Samostojna kartica</option><option value="cash">Gotovina</option></select>`;$('#baKind').value=a.kind||'bank';$('#baLinked').outerHTML='<select id="baLinked"><option value="">Samostojna kartica (ni vezana na račun)</option>'+(state.bankSummary?.accounts||[]).filter(x=>x.id!==a.id&&!x.archivedAt&&!x.linkedAccountId&&x.currency===(a.currency||'EUR')).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')+'</select>';$('#baLinked').value=a.linkedAccountId||'';const toggleLinked=()=>{const card=$('#baKind').value==='card';$('#baLinked').closest('label').hidden=!card;$('#baLinked').disabled=!card;if(!card)$('#baLinked').value='';};$('#baKind').onchange=toggleLinked;toggleLinked();if(a.id){$('#baIban').readOnly=true;$('#baCard').readOnly=true;$('#baCurrency').readOnly=true;}}
   $('#addBankAccount')?.addEventListener('click',()=>openBankAccount());document.addEventListener('click',e=>{const b=e.target.closest('[data-edit-bank-account]');if(b)openBankAccount(state.bankSummary.accounts.find(a=>a.id===b.dataset.editBankAccount));});
+  document.addEventListener('click',async e=>{const b=e.target.closest('[data-archive-bank-account],[data-restore-bank-account]');if(!b)return;const archived=!!b.dataset.archiveBankAccount,id=b.dataset.archiveBankAccount||b.dataset.restoreBankAccount;if(!confirm(archived?'Arhiviram račun? Izločen bo iz aktivnega stanja; vse transakcije in povezave se ohranijo.':'Ponovno aktiviram račun in ga vključim v aktivno stanje?'))return;b.disabled=true;try{state.bankSummary=await fetchJSON('/finance/accounts/'+encodeURIComponent(id)+'/archive',{method:'PATCH',body:{archived,confirmed:true}});renderBank();toast(archived?'Račun arhiviran.':'Račun ponovno aktiven.');}catch(e){toast(e.message,true);}finally{b.disabled=false;}});
   function renderBank(){renderBankBalances();
     const body=$('#txBody'); if(!body)return; const rows=[...state.transactions].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-    body.innerHTML=rows.map(t=>{ const d=state.docs.find(x=>x.id===t.linkedDocId), r=state.received.find(x=>x.id===t.linkedReceivedId); const link=d?('Račun '+(d.no||'')):r?('Prejeti '+(r.no||r.supplier||'')):'Za pregled'; return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><select data-tx-account="${esc(t.id)}"><option value="">Izberi lastni račun</option>${(state.bankSummary?.accounts||[]).filter(a=>a.currency===(t.currency||'EUR')).map(a=>`<option value="${esc(a.id)}" ${a.id===t.accountId?'selected':''}>${esc(a.name)}</option>`).join('')}</select><small>${esc(t.category||'')}</small></td><td>${t.type==='out'?'Odliv':'Priliv'}</td><td>${esc(link)}</td><td class="num">${transactionMoney(t)}</td><td>${!t.linkedDocId&&!t.linkedReceivedId?`<button class="btn" data-link-tx="${esc(t.id)}">Poveži</button>`:""}<button class="icon-btn btn-danger" data-del-tx="${esc(t.id)}"><i class="fa-solid fa-trash"></i></button></td></tr>`;}).join('')||'<tr><td colspan="7">Ni transakcij.</td></tr>';
+    body.innerHTML=rows.map(t=>{ const d=state.docs.find(x=>x.id===t.linkedDocId), r=state.received.find(x=>x.id===t.linkedReceivedId); const link=d?('Račun '+(d.no||'')):r?('Prejeti '+(r.no||r.supplier||'')):'Za pregled'; return `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}</td><td><select data-tx-account="${esc(t.id)}"><option value="">Izberi lastni račun</option>${(state.bankSummary?.accounts||[]).filter(a=>a.currency===(t.currency||'EUR')&&(!a.archivedAt||a.id===t.accountId)).map(a=>`<option value="${esc(a.id)}" ${a.id===t.accountId?'selected':''}>${esc(a.name)}</option>`).join('')}</select><small>${esc(t.category||'')}</small></td><td>${t.type==='out'?'Odliv':'Priliv'}</td><td>${esc(link)}</td><td class="num">${transactionMoney(t)}</td><td>${!t.linkedDocId&&!t.linkedReceivedId?`<button class="btn" data-link-tx="${esc(t.id)}">Poveži</button>`:""}<button class="icon-btn btn-danger" data-del-tx="${esc(t.id)}"><i class="fa-solid fa-trash"></i></button></td></tr>`;}).join('')||'<tr><td colspan="7">Ni transakcij.</td></tr>';
     const inc=state.transactions.filter(t=>t.type!=='out'&&(t.currency||'EUR')==='EUR').reduce((s,t)=>s+toNum(t.amount),0), out=state.transactions.filter(t=>t.type==='out'&&(t.currency||'EUR')==='EUR').reduce((s,t)=>s+toNum(t.amount),0);
     $('#bankIn').textContent=money(inc); $('#bankOut').textContent=money(out); $('#bankNet').textContent=money(inc-out); $('#bankCount').textContent=state.transactions.length;body.querySelectorAll('[data-tx-account]').forEach(el=>el.onchange=async()=>{const t=state.transactions.find(t=>t.id===el.dataset.txAccount);t.accountId=el.value;try{await saveTransactions();}catch(e){toast(e.message,true);}});
   }
@@ -508,7 +505,7 @@
   }
   async function saveDocument({ issue=false } = {}){
     showDocumentErrors=true;
-    const memory=[...(state.settings.worklistMemory||[])];let learned=false;state.items.forEach(row=>{if(!row||!row.generatedPhrase||(row.name||row.desc)===row.generatedName)return;const next={phrase:row.generatedPhrase,slot:row.generatedSlot||'',name:row.name||row.desc||'',uom:row.uom||'',catalogId:row.refId||'',price:row.price??null};const at=memory.findIndex(item=>item.phrase===next.phrase&&item.slot===next.slot);if(at>=0)memory[at]=next;else memory.push(next);learned=true;});if(learned){state.settings.worklistMemory=memory.slice(-200);fetchJSON('/finance/settings',{method:'PUT',body:state.settings}).then(saved=>{state.settings={...defaultSettings(),...saved};}).catch(()=>{});}
+    const memory=[...(state.settings.worklistMemory||[])];let learned=false;state.items.forEach(row=>{if(!row||!row.generatedPhrase||(row.name||row.desc)===row.generatedName)return;const next={phrase:row.generatedPhrase,slot:row.generatedSlot||'',name:row.name||row.desc||'',uom:row.uom||'',catalogId:row.refId||'',price:row.price??null};const at=memory.findIndex(item=>item.phrase===next.phrase&&item.slot===next.slot);if(at>=0)memory[at]=next;else memory.push(next);learned=true;});if(learned){state.settings.worklistMemory=memory.slice(-200);fetchJSON('/finance/settings?omitPayroll=1',{method:'PUT',body:state.settings}).then(saved=>{state.settings={...defaultSettings(),...saved};}).catch(()=>{});}
     let d = collectForm();
     const original=state.docs.find(x=>x.id===d.id);
     if(window.HTFinanceLegal&&HTFinanceLegal.isImmutable(original))return toast("Izdan ali arhiviran dokument je nespremenljiv. Uporabi dobropis ali drug popravek.",true);
@@ -736,58 +733,18 @@
     }));
     $("#vatSummary").innerHTML = `<table class="data-table"><thead><tr><th>Stopnja</th><th class="num">Osnova</th><th class="num">DDV</th><th class="num">Skupaj</th></tr></thead><tbody>${[...rows.entries()].map(([rate,r])=>`<tr><td>${esc(rate.replace(".",","))}%</td><td class="num">${money(r.net)}</td><td class="num">${money(r.vat)}</td><td class="num">${money(r.gross)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Ni DDV podatkov.</td></tr>`}</tbody></table>`;
   }
-  function ensurePayrollMembers(){
-    state.settings.payroll ||= { members:{} };
-    const members = state.settings.payroll.members;
-    Object.entries(state.users || {}).forEach(([email,u]) => {
-      if(u?.roles?.length===1&&u.roles[0]==='Owner')return;
-      members[email] ||= { name:u?.name || email, type:"hourly", hourlyRate:0, monthlySalary:0, mealPerDay:0,mealMinHours:0,commuteKm:0,kmRate:0, active:true, notes:"" };
-    });
+  const payrollTypes={payslip:'Plačilna lista',payment:'Plačilni nalog / seznam plačil',tax:'Davčni dokument / REK',support:'Drugo dokazilo za plače'};
+  let payrollArchiveVersion=0;
+  async function loadPayrollArchive(){
+    const version=++payrollArchiveVersion,month=$('#payrollMonth').value||currentMonth(),status=$('#payrollArchiveStatus'),list=$('#payrollArchiveList'),form=$('#payrollUploadForm');
+    $('#payrollMonth').value=month;form.classList.add('hidden');list.replaceChildren();status.textContent='Nalaganje dokumentov …';
+    $('#payrollManagerLink').classList.toggle('hidden',!(me?.roles||[]).some(r=>['Owner','CEO'].includes(r)));
+    try{const result=await fetchJSON('/finance/payroll/documents?month='+encodeURIComponent(month));if(version!==payrollArchiveVersion)return;
+      form.classList.toggle('hidden',!result.canWrite);status.textContent=result.documents.length+' dokumentov za izbrani mesec.';
+      list.innerHTML=result.documents.map(d=>`<div class="payroll-document"><i class="fa-regular ${d.ext==='.pdf'?'fa-file-pdf':'fa-file-code'}" aria-hidden="true"></i><div><b>${esc(payrollTypes[d.type]||'Plačilni dokument')}</b><small>${esc(d.filename)} · ${esc(new Date(d.createdAt).toLocaleDateString('sl-SI'))}</small></div><button class="btn" data-payroll-download="${esc(d.id)}"><i class="fa-solid fa-download"></i> Prenesi</button></div>`).join('')||'<p class="muted">Za ta mesec ni shranjenih dokumentov.</p>';
+      list.querySelectorAll('[data-payroll-download]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const d=result.documents.find(x=>x.id===b.dataset.payrollDownload),headers={Authorization:'Bearer '+accessToken,'X-Finance-Token':financeToken};const response=await fetch('/finance/payroll/documents/'+encodeURIComponent(d.id),{headers,credentials:'include',cache:'no-store'});if(!response.ok)throw Error('Dokument ni dosegljiv ali nimaš dovoljenja.');HTDocumentExport.save(await response.blob(),d.filename);}catch(e){toast(e.message,true);}finally{b.disabled=false;}});
+    }catch(e){if(version===payrollArchiveVersion)status.textContent=e.status===403?'Nimaš dovoljenja za pregled plačilnih dokumentov.':e.message;}
   }
-  let payrollRequest=0;
-  async function loadPayrollMonth(){
-    const request=++payrollRequest;
-    const month=$('#payrollMonth').value||currentMonth();
-    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error('Izberi veljaven mesec plač.');
-    const year=Number(month.slice(0,4)),m=Number(month.slice(5,7));
-    const to=month+'-'+String(new Date(year,m,0).getDate()).padStart(2,'0');
-    state.payrollReport=null;
-    $('#payrollBody').innerHTML='<tr><td colspan="10">Preračunavam dnevnike za '+esc(month)+' …</td></tr>';
-    $('#payrollOwnMaterials').textContent='';
-    try{const report=await fetchJSON('/finance/work-settlements/preview',{method:'POST',body:{kind:'people',from:month+'-01',to}});
-      if(request===payrollRequest&&$('#payrollMonth').value===month)state.payrollReport=report;
-    }catch(e){if(request===payrollRequest){$('#payrollBody').innerHTML='<tr><td colspan="10">Obračun ni naložen. '+esc(e.message)+'</td></tr>';state.payrollReport=null;}throw e;}
-  }
-  function payrollHours(email){ return toNum(state.payrollReport?.byPerson.find(p=>p.email===email)?.hours||0); }
-  function payrollOwnValue(email){ return toNum(state.payrollReport?.material.filter(m=>m.ownership==='own'&&m.ownerEmail===email).reduce((sum,m)=>sum+m.value,0)||0); }
-  function payrollBenefits(m,email){return window.HTPayroll.calculate(m,state.payrollReport?.byPerson.find(p=>p.email===email)?.benefits?.days||[]);}
-  function payrollRowTotal(m,email){
-    const hours = payrollHours(email);
-    const base = m.type === "monthly" ? toNum(m.monthlySalary) : toNum(m.hourlyRate) * hours;
-    return base + payrollBenefits(m,email).total + payrollOwnValue(email);
-  }
-  function payrollTotal(){
-    const members = state.settings.payroll?.members || {};
-    return Object.entries(members).reduce((s,[email,m]) => s + (m.active === false ? 0 : payrollRowTotal(m,email)), 0);
-  }
-  function renderPayroll(){
-    if(!state.payrollReport||state.payrollReport.from.slice(0,7)!==$('#payrollMonth').value)return;
-    ensurePayrollMembers();
-    const members = state.settings.payroll.members;
-    $("#payrollBody").innerHTML = Object.entries(members).map(([email,m])=>`<tr data-email="${esc(email)}"><td><b>${esc(m.name||email)}</b><small class="muted">${esc(email)}</small></td><td><select data-k="type"><option value="hourly" ${m.type!=="monthly"?"selected":""}>Na uro</option><option value="monthly" ${m.type==="monthly"?"selected":""}>Fiksno</option></select></td><td><input data-k="hourlyRate" type="text" inputmode="decimal" class="money-input" value="${String(toNum(m.hourlyRate)).replace(".",",")}"></td><td><input data-k="monthlySalary" type="text" inputmode="decimal" class="money-input" value="${String(toNum(m.monthlySalary)).replace(".",",")}"></td><td class="num">${qty(payrollHours(email))}</td><td><input data-k="mealPerDay" type="text" inputmode="decimal" class="money-input" value="${String(toNum(m.mealPerDay)).replace(".",",")}"><small>Najmanj ur/dan</small><input data-k="mealMinHours" type="number" min="0" max="24" step="0.5" value="${toNum(m.mealMinHours)}"><small data-benefit-meal>${payrollBenefits(m,email).mealDays} dni · ${money(payrollBenefits(m,email).meal)}</small></td><td><small>Enosmerna razdalja (km)</small><input data-k="commuteKm" type="text" inputmode="decimal" class="money-input" value="${String(toNum(m.commuteKm)).replace(".",",")}"><small>Kilometrina (€/km)</small><input data-k="kmRate" type="text" inputmode="decimal" class="money-input" value="${String(toNum(m.kmRate)).replace(".",",")}"><small data-benefit-transport>${payrollBenefits(m,email).workDays} dni × 2 · ${payrollBenefits(m,email).totalKm} km · ${money(payrollBenefits(m,email).transport)}</small></td><td class="num">${money(payrollOwnValue(email))}</td><td><input data-k="active" type="checkbox" ${m.active!==false?"checked":""}></td><td class="num"><b>${money(payrollRowTotal(m,email))}</b></td></tr>`).join("");
-    $("#payrollBody").querySelectorAll("input,select").forEach(inp=>inp.addEventListener("input", onPayrollInput));
-    const own=state.payrollReport?.material.filter(m=>m.ownership==='own')||[];
-    $('#payrollOwnMaterials').innerHTML=own.length?'<h3>Lastni material sodelavcev · izbrani mesec</h3>'+own.map(m=>`<div class="list-row"><div><b>${esc(m.ownerName)} · ${esc(m.description)}</b><small>${esc(m.project)} / ${esc(m.object)} · ${esc(m.date)}</small></div><span>${qty(m.qty)} ${esc(m.uom)} × ${m.price==null?'Cena ni vpisana':money(m.price)} = <b>${money(m.value)}</b></span></div>`).join(''):'';
-  }
-  function onPayrollInput(e){
-    const tr = e.target.closest("tr"), email = tr.dataset.email, k = e.target.dataset.k;
-    const m = state.settings.payroll.members[email];
-    m[k] = e.target.type === "checkbox" ? e.target.checked : (k==="type" ? e.target.value : toNum(e.target.value));
-    const benefit=payrollBenefits(m,email);tr.querySelector("[data-benefit-meal]").textContent=benefit.mealDays+" dni · "+money(benefit.meal);tr.querySelector("[data-benefit-transport]").textContent=benefit.workDays+" dni × 2 · "+benefit.totalKm+" km · "+money(benefit.transport);
-    tr.querySelector("td:last-child b").textContent=money(payrollRowTotal(m,email));
-    renderDashboard();
-  }
-
   function renderSettings(){
     $("#setCompanyName").value = state.settings.companyName || "";
     $("#setAddress").value = state.settings.address || "";
@@ -830,7 +787,8 @@
     $("#setAiInstructions").value = state.settings.aiInstructions || ""; $("#setMatchTolerance").value=toNum(state.settings.matchTolerance ?? 0.05); $("#setVatBusinessType").value=state.settings.vatBusinessType||"general";
   }
   function collectSettings(){
-    return { ...state.settings,
+    const {payroll:_managerPayroll,...financeSettings}=state.settings;
+    return { ...financeSettings,
       companyName:$("#setCompanyName").value, address:$("#setAddress").value, post:$("#setPost").value,
       vatIssuerStatus:$('#setIssuerStatus').value,companyVat:$("#setVatId").value, companyReg:$("#setRegNo").value, iban:$("#setIban").value,
       bank:$("#setBank").value, email:$("#setEmail").value, phone:$("#setPhone").value, website:$("#setWebsite").value,
@@ -850,12 +808,12 @@
     };
   }
   async function saveSettings(){
-    state.settings = await fetchJSON("/finance/settings", { method:"PUT", body:collectSettings() });
+    state.settings = await fetchJSON("/finance/settings?omitPayroll=1", { method:"PUT", body:collectSettings() });
     state.settings = { ...defaultSettings(), ...state.settings };
     toast("Nastavitve shranjene.");
     renderAll();
   }
-  async function savePayroll(){ try { await saveSettings(); await loadPayrollMonth(); renderPayroll(); toast("Plačila shranjena."); } catch(e){toast(e.message,true);} }
+
 
   function openEntity(title, fields, onSave){
     $("#entitySave").textContent="Shrani";
@@ -866,7 +824,7 @@
   }
   function closeEntity(){ $("#modalBackdrop").classList.add("hidden"); $("#entityModal").classList.add("hidden"); }
   function openCustomerModal(c={}){
-    let registerEvidence=c.vatEvidence,lookupVersion=0;
+    let registerEvidence=c.vatEvidence,registerName=c.registeredName||'',lookupVersion=0,chosenRegister=c.registeredName?HTCompanyName.names(c):null;
     openEntity(c.id ? "Uredi stranko" : "Nova stranka", [
       {id:"mName",label:"Naziv",value:c.name}, {id:"mAddress",label:"Naslov",value:c.address},
       {id:"mPost",label:"Pošta",value:c.post}, {id:"mVat",label:"DDV ID",value:c.vatId},
@@ -874,7 +832,7 @@
     ], async()=>{
       const vat=$("#mVat").value.trim().toUpperCase();
       const projectIds=[...document.querySelectorAll('#mProjectChecks input[type=checkbox]:checked')].map(x=>String(x.value));
-      const obj = { ...c, id:c.id||uid(), name:$("#mName").value.trim(), address:$("#mAddress").value.trim(), post:$("#mPost").value.trim(), vatId:vat, country:$("#mCountry").value.trim().toUpperCase()||"SI", vatStatus:$("#mVatStatus").value,vatEvidence:registerEvidence, projectIds };
+      const obj = { ...c, id:c.id||uid(), name:$("#mName").value.trim(), address:$("#mAddress").value.trim(), post:$("#mPost").value.trim(), vatId:vat, country:$("#mCountry").value.trim().toUpperCase()||"SI", vatStatus:$("#mVatStatus").value,vatEvidence:registerEvidence, registeredName:registerName||undefined, projectIds };
       obj.vatPayer = obj.vatStatus==='regular-si';
       const created=!c.id;
       const list = state.customers.filter(x=>x.id!==obj.id); list.push(obj);
@@ -885,7 +843,7 @@
     });
     const taxField=document.createElement('label');taxField.className='field wide';taxField.innerHTML=`<span>Preverjeni DDV status stranke</span><select id="mVatStatus"><option value="unverified">Status še ni preverjen</option><option value="consumer">Potrošnik / nezavezanec</option><option value="regular-si">Redno identificiran za DDV v Sloveniji</option><option value="atypical">Atipični zavezanec</option><option value="foreign">Tujina / pregled</option></select>`;$('#entityBody').appendChild(taxField);$('#mVatStatus').value=c.vatStatus||'unverified';
     if(window.HTFinanceTips) window.HTFinanceTips.mount(taxField);
-    const lookupBox=document.createElement('div');lookupBox.className='field wide';lookupBox.innerHTML='<button class="btn" type="button" id="mRegisterSearch">Preveri v registru FURS</button><span id="mRegisterState"></span><select id="mRegisterMatches" hidden></select>';$('#entityBody').appendChild(lookupBox);
+    const lookupBox=document.createElement('div');lookupBox.className='field wide';lookupBox.innerHTML='<button class="btn" type="button" id="mRegisterSearch">Preveri v registru FURS</button><span id="mRegisterState"></span><select id="mRegisterMatches" hidden></select><button class="btn" type="button" id="mRegisterFull" hidden>Izpolni polno ime</button>';$('#entityBody').appendChild(lookupBox);
     let lookupAbort=null;
     const vatLabel=row=>row.vatStatus==='regular-si'?'regular-si':row.vatStatus==='consumer'?'consumer':row.vatStatus==='atypical'?('atypical '+(row.vatScope==='O'?'O':row.vatScope==='P'?'P':'P/O')):(row.vatStatus||'');
     const registerQuery=()=>{const vat=$('#mVat').value.trim(),digits=vat.replace(/^SI\s*/i,'').replace(/\s/g,'');return /^\d{6,8}$/.test(digits)?vat:$('#mName').value.trim();};
@@ -897,7 +855,7 @@
       if(!(/^\d{6,8}$/.test(digits)||query.trim().length>=3)){$('#mRegisterState').textContent='Vpiši davčno številko ali vsaj 3 znake naziva.';return;}
       if(lookupAbort)lookupAbort.abort();
       $('#mRegisterSearch').disabled=true;
-      $('#mRegisterMatches').hidden=true;
+      $('#mRegisterMatches').hidden=true;$('#mRegisterFull').hidden=true;chosenRegister=null;
       lookupAbort=new AbortController();
       const version=++lookupVersion;
       const snapshot=['mName','mVat','mAddress','mPost','mVatStatus'].map(id=>$('#'+id).value).join('|');
@@ -911,9 +869,9 @@
         if(result.indexing){select.hidden=true;state.textContent=result.note||'Register FURS se pripravlja, poskusi čez minuto ali vpiši davčno številko.';return;}
         const candidates=result.candidates||[];
         const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Izberi pravo stranko';select.appendChild(placeholder);
-        candidates.forEach((row,index)=>{const option=document.createElement('option');option.value=String(index);option.textContent=[row.name,row.address,row.taxId||row.vatId,vatLabel(row)].filter(Boolean).join(' · ');select.appendChild(option);});
+        candidates.forEach((row,index)=>{const option=document.createElement('option');option.value=String(index);option.textContent=[HTCompanyName.names(row).short,row.address,row.taxId||row.vatId,vatLabel(row)].filter(Boolean).join(' · ');select.appendChild(option);});
         select.hidden=!candidates.length;
-        const apply=row=>{$('#mName').value=row.name||'';$('#mVat').value=row.vatId||'';$('#mAddress').value=row.address||'';$('#mVatStatus').value=row.vatStatus||'unverified';registerEvidence=row.vatEvidence||null;state.textContent=row.needsVatReview?(row.groupVatId?'Skupina za DDV: preveri identifikacijo skupine.':'Obseg DDV identifikacije preveri ročno. '+(result.note||'')):((result.source||'DDV')+' · '+(result.note||(row.vatEvidence&&row.vatEvidence.checkedAt?new Date(row.vatEvidence.checkedAt).toLocaleDateString('sl-SI'):'')));};
+        const apply=row=>{const names=HTCompanyName.names(row);chosenRegister=names;registerName=names.full;$('#mName').value=names.short;$('#mRegisterFull').hidden=names.short===names.full;$('#mVat').value=row.vatId||'';$('#mAddress').value=row.address||'';$('#mVatStatus').value=row.vatStatus||'unverified';registerEvidence=row.vatEvidence||null;state.textContent=row.needsVatReview?(row.groupVatId?'Skupina za DDV: preveri identifikacijo skupine.':'Obseg DDV identifikacije preveri ročno. '+(result.note||'')):((result.source||'DDV')+' · '+(result.note||(row.vatEvidence&&row.vatEvidence.checkedAt?new Date(row.vatEvidence.checkedAt).toLocaleDateString('sl-SI'):'')));};
         select.onchange=()=>{if(select.value!=='')apply(candidates[Number(select.value)]);};
         const unchanged=snapshot===['mName','mVat','mAddress','mPost','mVatStatus'].map(id=>$('#'+id).value).join('|');
         if(candidates.length===1&&unchanged&&(result.exact||String(candidates[0].name||'').trim().toLowerCase()===query.trim().toLowerCase()))apply(candidates[0]);
@@ -927,8 +885,8 @@
       }
     };
     const stopLookup=()=>{if(lookupAbort)lookupAbort.abort();lookupAbort=null;lookupVersion++;$('#mRegisterSearch').disabled=false;$('#mRegisterMatches').hidden=true;};
-    const invalidateRegister=()=>{registerEvidence=null;stopLookup();$('#mVatStatus').value='unverified';$('#mRegisterState').textContent='Za iskanje klikni Preveri v registru FURS.';};
-    $('#mRegisterSearch').onclick=search;
+    const invalidateRegister=()=>{registerEvidence=null;registerName='';chosenRegister=null;$('#mRegisterFull').hidden=true;stopLookup();$('#mVatStatus').value='unverified';$('#mRegisterState').textContent='Za iskanje klikni Preveri v registru FURS.';};
+    $('#mRegisterFull').hidden=!chosenRegister||chosenRegister.full===c.name;$('#mRegisterSearch').onclick=search;$('#mRegisterFull').onclick=()=>{if(chosenRegister)$('#mName').value=chosenRegister.full;};
     $('#mVat').addEventListener('input',invalidateRegister);
     $('#mName').addEventListener('input',invalidateRegister);
     $('#mCountry').addEventListener('input',invalidateRegister);
@@ -970,9 +928,9 @@
     document.querySelector(".finance-search")?.classList.toggle("hidden", view==="docs");
     $('#financeSidebar').classList.remove('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded','false');
     // Only redraw the active workspace. Navigating no longer rebuilds every table and form.
-    const render={dashboard:renderDashboard,settlements:renderDocs,docs:renderDocs,customers:renderCustomers,catalog:renderCatalog,payments:renderPayments,vat:renderVat,bank:renderBank,received:renderReceived,payroll:renderPayroll};
+    const render={dashboard:renderDashboard,settlements:renderDocs,docs:renderDocs,customers:renderCustomers,catalog:renderCatalog,payments:renderPayments,vat:renderVat,bank:renderBank,received:renderReceived,payroll:()=>{}};
     if(view==='builder'){renderBuilderRefs();renderBuilder();renderDocs();}else render[view]?.();
-    if(view==='payroll')loadPayrollMonth().then(()=>{renderPayroll();renderDashboard();}).catch(e=>toast(e.message,true));
+    if(view==='payroll')loadPayrollArchive();
   }
   async function importProjectJobs(){
     const projectId=$("#projectSelect").value;
@@ -1046,7 +1004,8 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
       applyPreparedDocument({preparationQuestions:report.issues||[],personEmail:report.filters?.email||'',serviceRange:{from:report.from,to:report.to},projectId:projects.length===1?projects[0]:'',items:rows.map(r=>({sourceSettlementId:report.id,sourceJobId:r.jobId,sourceObjectId:r.objectId,desc:r.description,detail:r.date,qty:report.issues?.includes('Potrdi predlagano količino iz materiala: '+r.description)?null:r.qty,uom:r.uom,price:r.price,discount:0,vat:report.kind==='people'?0:state.settings.defaultVat??22,refKind:r.refKind,refId:r.catalogId||'',taxCategory:r.refKind==='material'?'goods':'service'}))});
     },headers:()=>({...accessToken?{Authorization:'Bearer '+accessToken}:{},...financeToken?{'X-Finance-Token':financeToken}:{}})});
     window.HTObracunEditor?.bind({fetchJSON,toast,headers:()=>({...accessToken?{Authorization:'Bearer '+accessToken}:{},...financeToken?{'X-Finance-Token':financeToken}:{}}),document:()=>formDoc,assign:next=>{formDoc={...formDoc,obracun:next};scheduleDraft();const host=$("#obracunEditor");if(host){host.classList.remove("hidden");HTObracunEditor.render($("#obracunEditorBody"), next);}}});
-    $('#payrollMonth').addEventListener('change',async()=>{try{await loadPayrollMonth();renderPayroll();renderDashboard();}catch(e){toast(e.message,true);}});
+    $('#payrollMonth').addEventListener('change',loadPayrollArchive);
+    $('#payrollUploadForm').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button'),file=$('#payrollDocumentFile').files[0];if(!file)return;if(file.size>8*1024*1024)return toast('Datoteka je večja od 8 MB.',true);button.disabled=true;try{const fd=new FormData();fd.append('month',$('#payrollMonth').value);fd.append('type',$('#payrollDocumentType').value);fd.append('file',file);await fetchJSON('/finance/payroll/documents',{method:'POST',body:fd});$('#payrollDocumentFile').value='';await loadPayrollArchive();toast('Plačilni dokument shranjen.');}catch(error){toast(error.message,true);}finally{button.disabled=false;}};
     const toggle=$('#sidebarToggle');
     function setSidebar(collapsed){$('#appShell').classList.toggle('sidebar-collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));toggle.title=toggle.ariaLabel=collapsed?'Razširi navigacijo':'Zoži navigacijo';toggle.innerHTML='<i class="fa-solid '+(collapsed?'fa-angles-right':'fa-angles-left')+'"></i>';}
     $('#sideNav').querySelectorAll('[data-view]').forEach(button=>{button.title=button.textContent.trim();button.setAttribute('aria-label',button.title);});
@@ -1155,7 +1114,6 @@ location.replace('./index.html');
       reader.readAsDataURL(file);
     });
     $("#setLogoClear")?.addEventListener("click",()=>{state.settings.logoDataUrl="";if($("#setLogo"))$("#setLogo").value="";renderSettings();});
-    $("#savePayrollBtn").onclick = savePayroll;
     $("#entityClose").onclick = closeEntity;
     $("#entityCancel").onclick = closeEntity;
     $("#modalBackdrop").onclick = closeEntity;
@@ -1223,8 +1181,8 @@ location.replace('./index.html');
     });
     $('#rStatus').outerHTML='<select id="rStatus"><option>Odprto</option><option>Za pregled</option><option>Plačano</option><option>Stornirano</option></select>';$('#rStatus').value=isPaid(data)?'Plačano':isCancelled(data)?'Stornirano':data.status==='Za pregled'?'Za pregled':'Odprto';
     const p=$('#rProject'); if(p){ const current=String(data.projectId||''); p.outerHTML=`<select id="rProject"><option value="">Brez projekta</option>${state.projects.map(x=>`<option value="${esc(x.id)}" ${String(x.id)===current?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`; }
-    const box=document.createElement('div');box.className='field wide';box.innerHTML='<button type="button" class="btn" data-vat-find>Preveri dobavitelja po davčni številki</button><p data-vat-result role="status"></p><button type="button" class="btn" data-vat-use hidden>Uporabi predlagani naziv</button>';$('#entityBody').appendChild(box);
-    const lookup=async()=>{const supplierBefore=$('#rSupplier')?.value,vat=$('#rVat')?.value.trim(),digits=vat?.replace(/^SI\s*/i,'').replace(/\s/g,'');if(!/^\d{8}$/.test(digits||''))return;const own=String(state.settings.companyVat||'').replace(/\D/g,'');if(own&&digits===own){box.querySelector('[data-vat-result]').textContent='To je davčna številka vašega podjetja, ne dobavitelja.';return;}const button=box.querySelector('[data-vat-find]'),note=box.querySelector('[data-vat-result]'),use=box.querySelector('[data-vat-use]');button.disabled=true;use.hidden=true;note.textContent='Preverjam davčno številko v FURS …';try{const local=state.customers.find(c=>String(c.vatId||'').replace(/^SI\s*/i,'').replace(/\s/g,'')===digits);const result=local?{candidates:[local]}:await fetchJSON('/finance/v5/customers/lookup',{method:'POST',body:{query:vat},timeout:85000});if(!box.isConnected||$('#rVat').value.trim()!==vat)return;const found=(result.candidates||[]).filter(r=>String(r.taxId||r.vatId||'').replace(/^SI\s*/i,'').replace(/\s/g,'')===digits);if(found.length!==1){note.textContent='Ni enoličnega zadetka. Preveri dobavitelja ročno.';return;}const r=found[0];note.textContent=[r.name,r.address,r.post,r.taxId||r.vatId].filter(Boolean).join(' · ')+' — preveri, da gre za dobavitelja, ne kupca.';if(r.name&&$('#rSupplier').value===supplierBefore&&(!data.id||!supplierBefore)){ $('#rSupplier').value=r.name;note.textContent='Dobavitelj samodejno izpolnjen po enolični davčni številki. Preveri na izvirniku.';}use.hidden=false;use.onclick=()=>{if($('#rVat').value.trim()===vat)$('#rSupplier').value=r.name||'';};}catch(e){note.textContent='Register trenutno ni dosegljiv. Podatke lahko vneseš ročno.';}finally{button.disabled=false;}};
+    const box=document.createElement('div');box.className='field wide';box.innerHTML='<button type="button" class="btn" data-vat-find>Preveri dobavitelja po davčni številki</button><p data-vat-result role="status"></p><button type="button" class="btn" data-vat-use hidden>Izpolni polno ime</button>';$('#entityBody').appendChild(box);
+    const lookup=async(event)=>{const manual=Boolean(event);const supplierBefore=$('#rSupplier')?.value,vat=$('#rVat')?.value.trim(),digits=vat?.replace(/^SI\s*/i,'').replace(/\s/g,'');if(!/^\d{8}$/.test(digits||''))return;const own=String(state.settings.companyVat||'').replace(/\D/g,'');if(own&&digits===own){box.querySelector('[data-vat-result]').textContent='To je davčna številka vašega podjetja, ne dobavitelja.';return;}const button=box.querySelector('[data-vat-find]'),note=box.querySelector('[data-vat-result]'),use=box.querySelector('[data-vat-use]');button.disabled=true;use.hidden=true;note.textContent='Preverjam davčno številko v FURS …';try{const local=state.customers.find(c=>String(c.vatId||'').replace(/^SI\s*/i,'').replace(/\s/g,'')===digits);const result=local?{candidates:[local]}:await fetchJSON('/finance/v5/customers/lookup',{method:'POST',body:{query:vat},timeout:85000});if(!box.isConnected||$('#rVat').value.trim()!==vat)return;const found=(result.candidates||[]).filter(r=>String(r.taxId||r.vatId||'').replace(/^SI\s*/i,'').replace(/\s/g,'')===digits);if(found.length!==1){note.textContent='Ni enoličnega zadetka. Preveri dobavitelja ročno.';return;}const r=found[0],names=HTCompanyName.names(r);note.textContent=[names.short,r.address,r.post,r.taxId||r.vatId].filter(Boolean).join(' · ')+' — preveri, da gre za dobavitelja, ne kupca.';if(r.name&&$('#rSupplier').value===supplierBefore&&(manual||!data.id||!supplierBefore)){ $('#rSupplier').value=names.short;note.textContent=names.short+' — samodejno izpolnjeno po enolični davčni številki. Preveri na izvirniku.';}use.hidden=names.short===names.full;use.onclick=()=>{if($('#rVat').value.trim()===vat)$('#rSupplier').value=names.full;};}catch(e){note.textContent='Register trenutno ni dosegljiv. Podatke lahko vneseš ročno.';}finally{button.disabled=false;}};
     box.querySelector('[data-vat-find]').onclick=lookup;if(data.source==='pdf'&&data.vatId)lookup();
     if(data.analysisMessage){ const body=$('#entityBody'); body.insertAdjacentHTML('afterbegin',`<div class="analysis-note field wide"><b>AI/PDF analiza</b><br>${esc(data.analysisMessage)}</div>`); }
   }
@@ -1393,7 +1351,15 @@ location.replace('./index.html');
     }).join("");
     host.querySelectorAll("[data-confirm-check]").forEach(button=>button.onclick=()=>confirmCheck(button.dataset.confirmCheck));
   }
+  function organizeSettings(){
+    const grid=$('#view-settings .form-grid');if(!grid||grid.dataset.organized)return;grid.dataset.organized='true';
+    const sections=[['company','Podatki podjetja',['setCompanyName','setAddress','setPost','setVatId','setRegNo','setIban','setBank','setEmail','setPhone','setWebsite']],['company','Podoba dokumentov',['setOwnerLine','setWordmark','setSlogan','setLogo','setFooter']],['company','Besedila dokumentov',['setPdfEstimate','setPdfReservation','setPdfPaymentTerm','setPdfLatePercent','setPdfQuestions','setPdfVatStandard','setPdfVatReduced','setPdfVatReverse']],['company','Poslovna opozorila',['setHourlyRate','setWarnUnbilledHours','setWarnPriceDeviation']],['tax','DDV in plačilni pogoji',['setIssuerStatus','setDefaultVat','setVatBusinessType','setVatText','setPaymentDays','setAdvancePercent']],['tax','Spremljanje plačil',['setWarnDueDays','setMatchTolerance']],['rules','Priprava dokumentov in učenje',['setAiLanguage','setAiLearning','setWorklistMaterial','setAiInstructions']]];
+    const original=[...grid.children];for(const [group,title,ids] of sections){const section=document.createElement('section');section.className='settings-section';section.dataset.settingsGroup=group;section.innerHTML='<h3>'+esc(title)+'</h3><div class="settings-fields"></div>';const fields=section.lastElementChild;for(const id of ids){const element=original.find(el=>el.querySelector('#'+id));if(element)fields.appendChild(element);}grid.appendChild(section);}
+    for(const el of original)if(el.parentNode===grid){const section=[...grid.querySelectorAll(':scope > .settings-section')].find(x=>x.dataset.settingsGroup===el.dataset.settingsGroup);if(section)section.lastElementChild.appendChild(el);}
+    grid.classList.add('settings-layout');
+  }
   function showSettingsTab(tab){
+    organizeSettings();
     document.querySelectorAll("#view-settings [data-settings-group]").forEach(el=>el.classList.toggle("hidden", el.dataset.settingsGroup!==tab));
     document.querySelectorAll("[data-settings-tab]").forEach(button=>button.classList.toggle("active", button.dataset.settingsTab===tab));
   }
