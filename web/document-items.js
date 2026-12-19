@@ -5,13 +5,33 @@
  const picker={open:false,input:null,mode:'row',active:0,hits:[],query:'',rowIndex:-1};
  function foldChar(ch){return String(ch||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
  function fold(value){return [...String(value||'')].map(foldChar).join('');}
+ function alternativeName(value){
+  const name=typeof value==='string'?value.trim():'';
+  return /^(undefined|null)$/i.test(name)?'':name;
+ }
+ function alternativeCatalogFields(item){
+  const name=alternativeName(item?.desc)||alternativeName(item?.name)||alternativeName(String(item?.label??'').replace(/^\s*\[(?:M|S)\]\s*/i,''));
+  const description=typeof item?.description==='string'?item.description:typeof item?.detail==='string'?item.detail:'';
+  const price=item?.price==null||item.price===''?'':String(item.price);
+  return {name,description,price};
+ }
+ function fillAlternativeCatalog(item,fields){
+  const data=alternativeCatalogFields(item);
+  if(!data.name)return null;
+  fields.name.value=data.name;fields.description.value=data.description;fields.price.value=data.price;
+  if(fields.search)fields.search.value=data.name;
+  return data;
+ }
+ function resolveAlternativeName(value,selected){
+  return alternativeName(value)||alternativeCatalogFields(selected).name;
+ }
  function searchCatalog(catalog, query){
   const q=fold(query).trim();
   const words=q.split(/[^a-z0-9]+/).filter(Boolean);
   if(!words.length) return [];
   const hits=[];
   for(const item of catalog||[]){
-   const name=fold(item.desc||item.label||'');
+   const name=fold(item.desc||item.name||item.label||'');
    const category=fold(item.category||'');
    const unit=fold(item.uom||'');
    const hay=name+' '+category+' '+unit;
@@ -548,7 +568,7 @@
   paintAmounts();
   api.changed({rerender:false});
  }
- const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,appendSwapPreview,swapColumnHeaders,parseAmount,lineNet,lineAmount,absorbSectionAlternatives,
+ const exported={render,open,searchCatalog,alternativeCatalogFields,fillAlternativeCatalog,resolveAlternativeName,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,appendSwapPreview,swapColumnHeaders,parseAmount,lineNet,lineAmount,absorbSectionAlternatives,
   init(config){api=config;
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('addSectionBtn')?.addEventListener('click',()=>{const section={id:crypto.randomUUID(),type:'section',name:'Sklop',desc:'Sklop'};api.items().push(section);api.changed();});

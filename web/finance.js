@@ -324,7 +324,7 @@
   function priceOptions(){
     const usage=catalogUsageIndex();
     const use=(kind,id)=>usage.get(kind+'|'+String(id))||{count:0,lastRank:1e9};
-    if(Array.isArray(state.catalog?.items))return state.catalog.items.map(c=>{const kind=c.kind==='MATERIAL'?'material':'service',id=c.materialId||c.serviceId||c.id;return {kind,id,label:`[${c.kind==='MATERIAL'?'M':'S'}] ${c.name}`,desc:c.name,category:c.category||'',description:c.description||'',uom:c.uom||'kos',price:listedPrice(c.activePrice),vat:toNum(c.vat??state.settings.defaultVat??22),priceTiers:Array.isArray(c.priceTiers)?c.priceTiers:[],catalogId:c.id,usage:use(kind,id)};}).sort((a,b)=>a.label.localeCompare(b.label));
+    if(Array.isArray(state.catalog?.items))return state.catalog.items.map(c=>{const kind=c.kind==='MATERIAL'?'material':'service',id=c.materialId||c.serviceId||c.id,name=String(c.name||c.desc||c.title||'').trim();return {kind,id,label:`[${c.kind==='MATERIAL'?'M':'S'}] ${name}`,desc:name,category:c.category||'',description:c.description||'',uom:c.uom||'kos',price:listedPrice(c.activePrice),vat:toNum(c.vat??state.settings.defaultVat??22),priceTiers:Array.isArray(c.priceTiers)?c.priceTiers:[],catalogId:c.id,usage:use(kind,id)};}).sort((a,b)=>a.label.localeCompare(b.label));
     const services = state.services.map(s => ({ kind:"service", id:s.id, label:`[S] ${s.name}`, desc:s.name, category:s.category||'', uom:s.uom || "h", price:listedPrice(s.price), vat:toNum(s.vat ?? state.settings.defaultVat ?? 22), usage:use('service',s.id) }));
     const materials = state.materials.map(m => ({ kind:"material", id:m.id, label:`[M] ${m.name}`, desc:m.name, category:m.category||'', uom:m.uom || "kos", price:materialPrice(m), vat:toNum(state.settings.defaultVat || 22), usage:use('material',m.id) }));
     return [...services, ...materials].sort((a,b)=>a.label.localeCompare(b.label));
@@ -999,7 +999,7 @@ const row=state.items[index];if(!row||row.type==='section')return;
 const alt=altIndex==null?{}:row.alternatives?.[altIndex];if(!alt)return;
 let selected=null;
 openEntity(altIndex==null?"Nova alternativa":"Uredi alternativo",[{id:"altSearch",label:"Iskanje po ceniku",wide:true},{id:"altName",label:"Naziv",value:alt.name},{id:"altOpis",label:"Opis",type:"textarea",wide:true,value:alt.description},{id:"altQty",label:"Količina (prazno = količina postavke)",value:alt.qty==null?"":String(alt.qty)},{id:"altPrice",label:"Cena/enoto neto",value:alt.price==null?"":String(alt.price)}],async()=>{
-const name=$("#altName").value.trim(),raw=$("#altPrice").value.trim(),price=Number(raw.replace(",","."));
+const name=window.HTDocumentItems.resolveAlternativeName($("#altName").value,selected),raw=$("#altPrice").value.trim(),price=Number(raw.replace(",","."));
 const qtyRaw=$("#altQty").value.trim(),qty=qtyRaw===""?null:Number(qtyRaw.replace(",","."));
 if(!name||!raw||!Number.isFinite(price)||price<0)throw Error("Vnesi naziv in veljavno ceno alternative.");
 if(qtyRaw&&(!Number.isFinite(qty)||qty<=0))throw Error("Količina alternative mora biti pozitivna.");
@@ -1008,7 +1008,8 @@ if(qty==null)delete next.qty;else next.qty=qty;
 row.alternatives=[...(row.alternatives||[])];if(altIndex==null)row.alternatives.push(next);else row.alternatives[altIndex]=next;renderItems();scheduleDraft();
 });
 const results=document.createElement("div");results.className="field wide";$("#altSearch").closest("label").after(results);
-$("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.searchCatalog(priceOptions(),$("#altSearch").value).slice(0,20).forEach(({item})=>{const btn=document.createElement("button");btn.type="button";btn.className="btn";btn.textContent=item.label+" · "+(item.price==null?"brez cene":money(item.price)+" / "+item.uom);btn.onclick=()=>{selected=item;$("#altName").value=item.desc;$("#altOpis").value=item.description||"";$("#altPrice").value=item.price==null?"":String(item.price);results.replaceChildren();};results.appendChild(btn);});};
+const alternativeOptions=priceOptions();
+$("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.searchCatalog(alternativeOptions,$("#altSearch").value).slice(0,20).forEach(({item})=>{const btn=document.createElement("button");btn.type="button";btn.className="btn";btn.textContent=item.label+" · "+(item.price==null?"brez cene":money(item.price)+" / "+item.uom);btn.onclick=()=>{const fields=window.HTDocumentItems.fillAlternativeCatalog(item,{name:$("#altName"),description:$("#altOpis"),price:$("#altPrice"),search:$("#altSearch")});if(!fields){toast("Izbrana postavka nima naziva. Preveri cenik.",true);return;}selected=item;results.replaceChildren();};results.appendChild(btn);});};
 }});
     window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView});
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
