@@ -1,5 +1,5 @@
 'use strict';
-const fields={customers:['name','vatId','address','post','email','phone'],received:['supplier','vatId','no','date','dueDate','net','vatAmount','amount','iban','reference','category'],catalog:['name','uom','kind','proposedPrice']};
+const fields={'issued-documents':['type','no','customerName','date','dueDate','net','vatAmount','amount'],customers:['name','vatId','address','post','email','phone'],received:['supplier','vatId','no','date','dueDate','net','vatAmount','amount','iban','reference','category'],catalog:['name','uom','kind','proposedPrice']};
 function cleanDraft(batch,body){
  if(!body||!Array.isArray(body.selectedIds)||body.selectedIds.length>5000||!body.edits||typeof body.edits!=='object'||Array.isArray(body.edits))throw new Error('Neveljaven osnutek pregleda.');
  const rows=new Map(batch.rows.filter(r=>!r.applied&&!r.duplicate).map(r=>[r.id,r]));

@@ -4,7 +4,7 @@ const kb=require('./knowledge-housetech');
 const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const tokens=s=>norm(s).split(' ').filter(Boolean);
 const unit=s=>({kom:'kos',pcs:'kos',m2:'m²',m3:'m³',ur:'h',x:'kos',meter:'m',met:'m'}[String(s||'').trim().toLowerCase()]||String(s||'').trim().toLowerCase());
-const service=s=>/^(priprava|monta[zž]|vezav|vrtan|program|merit|izvedb|priklop|demonta[zž]|servis)/i.test(s)||['installation','mounting','commissioning'].includes(kb.classifyPhase(s));
+const service=s=>/^(delo\b|priprava|monta[zž]|vezav|vrtan|program|merit|izvedb|priklop|demonta[zž]|servis)/i.test(s)||['installation','mounting','commissioning'].includes(kb.classifyPhase(s));
 function signature(s){
  return String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
  .replace(/(\d),(\d)/g,'$1.$2').replace(/×/g,'x')
