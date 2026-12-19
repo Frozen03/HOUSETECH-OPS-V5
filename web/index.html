@@ -520,7 +520,7 @@ body.tv-kiosk-active #appRoot{display:none !important}
 body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 </style>
 <link rel="stylesheet" href="./day-theme.css">
-<script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script>
+<script src="./app-session.js?v=stab01"></script><script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script>
 <style>#projectScheduleCreate,#projectEditPriority,#projectEditDeadline,#projectEditRequiredCrew,label[for="projectEditPriority"],label[for="projectEditDeadline"],label[for="projectEditRequiredCrew"],#projectEditForm .team-plan-hint{display:none!important}.plan-calendar-scroll{overflow-x:auto;max-width:100%}.plan-calendar-scroll #calGrid{grid-template-columns:42px repeat(7,minmax(125px,1fr))!important;min-width:960px}.plan-calendar-scroll .cal-wn{display:flex!important}.plan-calendar-scroll .cal-cell{min-width:0;gap:6px;opacity:1}.plan-calendar-scroll .cal-item{border-style:solid;border-left-width:3px;padding:.5rem;overflow-wrap:anywhere;white-space:normal}.plan-project-name{white-space:normal;overflow-wrap:anywhere}.plan-calendar-scroll .cal-cell.cal-out{opacity:.35}#projPreview{z-index:1000!important}.tv-kiosk-active #tvOverlay{z-index:1000!important}</style></head>
 <body>
 <!-- Toast obvestilo o shranjevanju -->
@@ -1796,7 +1796,8 @@ const API_BASE = String(
 ).replace(/\/+$/, ""); // nastavitev za PWA / drug origin
 
 let accessToken = localStorage.getItem("jwt") || null;
-let me = localStorage.getItem("me") ? JSON.parse(localStorage.getItem("me")) : null;
+let me = null;
+try{me=JSON.parse(localStorage.getItem("me")||"null");}catch{}
 let sessionViaCookie = false;
 let usersDir = {}; let projects = [];
 let materialsCatalog = {}; let materials = [];
@@ -2250,7 +2251,7 @@ function initGoogle(){
   }catch(e){googleSignInError('Google prijave ni mogoče pripraviti: '+e.message);return false;}
 }
 window.addEventListener('load', async ()=>{
-  try{await reconcileClientSession();}catch(e){}
+  try{await reconcileClientSession();}catch(e){return HTSession.unavailable();}
   if(!isTvKioskUser(me))try{
     const response=await fetch(apiUrl('/auth/config'),{cache:'no-store'});
     if(!response.ok){const failure=await response.json().catch(()=>({}));throw new Error(failure.error||'/auth/config: HTTP '+response.status);}
@@ -2260,7 +2261,7 @@ window.addEventListener('load', async ()=>{
     let tries=0;const t=setInterval(()=>{if(initGoogle())clearInterval(t);else if(++tries>40){clearInterval(t);googleSignInError('Googlova knjižnica za prijavo se ni naložila. Preverite povezavo ali blokiranje accounts.google.com.');}},100);
   }catch(e){googleSignInError('Google prijava ni na voljo: '+e.message);}
   if(me && (accessToken || sessionViaCookie)){
-    loadBootstrapData().then(()=>startSignedInApp()).catch(()=>showLoggedOut());
+    loadBootstrapData().then(()=>startSignedInApp()).catch(e=>e.status===503?HTSession.unavailable():showLoggedOut());
   } else {
     if (getNfcMaterialIdFromPath()) storeLocalPendingNfcMaterialId(getNfcMaterialIdFromPath());
     showLoggedOut();
@@ -2987,7 +2988,7 @@ function showLoggedOut(){
 
 document.getElementById('signOut')?.addEventListener('click', async ()=>{
   const button=document.getElementById('signOut');button.disabled=true;
-  try{await fetchJSON('/auth/logout',{method:'POST'});}catch(e){toast('Odjava strežnika ni uspela: '+e.message,true);}finally{button.disabled=false;}
+  try{await fetchJSON('/auth/logout',{method:'POST'});}catch(e){if(e.status!==401){toast('Odjava strežnika ni uspela: '+e.message,true);return;}}finally{button.disabled=false;}
   clearClientSession();
   window.google?.accounts?.id?.disableAutoSelect?.();
   showLoggedOut();
@@ -3004,7 +3005,9 @@ function isTvKioskUser(user){
   const roles = person.roles.filter(role => typeof role === 'string' && role.trim());
   return roles.length > 0 && roles.every(r => ['tv', 'tv zaslon'].includes(r.trim().toLowerCase()));
 }
+let sessionVerified=false;
 function clearClientSession(){
+  sessionVerified=false;
   localStorage.removeItem('jwt');
   localStorage.removeItem('finance_token');
   localStorage.removeItem('me');
@@ -3039,18 +3042,21 @@ function sessionRecord(raw){
 }
 async function readCookieSession(){
   if(typeof fetch!=='function'||typeof apiUrl!=='function') return null;
-  const res=await fetch(apiUrl('/auth/session'),{method:'GET',credentials:'include',cache:'no-store',headers:{Accept:'application/json'}});
-  if(!res||!res.ok) return null;
-  const data=typeof res.json==='function'?await res.json().catch(()=>null):null;
-  return data&&data.email?data:null;
+  const res=await HTSession.read(apiUrl('/auth/session'),{Accept:'application/json'});
+  if(res.status===401)return null;
+  if(!res.ok)throw Object.assign(new Error('Preverjanje seje ni uspelo.'),{status:res.status});
+  const data=await res.json();
+  if(!data?.email)throw new Error('Neveljaven odgovor pri preverjanju seje.');
+  return data;
 }
 async function reconcileClientSession(){
+  sessionVerified=false;
   const storedToken=localStorage.getItem('jwt')||'';
   let storedUser=null;
   try{storedUser=JSON.parse(localStorage.getItem('me')||'null');}catch{storedUser=null;}
   if(!storedUser||typeof storedUser!=='object') storedUser=null;
-  let cookieUser=null;
-  try{cookieUser=await readCookieSession();}catch{cookieUser=null;}
+  const cookieUser=await readCookieSession();
+  if(storedToken!==(localStorage.getItem('jwt')||''))throw new Error('Seja se je spremenila.');
   if(cookieUser&&cookieUser.email){
     const cookieEmail=String(cookieUser.email).trim().toLowerCase();
     const tokenEmail=jwtSubject(storedToken);
@@ -3060,6 +3066,7 @@ async function reconcileClientSession(){
     accessToken=(!switched&&storedToken)?storedToken:null;
     sessionViaCookie=!accessToken;
     me=cookieUser;
+    sessionVerified=true;
     const encoded=JSON.stringify(me);
     if(localStorage.getItem('me')!==encoded) localStorage.setItem('me', encoded);
     return me;
@@ -3077,10 +3084,12 @@ let sessionReloadPending=false;
 function reloadSessionOnce(){
   if(sessionReloadPending) return;
   sessionReloadPending=true;
+  if(document.documentElement)document.documentElement.style.visibility='hidden';
   location.reload();
 }
 function onSessionStorage(e){
   // Finance 2FA is independent of the Evidenca login. Its token is read per request.
+  if(e?.key===null)return reloadSessionOnce();
   if(!e||(e.key!=='jwt'&&e.key!=='me')) return;
   if(e.key==='jwt'){
     const before=jwtSubject(e.oldValue||''), after=jwtSubject(e.newValue||'');
@@ -3094,8 +3103,8 @@ function onSessionPageShow(e){
   if (e.persisted) { sessionReloadPending=false; reloadSessionOnce(); }
 }
 async function loadBootstrapData(){
-  try{await reconcileClientSession();}catch(e){}
-  if(!sessionViaCookie) me=await fetchJSON('/auth/session');
+  if(!sessionVerified)await reconcileClientSession();
+  if(!sessionVerified)me=await fetchJSON('/auth/session');
   if(me) localStorage.setItem('me', JSON.stringify(me));
   if(isTvKioskUser(me))return; // TV refresh loads its own data and reports failures without leaving the display.
   usersDir = await fetchJSON("/users");

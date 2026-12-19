@@ -25,6 +25,9 @@ function makeDom(storage){
       addEventListener(type,fn){(listeners[type]||(listeners[type]=[])).push(fn);},
       removeEventListener(){},
       dispatchEvent(event){(listeners[event.type]||[]).forEach(fn=>fn(event));},
+      get children(){return el._children;},
+      append(...nodes){for(const node of nodes)el.appendChild(node);},
+      contains(node){for(;node;node=node.parentElement)if(node===el)return true;return false;},
       appendChild(child){child.parentElement=el;el._children.push(child);return child;},
       remove(){if(el.parentElement)el.parentElement._children=el.parentElement._children.filter(child=>child!==el);},
       replaceChildren(){el._children=[];},
@@ -64,6 +67,7 @@ function makeDom(storage){
   document._listeners={};
   const window=makeEl('window');
   window.document=document;
+  makeEl('documentModes').classList.add('document-modes');
   window.addEventListener=(type,fn)=>{(window._listeners[type]||(window._listeners[type]=[])).push(fn);};
   window.removeEventListener=()=>{};
   window._listeners={};
@@ -92,7 +96,7 @@ function makeDom(storage){
     else if(target.startsWith('/finance/payments'))body=[];
     else if(target.startsWith('/finance/accounts'))body={accounts:[],totals:{},unassigned:0};
     else if(target.startsWith('/finance/work-settlements/preview'))body={from:'1999-01-01',byPerson:[],material:[]};
-    else if(target.startsWith('/finance/work-settlements'))body=[];
+    else if(target.startsWith('/finance/work-settlements')||target.startsWith('/finance/settlement-editor'))body=[];
     else if(target.startsWith('/finance/ai/rules'))body=[];
     else if(target.startsWith('/finance/next-number'))body={no:'A001/2026'};
     return {ok:true,status:200,json:async()=>body,blob:async()=>new Blob(),text:async()=>JSON.stringify(body)};
@@ -137,7 +141,7 @@ async function boot(options={}){
   }
   const context=vm.createContext(window);
   context.window=context;
-  for(const file of ['web/save-guard.js','web/finance-calc.js','web/document-workflow.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),context,{filename:file});
+  for(const file of ['web/app-session.js','web/save-guard.js','web/finance-calc.js','web/document-workflow.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),context,{filename:file});
   vm.runInContext(fs.readFileSync(path.join(root,'web/finance.js'),'utf8'),context,{filename:'web/finance.js'});
   window.__probe={outerFns:(window.document._listeners.DOMContentLoaded||[]).length,same:window===context};
   vm.runInContext('Promise.all((document._listeners.DOMContentLoaded||[]).map(fn=>{try{return Promise.resolve(fn());}catch(error){return Promise.reject(error);}})).then(()=>{__bootDone=true;},error=>{__errors.push(error&&error.stack||String(error));__bootDone=true;});',context);
@@ -164,7 +168,7 @@ function input(window,id,value){
   el.value=value;
   el.dispatchEvent({type:'input',target:el,preventDefault(){}});
 }
-function draftOf(window){return JSON.parse(window.__storage.ht_finance_draft_v2).formDoc;}
+function draftOf(window){return JSON.parse(window.__storage['ht_finance_draft_v3:'+window.HTSession.scope({email:'owner@example.invalid'})]).formDoc;}
 function paid(window){return window.document.getElementById('advancePaidDate').value;}
 function sourcePaid(window){return window.document.getElementById('builderAdvancePaidDate').value;}
 

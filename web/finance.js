@@ -1,7 +1,6 @@
 (function(){
   const API_BASE = "";
-  const DOCFLOW_PREVIEW_KEY = "ht_docflow_preview_v1";
-  const DRAFT_KEY = "ht_finance_draft_v2";
+  let draftKey = null;
   const DOC_TYPES = [
     ["offer","Ponudba"],
     ["proforma","Predračun"],
@@ -65,7 +64,7 @@
 
   let accessToken = localStorage.getItem("jwt") || "";
   let financeToken = localStorage.getItem("finance_token") || "";
-  let me = localStorage.getItem("me") ? JSON.parse(localStorage.getItem("me")) : null;
+  let me = null;
   let twofaBusy = false;
   let editingDocId = null;
   let currentView = "dashboard";
@@ -95,7 +94,9 @@
     if(signal){if(signal.aborted)controller.abort();else signal.addEventListener("abort", onAbort, {once:true});}
     const timer=timeout?setTimeout(()=>controller.abort(), timeout):null;
     try{
-    const res = await fetch(API_BASE + url, { method, headers:h, body:b, credentials:"include", signal:controller.signal });
+    const res = method === "GET" && url === "/auth/2fa/status"
+      ? await HTSession.read(API_BASE + url, h)
+      : await fetch(API_BASE + url, { method, headers:h, body:b, credentials:"include", signal:controller.signal });
     const data = await res.json().catch(()=>({}));
     if(res.status === 401 && local401){
       const err = new Error(data.error || "AUTH_REQUIRED");
@@ -135,7 +136,7 @@
   }
   function apply2FAStatus(st){$('#twofaSetup').classList.toggle('hidden',!st.setup_required);$('#twofaCopy').classList.toggle('hidden',!st.setup_required);$('#twofaOtpAuth').classList.toggle('hidden',!st.setup_required);$('#twofaResetRequest').classList.toggle('hidden',st.setup_required);$('#twofaResetRequest').disabled=!!st.reset_requested;$('#twofaResetRequest').textContent=st.reset_requested?'Prošnja za ponastavitev je oddana':'Prosi za ponastavitev 2FA ključa';if(!st.setup_required)$('#twofaOtpAuth').value='';}
   $('#twofaResetRequest')?.addEventListener('click',async()=>{try{await fetchJSON('/auth/2fa/reset-request',{method:'POST',body:{},finance:false});apply2FAStatus({setup_required:false,reset_requested:true});toast('Prošnja je shranjena za administratorja.');}catch(e){toast(e.message,true);}});
-  function show2FA(){fetchJSON('/auth/2fa/status',{finance:false,local401:true}).then(apply2FAStatus).catch(e=>toast(e.message,true));
+  function show2FA(status){if(!status)fetchJSON('/auth/2fa/status',{finance:false,local401:true}).then(apply2FAStatus).catch(e=>toast(e.message,true));
     $("#authGate").classList.add("hidden");
     $("#twofaGate").classList.remove("hidden");
     $("#appShell").classList.add("hidden");
@@ -153,7 +154,7 @@
   async function check2FA(){
     const st = await fetchJSON("/auth/2fa/status", { finance:true, local401:true });
     apply2FAStatus(st);if(!st.enabled||st.verified) return true;
-    show2FA();
+    show2FA(st);
     return false;
   }
   async function verify2FA(){
@@ -548,7 +549,7 @@
     try{state.docs = await fetchJSON("/finance/docs", { method:"PUT", body:docs });}catch(e){if(e.data&&e.data.error==="LEGAL_BLOCKED"&&e.data.documentCheck&&window.HTFinanceLegal){HTFinanceLegal.renderCompliance($("#legalCheck"),e.data.documentCheck);const first=e.data.documentCheck.blockers&&e.data.documentCheck.blockers[0];return toast((first&&first.message)||e.data.message||"Dokumenta ni dovoljeno izdati.",true);}if(e.status===409)return toast("Številka dokumenta je že zasedena (409). Osveži predogled številke in shrani znova.", true); return toast(e.message||"Shranjevanje ni uspelo.", true);}
     editingDocId = d.id;
     formDoc=state.docs.find(x=>x.id===d.id)||d;state.items=formDoc.items.map(i=>({...i}));
-    clearTimeout(draftTimer);localStorage.removeItem(DRAFT_KEY);
+    clearTimeout(draftTimer);localStorage.removeItem(draftKey);
     renderAll();
     await window.HTInbound.load().catch(()=>{});
     const archived=formDoc.pdfArchive;
@@ -556,8 +557,8 @@
     else toast('Podatki so shranjeni. PDF je pripravljen lokalno.',true);
   }
   function previewDocument(d=collectForm(), mode="builder"){
-    localStorage.setItem(DOCFLOW_PREVIEW_KEY, JSON.stringify(d));
-    const q = mode === "saved" && d.id ? `?mode=saved&id=${encodeURIComponent(d.id)}` : "?mode=builder";
+    if(mode !== "saved" || !d?.id) return openPreview();
+    const q = "?mode=saved&id=" + encodeURIComponent(d.id);
     window.open("./docflow/document-preview.html" + q, "_blank", "noopener");
   }
   function editDocument(id){
@@ -584,14 +585,14 @@
   function scheduleDraft(){
     clearTimeout(draftTimer);
     try{
-      if(normalizeType(formDoc.type)==='internal'){return;}
+      if(!draftKey || normalizeType(formDoc.type)==='internal'){return;}
       formDoc=collectForm();
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({formDoc,items:state.items,editingDocId}));
+      localStorage.setItem(draftKey, JSON.stringify({formDoc,items:state.items,editingDocId}));
     }catch(e){console.error('Finance draft save failed',e);toast('Lokalnega osnutka ni bilo mogoče shraniti.',true);}
   }
   function loadDraft(){
     try{
-      const raw = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+      const raw = JSON.parse(localStorage.getItem(draftKey) || "null");
       if(raw?.formDoc && !editingDocId){
         editingDocId=raw.editingDocId||null;
         formDoc = { ...emptyDoc(), ...raw.formDoc };
@@ -1020,8 +1021,8 @@ const button=$('#financeLogout');button.disabled=true;
 try{await fetchJSON('/auth/logout',{method:'POST',finance:false,local401:true});}
 catch(e){if(e.status!==401){toast('Odjava strežnika ni uspela: '+e.message,true);button.disabled=false;return;}}
 clearTimeout(draftTimer);
-[DRAFT_KEY,DOCFLOW_PREVIEW_KEY,'finance_token','jwt','me'].forEach(key=>localStorage.removeItem(key));
-accessToken='';financeToken='';me=null;
+[draftKey,'finance_token','jwt','me'].forEach(key=>localStorage.removeItem(key));
+draftKey=null;accessToken='';financeToken='';me=null;
 window.google?.accounts?.id?.disableAutoSelect?.();
 location.replace('./index.html');
 };
@@ -1156,19 +1157,23 @@ location.replace('./index.html');
   async function init(){
     applyTheme();
     bind();
-    if(!accessToken || !me) return showAuthGate();
-
+    HTSession.watch();
     try{
-      me=await fetchJSON('/auth/session',{finance:false});localStorage.setItem('me',JSON.stringify(me));
+      me=await HTSession.restore();
+      accessToken=localStorage.getItem('jwt')||'';
+      financeToken=localStorage.getItem('finance_token')||'';
       if(!hasFinanceRole())return showAuthGate();
+      // The old unscoped draft has no reliable owner. Do not adopt or overwrite it.
+      draftKey='ht_finance_draft_v3:'+HTSession.scope(me);
       if(!await check2FA())return;
       showApp();
       bindCatalogCleanup();
       await loadRules();
       await loadAll();
     }catch(e){
-      if(e.status === 401 || e.message === "AUTH_REQUIRED") showAuthGate();
-      else toast("Napaka pri nalaganju Finance Pro: " + e.message, true);
+      if(e.status === 503) return HTSession.unavailable();
+      showAuthGate();
+      if(e.status !== 401 && e.message !== "AUTH_REQUIRED") toast("Napaka pri nalaganju Finance Pro: " + e.message, true);
     }
   }
   document.addEventListener("DOMContentLoaded", init);

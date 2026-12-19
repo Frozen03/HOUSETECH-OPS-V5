@@ -1,7 +1,5 @@
 (function(){
-  const accessToken = localStorage.getItem("jwt") || "";
-  const financeToken = localStorage.getItem("finance_token") || "";
-  const PREVIEW_KEY = "ht_docflow_preview_v1";
+  HTSession.watch({preview:true});
   const $ = (id) => document.getElementById(id);
   const toNum = (v) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
   const safe = (v, f="") => v == null ? f : String(v);
@@ -30,6 +28,8 @@
   };
   async function fetchJSON(url){
     const headers = {};
+    const accessToken = localStorage.getItem('jwt');
+    const financeToken = localStorage.getItem('finance_token');
     if(accessToken) headers.Authorization = "Bearer " + accessToken;
     if(financeToken) headers["X-Finance-Token"] = financeToken;
     const res = await fetch(url, { headers, credentials:"include" });
@@ -39,11 +39,10 @@
   }
   async function loadData(){
     const url = new URL(location.href);
-    if(url.searchParams.get("mode")==="saved" && url.searchParams.get("id")){
-      try{ return await fetchJSON("/finance/docs/" + encodeURIComponent(url.searchParams.get("id"))); }
-      catch(e){ console.warn("Saved document fetch failed", e); }
-    }
-    return JSON.parse(localStorage.getItem(PREVIEW_KEY) || "null");
+    const id = url.searchParams.get("id");
+    if(url.searchParams.get("mode") !== "saved" || !id) return null;
+    await HTSession.restore();
+    return fetchJSON("/finance/docs/" + encodeURIComponent(id));
   }
   function calc(row){
     return HTFinanceCalc.previewLine(row);

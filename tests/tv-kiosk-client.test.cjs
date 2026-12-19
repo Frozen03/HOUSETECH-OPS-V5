@@ -123,6 +123,7 @@ test('stale jwt cannot mask a switched cookie session, and logout clears the ses
   };
   sandbox.window=sandbox;
   vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(repo,'web/app-session.js'),'utf8'), sandbox);
   vm.runInContext(slice(html,'function isTvKioskUser','async function startSignedInApp'), sandbox);
   vm.runInContext(slice(html,'async function startSignedInApp','let tvKioskTimer'), sandbox);
   vm.runInContext(slice(html, "window.addEventListener('storage', onSessionStorage);", 'function showLoggedOut'), sandbox);

@@ -211,12 +211,14 @@ function bootCompliance() {
 }
 
 test('Control.html wires Skladnost without removing Manager PRO views', () => {
-  const html = read('web/Control.html');
+  const html = read('web/Control.html').replace(/(\.js)\?v=[^"]+/g,'$1');
   const control = read('web/control.js');
   const complianceAt = html.indexOf('src="./manager-compliance.js"');
   const controlAt = html.indexOf('src="./control.js"');
   assert.ok(complianceAt > html.indexOf('src="./manager-admin.js"'));
   assert.ok(complianceAt > html.indexOf('src="./team-admin.js"'));
+  const sessionAt = html.indexOf('src="./app-session.js"');
+  assert.ok(sessionAt >= 0 && controlAt > sessionAt);
   assert.ok(controlAt > complianceAt);
   assert.match(html, /<script src="\.\/manager-compliance\.js" defer><\/script>/);
   const button = html.match(/<button[^>]*data-view="compliance"[^>]*>[\s\S]*?<\/button>/);
@@ -597,6 +599,8 @@ test('opening Skladnost loads the panel and toasts a failure', async () => {
   sandbox.adminReload = async () => {};
   sandbox.adminShowPage = view => { sandbox.__admin.push(view); };
   vm.createContext(sandbox);
+  sandbox.fetch = async url => ({ok:true,status:200,json:()=>sandbox.fetchJSON(url)});
+  vm.runInContext(read('web/app-session.js'), sandbox);
   vm.runInContext(read('web/control.js'), sandbox);
   await settle();
   const button = nav.children.find(child => child.getAttribute('data-view') === 'compliance');

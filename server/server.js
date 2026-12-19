@@ -165,6 +165,7 @@ require('./sandbox-auth.cjs').mount(app,{
   issue(res,email){
     const user=users[email];
     const token=signJWT(email, user.roles||[]);
+    res.clearCookie('housetech_finance',{path:'/'});
     setSessionCookie(res, token);
     return {access_token:token, user:{email, name:user.name||email, roles:user.roles||[], tvOnly:isTvOnly(user)}};
   },
@@ -597,7 +598,7 @@ app.get("/auth/2fa/status", authRequired, (req,res)=>{
   const enabled = FINANCE_REQUIRE_2FA;
   let verified = false;
   try{
-    const fin = req.headers["x-finance-token"];
+    const fin = req.headers["x-finance-token"]||cookieToken(req,'housetech_finance');
     if(fin){
       const p = jwt.verify(String(fin), JWT_SECRET);
       verified = (p.scope==="finance" && p.sub===req.user.email&&(p.ver||0)===(u.authVersion||0));
@@ -657,6 +658,7 @@ app.post("/auth/google/verify", async (req, res) => {
     if(!u.googleSubject){u.googleSubject=payload.sub;saveUsers();}
 
     const token = signJWT(email, u.roles || []);
+    res.clearCookie('housetech_finance',{path:'/'});
     setSessionCookie(res,token);
     res.json({ access_token: token, user: { email, name: u.name || email, roles: u.roles || [], tvOnly: isTvOnly(u) } });
   } catch (e) {
@@ -675,7 +677,7 @@ app.get('/health',(_req,res)=>res.json({ok:true}));
 function canApproveLeaves(user){const roles=user?.roles||[];return roles.includes('Owner')||roles.includes('CEO')||(roles.includes('vodja')&&teamAccess.led(user).length>0&&users[user.email]?.leaveApproval===true);}
 function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0,canApproveLeaves:canApproveLeaves(req.user),canPreviewJournalAlerts:testRole.allowed(users[req.user.email]),tvOnly:isTvOnly(req.user)};}
 app.get('/auth/session',authRequired,(req,res)=>{
-  setSessionCookie(res,req.accessToken);
+  if(!cookieToken(req,'housetech_session'))setSessionCookie(res,req.accessToken);
   if(isTvOnly(req.user)){
     const stored=users[req.user.email]||{};
     return res.json({email:req.user.email,name:stored.name||req.user.email,roles:req.user.roles,tvOnly:isTvOnly(req.user)});
@@ -3661,7 +3663,7 @@ app.get("/finance/transactions", authRequired, financeAccess, (req,res)=> res.js
 app.put("/finance/transactions", authRequired, financeAccess, (req,res)=>{ if(!Array.isArray(req.body)||req.body.some(t=>!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||!require('./journal-date').validDate(t.date)||t.accountId&&!finAccounts.some(a=>a.id===t.accountId&&a.currency===(t.currency||'EUR'))))return res.status(400).json({error:'Preveri znesek, datum in poslovni račun transakcije.'});finTransactions=req.body; saveFinTransactions(); res.json(finTransactions); });
 const finReceivedUploadDir = path.join(DATA_DIR, "uploads", "finance-received");
 fs.mkdirSync(finReceivedUploadDir, { recursive:true });
-const finReceivedUpload = uploadPolicy.createUploader((req, file, cb) => cb(null, finReceivedUploadDir));
+const finReceivedUpload = uploadPolicy.createUploader((req, file, cb) => cb(null, finReceivedUploadDir),{fileSize:require('./bounded-zip').LIMITS.entry});
 function isoDateFromInvoice(v){
   const m=String(v||"").match(/\b(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})\b/);
   return m ? `${m[3]}-${String(m[2]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}` : "";
@@ -3685,7 +3687,13 @@ app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUp
   if(!req.file) return res.status(400).json({error:"PDF_REQUIRED"});
   try{
     let text=""; let parser="local"; let analysisError="";
-    try { text=await imports.documentText(req.file); } catch(e) { parser="unavailable"; analysisError=e.message; }
+    try { text=await imports.documentText(req.file); } catch(e) {
+      if(e.code==='PDF_LIMIT'){
+        await fs.promises.rm(req.file.path,{force:true});
+        return res.status(413).json({error:e.message});
+      }
+      parser="unavailable"; analysisError=e.message;
+    }
     let data=extractInvoiceText(text);
     const learned=aiRules.filter(r=>r.supplier&&r.supplier.toLowerCase()===String(data.supplier||'').toLowerCase());
     for(const rule of learned){if(rule.category)data.category=rule.category;if(rule.projectId)data.projectId=rule.projectId;}
@@ -3970,8 +3978,6 @@ function setProgress(req,message,extra={}){const id=req.headers['x-import-job'];
 app.get('/finance/import-progress/:id',authRequired,financeAccess,(req,res)=>{const p=progressJobs.get(req.params.id);if(!p||p.owner!==req.user.email)return res.status(404).json({error:'JOB_NOT_FOUND'});const {owner,...data}=p;res.json(data);});
 const progressCleanup=setInterval(()=>{for(const [id,p]of progressJobs)if(Date.now()-p.updatedAt>3600000)progressJobs.delete(id);},600000);progressCleanup.unref();
 function cleanupImports(files){for(const f of files||[])if(f.path&&path.resolve(f.path).startsWith(path.resolve(finImportDir)+path.sep)){try{fs.unlinkSync(f.path);}catch{}}const dirs=new Set((files||[]).map(f=>path.dirname(f.path)));for(const d of dirs)if(d!==finImportDir){try{fs.rmdirSync(d);}catch{}}}
-function unpackZip(f){return imports.unzip(f,finImportDir);}
-function expandFiles(files){const all=[];try{for(const f of files)if(path.extname(f.originalname).toLowerCase()==='.zip')all.push(...unpackZip(f));else if(imports.supported(f.originalname))all.push(f);else throw new Error('Nepodprt format: '+f.originalname);if(!all.length)throw new Error('Ni podprtih dokumentov v arhivu.');if(all.length>1000)throw new Error('Največ 1000 dokumentov na analizo.');return all;}catch(e){cleanupImports(all);throw e;}}
 const bankFileReview=require('./bank-file-review');
 const bankFileUpload=require('multer')({dest:finImportDir,limits:{fileSize:12*1024*1024,files:1,fields:4,fieldSize:1000,parts:5}}).single('statement');
 let bankReviewBusy=false;
@@ -3990,7 +3996,7 @@ app.get('/finance/integrations/status',authRequired,financeAccess,aiUnavailable)
 app.post(['/finance/integrations/ai/test','/finance/integrations/openai/test'],authRequired,financeAccess,aiUnavailable);
 app.post('/finance/bank/import',authRequired,financeAccess,bankFileUpload,async(req,res)=>{
   let files=[],ownsBusy=false;try{
-    if(!req.file)throw new Error('Izberite datoteko.');if(bankReviewBusy)throw new Error('Drug bančni pregled še poteka.');bankReviewBusy=true;ownsBusy=true;files=bankFileReview.files(req.file,finImportDir);const rows=[],accounts=[],errors=[],fallback=finAccounts.find(a=>a.id===req.body?.accountId);
+    if(!req.file)throw new Error('Izberite datoteko.');if(bankReviewBusy)throw new Error('Drug bančni pregled še poteka.');bankReviewBusy=true;ownsBusy=true;files=await bankFileReview.files(req.file,finImportDir);const rows=[],accounts=[],errors=[],fallback=finAccounts.find(a=>a.id===req.body?.accountId);
     for(let i=0;i<files.length;i++){setProgress(req,`Analiziram dokument ${i+1}/${files.length}...`);try{const result=await bankFileReview.analyze(files[i],fallback);if(!result.transactions.length&&!result.accounts.length)throw new Error('Ni najdenih transakcij ali stanja.');if(rows.length+result.transactions.length>5000)throw new Error('Največ 5000 transakcij na paket. Razdeli izpiske.');rows.push(...result.transactions);accounts.push(...result.accounts);}catch(e){errors.push({file:files[i].originalname,error:e.message});}}
     const seen=transactionSeen();let duplicates=0,autoMatched=0,review=0;
     for(const t of rows){if(seen.has(t.importFingerprint)){t.duplicate=true;duplicates++;continue;}seen.add(t.importFingerprint);const m=matchTransaction(t);Object.assign(t,{matchStatus:m.status,match:m.match,matchCandidates:m.candidates});if(m.status==='auto')autoMatched++;if(m.status==='review')review++;}
@@ -4210,7 +4216,7 @@ require('./v5-routes')(app,{
   }
 });
 
-app.use((err,req,res,next)=>{if(!err)return next();res.status(400).json({error:err.code||'REQUEST_FAILED',message:err.message||'Napaka zahteve.'});});
+app.use((err,req,res,next)=>{if(!err)return next();res.status(err.code==='LIMIT_FILE_SIZE'?413:400).json({error:err.code||'REQUEST_FAILED',message:err.message||'Napaka zahteve.'});});
 // ---- statika ----
 app.get("/nfc/material/:materialId", (req, res) => res.redirect(302,'/index.html?nfcMaterial='+encodeURIComponent(req.params.materialId)));
 app.use("/", express.static(WEB_DIR, { index: "index.html", setHeaders(res,filePath){ if(String(filePath).toLowerCase().endsWith('.html')) res.setHeader('Cache-Control','no-store'); } }));

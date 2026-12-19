@@ -9,6 +9,6 @@ test('export filters exact dates, types and issued status, preserves unknown amo
 test('client ZIP keeps UTF-8 filenames and validates CRC in server importer',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ht-export-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const blob=web.zip([{name:'R001-Čebelar.pdf',bytes:new TextEncoder().encode('%PDF-1.7')}]);const file=path.join(dir,'docs.zip');fs.writeFileSync(file,Buffer.from(await blob.arrayBuffer()));
- assert.equal(unpack({path:file},dir,['.pdf'])[0].originalname,'R001-Čebelar.pdf');
+ assert.equal((await unpack({path:file},dir,['.pdf']))[0].originalname,'R001-Čebelar.pdf');
  assert.throws(()=>web.zip([{name:'../a.pdf',bytes:new Uint8Array(1)}]),/Neveljavno/);
 });

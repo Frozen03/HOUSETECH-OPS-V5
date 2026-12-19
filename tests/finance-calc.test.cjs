@@ -205,14 +205,18 @@ test('call sites keep the path that was there before the move', () => {
     assert.equal(/\beval\s*\(/.test(preview), false);
     assert.equal(finance.includes(".open('GET'"), false);
     assert.equal(preview.includes('XMLHttpRequest'), false);
-    const financeHtml = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8');
-    const previewHtml = fs.readFileSync(path.join(root, 'web/docflow/document-preview.html'), 'utf8');
+    const financeHtml = fs.readFileSync(path.join(root, 'web/Finance.html'), 'utf8').replace(/(\.js)\?v=[^"]+/g,'$1');
+    const previewHtml = fs.readFileSync(path.join(root, 'web/docflow/document-preview.html'), 'utf8').replace(/(\.js)\?v=[^"]+/g,'$1');
     const financeCalcTag = financeHtml.indexOf('<script src="./finance-calc.js"></script>');
     const financeJsTag = financeHtml.indexOf('<script src="./finance.js"></script>');
     assert.ok(financeCalcTag !== -1 && financeCalcTag < financeJsTag);
     const previewCalcTag = previewHtml.indexOf('<script src="../finance-calc.js"></script>');
     const previewJsTag = previewHtml.indexOf('<script src="./document-preview.js"></script>');
     assert.ok(previewCalcTag !== -1 && previewCalcTag < previewJsTag);
+    for(const [html,main] of [[financeHtml,financeJsTag],[previewHtml,previewJsTag]]){
+      const sessionTag=html.indexOf('app-session.js"');
+      assert.ok(sessionTag>=0 && sessionTag<main);
+    }
     assert.match(server, /issuedDocumentTotals\(d\.items\)/);
     assert.equal(server.includes('Math.round(Number(i.qty)*Number(i.price)'), false);
     assert.match(createBody, /createDocumentLineDiscount\(\)/);

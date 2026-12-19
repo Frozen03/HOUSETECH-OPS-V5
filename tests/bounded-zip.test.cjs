@@ -10,12 +10,12 @@ function zip(entries){
  }
  const cd=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(cd.length,12);end.writeUInt32LE(offset,16);return Buffer.concat([...local,cd,end]);
 }
-test('bounded ZIP validates multiple PDFs, names, types and checksums',t=>{
+test('bounded ZIP validates multiple PDFs, names, types and checksums',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ht-zip-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const file=path.join(dir,'archive.zip');const run=entries=>{fs.writeFileSync(file,zip(entries));return unpack({path:file},dir,['.pdf']);};
- assert.equal(run([['a.pdf','%PDF-1.7'],['folder/b.pdf','%PDF-1.7']]).length,2);
- for(const name of ['../a.pdf','C:/a.pdf','/a.pdf','a.exe'])assert.throws(()=>run([[name,'%PDF-1.7']]),/ZIP:/);
- assert.throws(()=>run([['a.pdf','%PDF-1.7'],['A.pdf','%PDF-1.7']]),/podvojeno/);
- assert.throws(()=>run([['a.pdf','not PDF']]),/ni PDF/);
- const corrupted=zip([['a.pdf','%PDF-1.7']]);corrupted[37]^=1;fs.writeFileSync(file,corrupted);assert.throws(()=>unpack({path:file},dir,['.pdf']),/poškodovana vsebina/);
+ assert.equal((await run([['a.pdf','%PDF-1.7'],['folder/b.pdf','%PDF-1.7']])).length,2);
+ for(const name of ['../a.pdf','C:/a.pdf','/a.pdf','a.exe'])await assert.rejects(()=>run([[name,'%PDF-1.7']]),/ZIP:/);
+ await assert.rejects(()=>run([['a.pdf','%PDF-1.7'],['A.pdf','%PDF-1.7']]),/podvojeno/);
+ await assert.rejects(()=>run([['a.pdf','not PDF']]),/ni PDF/);
+ const corrupted=zip([['a.pdf','%PDF-1.7']]);corrupted[37]^=1;fs.writeFileSync(file,corrupted);await assert.rejects(()=>unpack({path:file},dir,['.pdf']),/poškodovana vsebina/);
 });

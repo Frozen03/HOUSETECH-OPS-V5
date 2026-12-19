@@ -76,7 +76,7 @@ const supported = name => ['.csv','.xls','.xlsx','.pdf'].includes(path.extname(n
 function unzip(file,root) { return require('./bounded-zip').unpack(file,root); }
 async function documentText(f){
   const ext=path.extname(f.originalname).toLowerCase();
-  if(ext==='.pdf'){const {PDFParse}=require('pdf-parse');const parser=new PDFParse({data:new Uint8Array(fs.readFileSync(f.path)),isEvalSupported:false});try{return String((await parser.getText()).text||'');}finally{await parser.destroy();}}
+  if(ext==='.pdf')return require('./pdf-layout').text(f);
   if(ext==='.csv')return fs.readFileSync(f.path,'utf8');
   if(ext==='.xls'||ext==='.xlsx'){const w=workbook(f);return w.SheetNames.map(n=>n+'\n'+XLSX.utils.sheet_to_csv(w.Sheets[n])).join('\n');}
   throw new Error('Nepodprt format dokumenta.');

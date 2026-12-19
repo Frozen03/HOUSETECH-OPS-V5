@@ -249,3 +249,100 @@ test('NFC01 / NFC02 • only Owner and CEO may prepare the tag', async t => {
   }
   assert.deepEqual(mismatches, []);
 });
+
+test('STAB01 • session 503 retries once, a failed write keeps the draft and is never replayed', async t => {
+  const page = await newPage(t);
+  await login(page, 'owner');
+  await page.locator('#signOut').waitFor();
+  let reads = 0, writes = 0;
+  await page.route('**/auth/session', route => ++reads === 1
+    ? route.fulfill({status:503, body:'Unavailable'}) : route.continue());
+  await finance(page);
+  assert.equal(reads, 2);
+  await newQuote(page);
+  const marker = randomUUID();
+  await page.locator('#notes').fill(marker);
+  await page.route('**/finance/docs', route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    writes++;
+    return route.fulfill({status:503, json:{error:'Začasno nedosegljivo'}});
+  });
+  await page.locator('#saveDraftBtn').click();
+  await page.getByText('Začasno nedosegljivo').waitFor();
+  await page.unroute('**/auth/session');
+  let failed = 0;
+  await page.route('**/auth/session', route => {
+    failed++;
+    return route.fulfill({status:503, body:'Unavailable'});
+  });
+  await page.reload();
+  const retry = page.getByRole('button', {name:'Poskusi znova'});
+  await retry.waitFor();
+  assert.equal(failed, 2);
+  assert.equal(writes, 1);
+  await page.unroute('**/auth/session');
+  await retry.click();
+  await page.waitForFunction(value => document.querySelector('#notes')?.value === value, marker);
+  assert.equal(writes, 1);
+});
+
+test('STAB01 • switching applications, live tabs, cookie recovery and explicit logout', async t => {
+  const page = await newPage(t);
+  await login(page, 'owner');
+  await page.locator('#signOut').waitFor();
+  await page.evaluate(() => {
+    localStorage.removeItem('jwt');
+    localStorage.setItem('ht_docflow_preview_v1', JSON.stringify({notes:'stale'}));
+    localStorage.setItem('ht_finance_draft_v2', JSON.stringify({formDoc:{notes:'unattributed'}}));
+  });
+  await finance(page);
+  assert.equal(await page.locator('#notes').inputValue(), '');
+  assert.equal(await page.evaluate(() => localStorage.getItem('ht_docflow_preview_v1')), null);
+  await newQuote(page);
+  const marker = randomUUID();
+  await page.locator('#notes').fill(marker);
+  const manager = await page.context().newPage();
+  manager.setDefaultTimeout(8000);
+  await manager.goto('/Control.html');
+  await manager.getByText('owner', {exact:true}).first().waitFor();
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(8000);
+  await login(other, 'ceo');
+  for (const tab of [page, manager]) {
+    await tab.waitForFunction(() => document.getElementById('userBadge')?.textContent === 'ceo');
+  }
+  await page.locator('#docType option[value=proforma]').waitFor({state:'attached'});
+  assert.equal(await page.locator('#notes').inputValue(), '');
+  await login(other, 'owner');
+  await page.waitForFunction(value => document.querySelector('#notes')?.value === value, marker);
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#financeLogout').click();
+  await page.waitForURL('**/index.html');
+  await manager.locator('#gate').waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('me')), null);
+  await login(page, 'owner');
+  await finance(page);
+  assert.equal(await page.locator('#notes').inputValue(), '');
+});
+
+test('STAB01 • a PDF above the page limit rejects the whole import including earlier originals', async t => {
+  const api = await session(t, 'owner');
+  const {PDFDocument} = require('pdf-lib');
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText('Synthetic document');
+  const archive = new (require('adm-zip'))();
+  archive.addFile('a.pdf', Buffer.from(await pdf.save()));
+  for (let i=0;i<50;i++) pdf.addPage();
+  archive.addFile('b.pdf', Buffer.from(await pdf.save()));
+  const workspace = async () => (await api.get('/finance/v5/imports/workspace')).json();
+  const before = await workspace();
+  const originals = path.join(dir,'inbound-originals');
+  const prior = await fs.readdir(originals);
+  const res = await api.post('/finance/v5/imports/local', {multipart:{
+    purpose:'received',file:{name:'batch.zip',mimeType:'application/zip',buffer:archive.toBuffer()}
+  }});
+  assert.equal(res.status(),400);
+  assert.match((await res.json()).error, /50 strani/);
+  assert.deepEqual(await workspace(),before);
+  assert.deepEqual(await fs.readdir(originals),prior);
+});
