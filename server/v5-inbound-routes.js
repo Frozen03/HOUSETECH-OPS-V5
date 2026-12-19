@@ -23,7 +23,7 @@ module.exports=function(app,c){
  }
  if(receivedChanged)c.addReceived([]);if(migrated)save();
  function cleanupStaged(files){for(const f of files){const target=path.resolve(f);if(!target.startsWith(path.resolve(dir)+path.sep)||!/^[-a-f0-9]{36}\.(pdf|xlsx|xls|csv)$/i.test(path.basename(target)))continue;try{if(fs.lstatSync(target).isFile()&&!space.batches.some(b=>b.rows.some(r=>!r.applied&&r.localFile===target)))fs.unlinkSync(target);}catch{}}}
- const publicBatch=(b,email)=>({id:b.id,purpose:b.purpose,relatedBatchId:b.relatedBatchId,createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>r),draft:(b.drafts||[]).find(d=>d.by===email)||null});
+ const publicBatch=(b,email)=>({id:b.id,purpose:b.purpose,relatedBatchId:b.relatedBatchId,createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>({...r,hasOriginal:Boolean(uploadedOriginal)})),draft:(b.drafts||[]).find(d=>d.by===email)||null});
  const localDir=path.join(c.dataDir,'inbound-originals');fs.mkdirSync(localDir,{recursive:true});
  const sourcePath=id=>{if(typeof id!=='string'||!/^[-a-f0-9]{36}\.pdf$/.test(id))throw new Error('Neveljavna povezava do izvirnika.');return path.join(localDir,id);};
  const localUpload=require('multer')({dest:os.tmpdir(),limits:{fileSize:zip.LIMITS.archive,files:1,fields:4,fieldSize:1000,parts:5}}).single('file');
@@ -32,6 +32,13 @@ module.exports=function(app,c){
  router.use(c.auth,c.finance);
  router.get('/workspace',(req,res)=>res.json({folders:space.folders,batches:space.batches.map(b=>({id:b.id,purpose:b.purpose,createdAt:b.createdAt,count:b.rows.length,remaining:b.rows.filter(r=>!r.applied&&!r.duplicate).length,by:b.by,errors:b.errors?.length||0}))}));
  router.get('/batches/:id',(req,res)=>{const b=space.batches.find(b=>b.id===req.params.id);if(!b)return res.sendStatus(404);res.json(publicBatch(b,req.user.email));});
+ router.get('/batches/:id/original/:rowId',wrap(async(req,res)=>{
+  const batch=space.batches.find(b=>b.id===req.params.id),row=batch?.rows.find(r=>r.id===req.params.rowId);
+  if(!row?.uploadedOriginal)return res.sendStatus(404);
+  const local=sourcePath(row.uploadedOriginal),published=path.join(c.dataDir,'uploads','finance-received',row.uploadedOriginal);
+  const target=[local,published].find(f=>fs.existsSync(f)&&fs.lstatSync(f).isFile());if(!target)return res.sendStatus(404);
+  res.set('Cache-Control','no-store').type('application/pdf').attachment(path.basename(row.sourceFile||'racun.pdf')).sendFile(target);
+ }));
  router.post('/folders',wrap(async(req,res)=>{
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
   const purpose=String(req.body.purpose||'auto');if(purpose!=='auto'&&!folderPurpose.purposes.includes(purpose))throw new Error('Izberi namen mape.');

@@ -6,7 +6,7 @@ function review(kind,row,validDate){
  row=row&&typeof row==='object'&&!Array.isArray(row)?row:{};
  const issues=[];
  const add=(field,message)=>issues.push({field,message,severity:'error'});
- const required=k=>{if(!present(row[k]))add(k,'Obvezen podatek.');};
+ const required=k=>{if(typeof row[k]!=='string'||!present(row[k]))add(k,'Obvezen podatek.');};
  const positive=k=>{if(!numeric(row[k])||Number(row[k])<=0)add(k,'Vnesi veljavno pozitivno količino ali znesek.');};
  const nonnegative=k=>{if(!numeric(row[k])||Number(row[k])<0)add(k,'Vnesi veljaven nenegativen znesek.');};
  if(kind==='received'){

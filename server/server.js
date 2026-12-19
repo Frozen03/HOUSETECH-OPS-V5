@@ -3879,19 +3879,17 @@ const progressCleanup=setInterval(()=>{for(const [id,p]of progressJobs)if(Date.n
 function cleanupImports(files){for(const f of files||[])if(f.path&&path.resolve(f.path).startsWith(path.resolve(finImportDir)+path.sep)){try{fs.unlinkSync(f.path);}catch{}}const dirs=new Set((files||[]).map(f=>path.dirname(f.path)));for(const d of dirs)if(d!==finImportDir){try{fs.rmdirSync(d);}catch{}}}
 function unpackZip(f){return imports.unzip(f,finImportDir);}
 function expandFiles(files){const all=[];try{for(const f of files)if(path.extname(f.originalname).toLowerCase()==='.zip')all.push(...unpackZip(f));else if(imports.supported(f.originalname))all.push(f);else throw new Error('Nepodprt format: '+f.originalname);if(!all.length)throw new Error('Ni podprtih dokumentov v arhivu.');if(all.length>1000)throw new Error('Največ 1000 dokumentov na analizo.');return all;}catch(e){cleanupImports(all);throw e;}}
-function analyzeBankFile(f,fallback){
-  const ext=path.extname(f.originalname).toLowerCase();
-  if(ext==='.csv')return require('./bank-import').collect(imports.csvTransactions(fs.readFileSync(f.path,'utf8')),[],f.originalname,fallback);
-  if(ext==='.xls'||ext==='.xlsx')return require('./bank-import').collect(imports.spreadsheetTransactions(f),[],f.originalname,fallback);
-  throw new Error('Nepodprt format izpiska. Uvozi CSV ali Excel.');
-}
+const bankFileReview=require('./bank-file-review');
+const bankFileUpload=require('multer')({dest:finImportDir,limits:{fileSize:12*1024*1024,files:1,fields:4,fieldSize:1000,parts:5}}).single('statement');
+let bankReviewBusy=false;
 function matchEvidence(t, doc){
   const canonical=v=>String(v||'').replace(/[^a-z0-9]/gi,'').toLowerCase();
   const cents=v=>{const n=parseMoneySI(v);return Number.isFinite(n)?Math.round(n*100):NaN;};
   const paid=t.type==='in'?legacyPayments.filter(p=>p.docId===doc.id).reduce((sum,p)=>sum+parseMoneySI(p.amount),0):0;
   const remaining=cents((doc.totals?.gross??doc.amount??0)-paid);
   const txCents=cents(t.amount);
-  const exactAmount=Number.isFinite(remaining)&&Number.isFinite(txCents)&&remaining===txCents&&txCents>0;
+  const sameCurrency=String(t.currency||'EUR').toUpperCase()===String(doc.currency||'EUR').toUpperCase();
+  const exactAmount=sameCurrency&&Number.isFinite(remaining)&&Number.isFinite(txCents)&&remaining===txCents&&txCents>0;
   const txRef=canonical(t.reference);
   const docRef=canonical(doc.paymentReference||doc.reference||doc.sklic||doc.ref);
   const refHit=!!txRef&&!!docRef&&txRef===docRef;
@@ -3918,21 +3916,21 @@ function transactionSeen(){return new Set(finTransactions.map(imports.fingerprin
 const aiUnavailable=(req,res)=>res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});
 app.get('/finance/integrations/status',authRequired,financeAccess,aiUnavailable);
 app.post(['/finance/integrations/ai/test','/finance/integrations/openai/test'],authRequired,financeAccess,aiUnavailable);
-app.post('/finance/bank/import',authRequired,financeAccess,finImportUpload.single('statement'),async(req,res)=>{
-  let files=[];try{
-    if(!req.file)throw new Error('Izberite datoteko.');files=expandFiles([req.file]);const rows=[],accounts=[],errors=[],fallback=finAccounts.find(a=>a.id===req.body?.accountId);
-    for(let i=0;i<files.length;i++){setProgress(req,`Analiziram dokument ${i+1}/${files.length}...`);try{const result=await analyzeBankFile(files[i],fallback);if(!result.transactions.length&&!result.accounts.length)throw new Error('Ni najdenih transakcij ali stanja.');rows.push(...result.transactions);accounts.push(...result.accounts);}catch(e){errors.push({file:files[i].originalname,error:e.message});}}
+app.post('/finance/bank/import',authRequired,financeAccess,bankFileUpload,async(req,res)=>{
+  let files=[],ownsBusy=false;try{
+    if(!req.file)throw new Error('Izberite datoteko.');if(bankReviewBusy)throw new Error('Drug bančni pregled še poteka.');bankReviewBusy=true;ownsBusy=true;files=bankFileReview.files(req.file,finImportDir);const rows=[],accounts=[],errors=[],fallback=finAccounts.find(a=>a.id===req.body?.accountId);
+    for(let i=0;i<files.length;i++){setProgress(req,`Analiziram dokument ${i+1}/${files.length}...`);try{const result=await bankFileReview.analyze(files[i],fallback);if(!result.transactions.length&&!result.accounts.length)throw new Error('Ni najdenih transakcij ali stanja.');if(rows.length+result.transactions.length>5000)throw new Error('Največ 5000 transakcij na paket. Razdeli izpiske.');rows.push(...result.transactions);accounts.push(...result.accounts);}catch(e){errors.push({file:files[i].originalname,error:e.message});}}
     const seen=transactionSeen();let duplicates=0,autoMatched=0,review=0;
     for(const t of rows){if(seen.has(t.importFingerprint)){t.duplicate=true;duplicates++;continue;}seen.add(t.importFingerprint);const m=matchTransaction(t);Object.assign(t,{matchStatus:m.status,match:m.match,matchCandidates:m.candidates});if(m.status==='auto')autoMatched++;if(m.status==='review')review++;}
     const byDoc=new Map();for(const t of rows.filter(t=>!t.duplicate&&t.matchStatus==='auto')){const k=t.type+'|'+t.match.id;if(byDoc.has(k)){const other=byDoc.get(k);if(other.matchStatus==='auto'){other.matchStatus='review';autoMatched--;review++;}t.matchStatus='review';autoMatched--;review++;}else byDoc.set(k,t);}
     setProgress(req,'Predogled uvoza je pripravljen.',{done:true});res.json({transactions:rows,accounts,balancePreview:bankAccounts.summary(bankAccounts.merge(finAccounts,accounts),[...finTransactions,...rows.filter(t=>!t.duplicate)]),summary:{filesAnalyzed:files.length,transactionsFound:rows.length,totalParsed:rows.length,newTransactions:rows.length-duplicates,imported:rows.length-duplicates,duplicates,duplicatesSkipped:duplicates,autoMatched,review},errors,preview:true});
-  }catch(e){setProgress(req,e.message,{done:true,error:true});res.status(400).json({error:'BANK_IMPORT_FAILED',message:e.message});}finally{cleanupImports([...files,...(req.file?[req.file]:[])]);}
+  }catch(e){setProgress(req,e.message,{done:true,error:true});res.status(400).json({error:'BANK_IMPORT_FAILED',message:e.message});}finally{cleanupImports([...files,...(req.file?[req.file]:[])]);if(ownsBusy)bankReviewBusy=false;}
 });
 app.post('/finance/bank/commit',authRequired,financeAccess,(req,res)=>{
   try{
-    if(!Array.isArray(req.body?.transactions))throw new Error('Manjka predogled transakcij.');
+    if(req.body?.confirmed!==true||!Array.isArray(req.body.transactions)||req.body.transactions.length>5000)throw new Error('Potrdi predogled največ 5000 transakcij.');
     const nextAccounts=bankAccounts.merge(finAccounts,req.body.accounts||[]);
-    const incoming=req.body.transactions.filter(x=>!x.duplicate).map(x=>({...imports.normalizeTx(x),sourceFile:String(x.sourceFile||'')})),seen=transactionSeen();let added=0,autoMatched=0,review=0;
+    const incoming=req.body.transactions.filter(x=>!x.duplicate).map(x=>{const t=imports.normalizeTx(x);require('./review-core').assertReview('bank',t,validDate);return {...t,sourceFile:String(x.sourceFile||'')};}),seen=transactionSeen();let added=0,autoMatched=0,review=0;
     for(const t of incoming)if(t.accountId&&!nextAccounts.some(a=>a.id===t.accountId&&a.currency===t.currency))throw new Error('Preveri račun in valuto transakcije.');
     // Recompute matches on the backend, never trust a browser-provided document ID.
     const counts=new Map();for(const t of incoming){const m=matchTransaction(t);if(m.match){const key=t.type+'|'+m.match.id;counts.set(key,(counts.get(key)||0)+1);}}
@@ -4115,6 +4113,7 @@ require('./v5-routes')(app,{
     if(!item){item={id:crypto.randomUUID(),priceHistory:[],createdAt:Date.now()};centralCatalog.items.push(item);}
     item.priceHistory||=[];item.priceHistory.push({at:Date.now(),previous:item.activePrice,price:Number(row.proposedPrice),source:'v5-confirmed-reference',by:email,sourceFile:row.sourceFile,sourceSheet:row.sourceSheet,sourceRow:row.sourceRow});
     Object.assign(item,{name:row.name.trim(),description:row.description||'',kind:row.kind,uom:row.uom,category:row.category||row.kind,activePrice:Number(row.proposedPrice),vat:item.vat??22});
+    for(const key of ['brand','manufacturer','model','modelNumber','modelId','modelCode','sku','articleNumber','partNumber','manufacturerPartNumber','gtin','ean','barcode','voltage','power','resolution','ipRating','dimensions','size','materialType','protocol'])if((typeof row[key]==='string'||typeof row[key]==='number')&&String(row[key]).trim())item[key]=String(row[key]).trim().slice(0,200);
     rememberRule({type:'catalog-confirmation',from:row.originalName||row.name,to:row.name,price:Number(row.proposedPrice),uom:row.uom,category:row.category||row.kind},email);
     if(item.kind==='MATERIAL'){let m=materials.find(m=>m.id===item.materialId);if(!m){m={id:crypto.randomUUID(),qty:0};materials.push(m);item.materialId=m.id;}Object.assign(m,{name:item.name,uom:item.uom,price:item.activePrice,category:item.category});finMaterialPrices.byId[m.id]=item.activePrice;}
     else{let service=finServices.find(x=>x.id===item.serviceId);if(!service){service={id:crypto.randomUUID()};finServices.push(service);item.serviceId=service.id;}Object.assign(service,{name:item.name,uom:item.uom,price:item.activePrice,vat:item.vat,category:item.category});}
