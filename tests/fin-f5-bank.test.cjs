@@ -83,7 +83,9 @@ test('FIN-F5 importing a statement twice adds nothing and only evidenced payment
   assert.equal(openRow.matchStatus,'review');
   assert.equal(advRow.matchStatus,'auto');
   assert.ok(advRow.match.signals.includes('stevilka'));
-  const commit=await fetch(base+'/finance/bank/commit',{method:'POST',headers,body:JSON.stringify({transactions:preview.data.transactions,accounts:preview.data.accounts})});
+  const unconfirmed=await fetch(base+'/finance/bank/commit',{method:'POST',headers,body:JSON.stringify({transactions:preview.data.transactions,accounts:preview.data.accounts})});
+  assert.equal(unconfirmed.status,400);
+  const commit=await fetch(base+'/finance/bank/commit',{method:'POST',headers,body:JSON.stringify({confirmed:true,transactions:preview.data.transactions,accounts:preview.data.accounts})});
   const committed=await commit.json();
   assert.equal(commit.status,200,JSON.stringify(committed));
   assert.equal(committed.imported,8);
@@ -99,7 +101,7 @@ test('FIN-F5 importing a statement twice adds nothing and only evidenced payment
   assert.equal(again.status,200,JSON.stringify(again.data));
   assert.equal(again.data.summary.imported,0);
   assert.equal(again.data.summary.duplicatesSkipped,again.data.summary.totalParsed);
-  const commitAgain=await fetch(base+'/finance/bank/commit',{method:'POST',headers,body:JSON.stringify({transactions:again.data.transactions,accounts:again.data.accounts})});
+  const commitAgain=await fetch(base+'/finance/bank/commit',{method:'POST',headers,body:JSON.stringify({confirmed:true,transactions:again.data.transactions,accounts:again.data.accounts})});
   const committedAgain=await commitAgain.json();
   assert.equal(commitAgain.status,200,JSON.stringify(committedAgain));
   assert.equal(committedAgain.imported,0);

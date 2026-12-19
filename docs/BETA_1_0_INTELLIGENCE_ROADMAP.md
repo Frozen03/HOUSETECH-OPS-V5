@@ -39,3 +39,44 @@ Visible Git history includes LEG-01–10, KB-01, FIN-F0–F5, FIN-CLEAN, OBR-01�
 - [ ] Reconcile SEARCH-01, OBR, PLA, MGR, EVI, FIN and FIN-CLEAN remaining acceptance tests against original ZIP before marking done. Payroll issuance requires accountant confirmation.
 
 Release rule: one phase-specific commit per verified change; report actual tests and limitations. Separate safe code changes from production data or deployment actions.
+
+
+## F0–F9 implementation and acceptance checkpoint — 2026-12-19
+
+Implementation commits (all on beta_1.0, main unchanged):
+- `1df457e` F0 audit; `560f306` F1 shared read-only analysis adapters; `c2b4b95` alternative modal prefill.
+- `9492ec7` F2/F5 shared value validation and safe catalog collision handling.
+- `2ad618b` F3/F6 separate import-review workspace, persistent review drafts and bounded ZIP.
+- `2e6f2c3` F4/F6/F7/F8 safer proposal pricing, filtered Excel/PDF ZIP exports and reversible user-approved aliases.
+- `a58948e` F7/F5/F6 CAMT.053 bank import review, currency-aware payment evidence, local original preview, catalog identity metadata.
+
+| Phase | Implemented | Acceptance still outstanding |
+|---|---|---|
+| F0 | Architecture audit and gap inventory. | Keep audit up-to-date as future phases change. |
+| F1 | Read-only local-rules envelope and adapters for plan, material, catalog, journal and interpreter. | Unified contract for all bank/PZI/settlement/received review results and full route integration. |
+| F2 | Missing versus explicit zero, scalar numeric checks, catalog publication validation, PZI and document draft checks, bank confirmation validation. Existing legal engine kept separate. | Full route suite, integration of every material/customer/settlement UI and legal source context. |
+| F3 | Dedicated import panel, selection, editable original-backed review drafts, explicit save/confirm, save when switching batches, actor/time on applied rows. | Unified review UX across all other analyses, recovery when requests or process terminate mid-analysis, live check. |
+| F4 | Existing automatic/manual document builder preserved; planned quote and legacy matching avoid unrelated prices and units. Alternatives prefill without forcing manual re-entry. | Live manual-correction and reference-scenario regression across full document builder. |
+| F5 | Conservative catalog groups and publication collision guard, SKU/brand/model/GTIN import and preservation; existing material merge and historical-journal tests retained. | Integration test against actual existing catalog, full journal quantity and price round-trip. |
+| F6-01–06 | Import/export panel, local PDF and PDF/CSV ZIP, separate OneDrive/Excel customer workflow, bounded archives, hash and invoice-key deduplication, source PDF download, filtered issued-document Excel and PDF ZIP, audit and draft review. | Incoming e-invoice XML, generic local Excel document import, local OCR of scanned PDF, verified tax-regime extraction, durable binary retention across ephemeral Render restart (use existing OneDrive or persistent disk), interruption/transaction integration and live export checks. |
+| F7 | CAMT.053 XML, ZIP bank statements, existing CSV/XLS/XLSX; aggregate/unbooked/ambiguous inputs rejected, explicit commit, amount+currency+reference/number matching; PZI confirmation and settlement draft response validation. | Reliable bank-specific PDF layout parsing (no format samples; PDF imports give a clear unsupported message), full shared review UI and PZI/settlement/bank integration tests. |
+| F8 | Instance-scoped explicit catalog aliases with source, actor, time, identity snapshot, revocation; current catalog prices only; no legal changes. | Cross-analysis use and multi-tenant CloudOPS isolation; separate per-tenant model/data design. |
+| F9 | Local syntax checks, focused unit/regression runs and live sandbox navigation smoke test. | Latest deployment not visible on Render; rerun complete CI, authenticated sandbox functionality, adversarial and tenant tests, memory/concurrency measurements before release. |
+
+### F9 verification evidence
+
+- `node --test tests/{bank-camt,bounded-zip,catalog-review-core,confirmed-learning,document-export,import-review-draft,intelligence-core,kb-01-knowledge,kb-02-identity,material-review,review-core,alternative-catalog-selection}.test.cjs` — 37 passed / 0 failed.
+- `node --test tests/*.test.cjs` in the fetched source subset — 48 passed, 11 blocked/failed at missing dependencies or unfetched modules (express, jsonwebtoken, XLSX, jsPDF, PGlite, team-planner); do not treat as a full repository CI pass.
+- `npm ci --offline --ignore-scripts --no-audit --no-fund` — ENOTCACHED, package installation unavailable in this environment.
+- `node --check` passed on modified server and browser JavaScript. Bank integration fixture updated for mandatory explicit confirmation, but integration must be executed in the deployed/CI environment.
+- Live sandbox: Render initially displayed its cold-start loading page, then sandbox login opened. Test CEO selection reached Evidenca and Finance PRO. No production or sandbox business records modified. The rendered Finance page did **not** show the new Import/Export menu and used unversioned inbound.js and finance.js assets; the latest beta_1.0 code was therefore not verified as deployed.
+- GitHub branch file hash verified at `a58948e`; combined commit statuses returned no checks. Confirm latest deployment before testing the features.
+
+### Deployment acceptance checklist
+
+1. Deploy current `beta_1.0` to sandbox only; check exact commit, startup and logs. Do not deploy main.
+2. Run full npm suite and security/integration checks on installed dependencies. Verify no real records are used in automated tests.
+3. Switch accounts repeatedly and switch between Evidenca, Finance PRO and Manager PRO; cold/warm timing, 503s, RAM and heap should be observed. Do not load a model in the web process.
+4. Exercise planned offer, alternative selection, missing price, PZI and settlement preview with synthetic data; verify historical prices and quantities unchanged.
+5. Exercise a synthetic PDF, ZIP, CSV, CAMT.053 XML, draft reopen and duplicate retry, invalid archive, currency mismatch and filtered PDF/Excel files; verify authorization and persistent source copies.
+6. Confirm and revoke a synthetic alias; verify only future draft proposals change. Review the outstanding phase gaps above; no phase may be marked completely accepted merely because its commit exists.
