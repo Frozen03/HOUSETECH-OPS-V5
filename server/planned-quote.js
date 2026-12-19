@@ -50,7 +50,7 @@ function category(s){
  if(/kabel|vodnik|vticnic|doz|varovalk|stikal/.test(n))return 'Elektroinštalacije';
  return 'Ostala dela in material';
 }
-function prepare(text,catalog=[],materials=[]){
+function prepare(text,catalog=[],materials=[],rules=[]){
  const questions=[],groups=[],optionalItems=[],id=()=>crypto.randomUUID();
  const linked=new Set(catalog.filter(i=>i.kind==='MATERIAL').map(i=>String(i.materialId||'')));
  const pool=[...catalog,...materials.filter(m=>!linked.has(String(m.id))&&!catalog.some(i=>i.kind==='MATERIAL'&&norm(i.name)===norm(m.name))).map(m=>({name:m.name,kind:'MATERIAL',materialId:m.id,uom:m.uom,activePrice:null}))];
@@ -61,10 +61,10 @@ function prepare(text,catalog=[],materials=[]){
  if(lines.length&&installOnly.test(lines[lines.length-1])&&!lines.some(line=>/^(opcijsk[oaie]|opcija|dodatna možnost|po želji|predlog|predlagano)\b/i.test(line))){globalInstall=true;lines.pop();}
  function group(name){let g=groups.find(g=>g.name===name);if(!g){g={name,rows:[],install:false};groups.push(g);}return g;}
  function row(name,kind,qty,uom){
- const m=match(name,pool,kind,uom,identities),item=m.item;
+ const m=match(name,pool,kind,uom,identities),learned=m.item?null:require('./confirmed-learning').resolve(rules,name,catalog,kind,uom),item=m.item||learned?.item;
  if(item)kind=item.kind;
  if(!item)questions.push((m.suggestion?'Preveri podobno postavko: '+m.suggestion+' za ':'Ni zanesljivega ujemanja v ceniku: ')+name);
- return {id:id(),description:item?.name||name,detail:'',kind,qty,uom:unit(uom||item?.uom||'kos'),price:item?.activePrice??null,catalogId:item?.id||'',refId:item?.materialId||item?.serviceId||item?.id||'',taxCategory:kind==='MATERIAL'?'goods':'service',confirmed:false,sourceText:name,priceSource:item?.activePrice!=null?'company-catalog':null};
+ return {id:id(),description:item?.name||name,detail:'',kind,qty,uom:unit(uom||item?.uom||'kos'),price:item?.activePrice??null,catalogId:item?.id||'',refId:item?.materialId||item?.serviceId||item?.id||'',taxCategory:kind==='MATERIAL'?'goods':'service',confirmed:false,sourceText:name,priceSource:item?.activePrice!=null?'company-catalog':null,...(learned?{learningRuleId:learned.ruleId}:{})};
  }
  for(let line of lines){
  const optional=line.match(/^(opcijsk[oaie]|opcija|dodatna možnost|po želji|predlog|predlagano)\b\s*[:–-]?\s*(.*)$/i);

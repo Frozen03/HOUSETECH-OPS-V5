@@ -16,7 +16,7 @@ function envelope(kind,result,source){
 }
 function createEngine(adapters={}){
  // Injectable adapters are for local testing, not supplied by HTTP clients.
- const plan=adapters.plan||((input,catalog,materials)=>require('./planned-quote').prepare(input,catalog,materials));
+ const plan=adapters.plan||((input,catalog,materials,rules)=>require('./planned-quote').prepare(input,catalog,materials,rules));
  const material=adapters.material||((materials,catalog)=>{
   const review=require('./material-review');
   return {revision:review.revision(materials,catalog),proposals:review.proposals(review.exactGroups(materials,catalog),materials,catalog),possibleMatches:review.possibleMatches(materials,catalog)};
@@ -32,7 +32,7 @@ function createEngine(adapters={}){
   const existing=array(scope.catalog,'Cenik',50000);
   switch(kind){
    case 'document-plan':
-    return envelope(kind,plan(text(input.text,100000),existing,array(scope.materials,'Material',50000)),'field-notes/company-catalog');
+    return envelope(kind,plan(text(input.text,100000),existing,array(scope.materials,'Material',50000),scope.confirmedRules||[]),'field-notes/company-catalog');
    case 'material-review':
     return envelope(kind,material(array(scope.materials,'Material',50000),existing),'company-material/catalog');
    case 'catalog-review':

@@ -1,11 +1,14 @@
 const crypto=require('crypto');
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/č/g,'c').replace(/š/g,'s').replace(/ž/g,'z').replace(/[^a-z0-9]+/g,' ').trim();
 const unit=s=>({kom:'kos',pcs:'kos',KOS:'kos',ura:'h',ure:'h',m2:'m²',m3:'m³'}[s]||String(s||'kos').toLowerCase());
-const amount=v=>v==null||v===''?null:Number(String(v).replace(',','.'));
-function matchCatalog(text,items,kind){
- const words=norm(text).split(' ').filter(x=>x.length>2);let candidates=items.filter(i=>!kind||i.kind===kind);
- const scores=candidates.map(i=>{const title=norm(i.name),tokens=title.split(' ');return {item:i,score:words.reduce((s,w)=>s+(tokens.includes(w)?1:0),0)/Math.max(words.length,tokens.length,1)};}).sort((a,b)=>b.score-a.score);
- return scores[0]?.score>=0.75?scores[0]:null;
+const amount=v=>v==null||typeof v==='string'&&!v.trim()?null:typeof v==='number'?v:typeof v==='string'&&/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(v.trim())?Number(v.replace(',','.')):NaN;
+function matchCatalog(text,items,kind,uom){
+ const identity=require('./item-identity'),requested={name:text,uom},matches=items.filter(i=>{
+  if(kind&&i.kind!==kind&&!(kind==='STORITVE'&&['DELO','MERITVE','PROGRAMIRANJE','PREVOZ'].includes(i.kind)))return false;
+  const evidence=identity.compare(requested,i);
+  return evidence.exactName&&!evidence.conflicts.length&&!evidence.unverified.some(k=>k!=='kind'&&(k!=='unit'||Boolean(uom)));
+ });
+ return matches.length===1?{item:matches[0],score:1}:null;
 }
 function workFromJournal(job,catalog){
  const entries=job.objectEntries?.length?job.objectEntries:[{objectId:job.objectId||'',activity:job.activity,materials:job.materials||[]}];const rows=[];
@@ -16,7 +19,7 @@ function workFromJournal(job,catalog){
    const text=clauses[i],explicit=text.match(/\b(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h|ur|x)\b/i);
    const material=entry.materials?.filter(m=>norm(text).includes('doz')&&norm(m.name).includes('doz')||norm(text).includes('vticnic')&&norm(m.name).includes('vticnic'))||[];
    const inferred=!explicit&&material.length===1?amount(material[0].qty):null;
-   const qty=explicit?amount(explicit[1]):inferred,match=matchCatalog(text,catalog,'STORITVE');
+   const qty=explicit?amount(explicit[1]):inferred,match=matchCatalog(explicit?text.replace(explicit[0],'').trim():text,catalog,'STORITVE',explicit&&explicit[2].toLowerCase()!=='x'?explicit[2]:undefined);
    rows.push({id:crypto.randomUUID(),key:`work:${job.id}:${entry.objectId||''}:${i}`,jobId:job.id,objectId:entry.objectId||'',description:text,
     qty,uom:explicit&&explicit[2].toLowerCase()!=='x'?unit(explicit[2]):match?.item.uom||'kos',price:match?.item.activePrice??null,
     catalogId:match?.item.id||'',source:explicit?'iz opisa':inferred!=null?'predlog iz porabe materiala':'količina manjka',
@@ -32,7 +35,7 @@ function cleanItems(items){
 function parsedLines(text,catalog=[]){
  return cleanItems(String(text).split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(line=>{
   const a=line.match(/^\s*(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h)\s+(.+)$/i),b=line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h)\b/i);
-  const description=a?a[3]:b?b[1]:line,kind=/monta|vezav|vrtan|program|merit|izvedb|priklop/i.test(description)?'STORITVE':'MATERIAL',match=matchCatalog(description,catalog,kind);
+  const description=a?a[3]:b?b[1]:line,kind=/monta|vezav|vrtan|program|merit|izvedb|priklop/i.test(description)?'STORITVE':'MATERIAL',match=matchCatalog(description,catalog,kind,a?a[2]:b?b[3]:undefined);
   return {description,qty:a?a[1]:b?b[2]:null,uom:a?a[2]:b?b[3]:match?.item.uom||'kos',price:match?.item.activePrice??null,catalogId:match?.item.id,kind,source:'uvoženo besedilo'};
  }));
 }

@@ -1011,7 +1011,12 @@ const results=document.createElement("div");results.className="field wide";$("#a
 const alternativeOptions=priceOptions();
 $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.searchCatalog(alternativeOptions,$("#altSearch").value).slice(0,20).forEach(({item})=>{const btn=document.createElement("button");btn.type="button";btn.className="btn";btn.textContent=item.label+" · "+(item.price==null?"brez cene":money(item.price)+" / "+item.uom);btn.onclick=()=>{const fields=window.HTDocumentItems.fillAlternativeCatalog(item,{name:$("#altName"),description:$("#altOpis"),price:$("#altPrice"),search:$("#altSearch")});if(!fields){toast("Izbrana postavka nima naziva. Preveri cenik.",true);return;}selected=item;results.replaceChildren();};results.appendChild(btn);});};
 }});
-    window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView});
+    window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView,catalog:()=>state.catalog?.items||[],download:async(path,body)=>{
+      const headers={Authorization:'Bearer '+accessToken,'X-Finance-Token':financeToken};if(body!==undefined)headers['Content-Type']='application/json';
+      const response=await fetch(API_BASE+path,{method:body===undefined?'GET':'POST',headers,credentials:'include',body:body===undefined?undefined:JSON.stringify(body)});
+      if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||data.message||'Izvoz ni uspel.');}
+      return response.blob();
+    }});
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);
     document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder(contextualNewType(create.dataset.newDocument));switchView('builder');scheduleDraft();}});
