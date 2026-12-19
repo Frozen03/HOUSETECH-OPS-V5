@@ -603,3 +603,19 @@ body.dark-mode .legal-check .legal-clause,body.dark-mode .legal-check h3{color:#
 #pdFields[hidden],#pdRoot[hidden],.payroll-override [hidden],#mpEmployeeOvertime[hidden]{display:none!important}
 #pdResult{margin-top:1rem}
 @media(max-width:680px){.settlement-monthly-row{grid-template-columns:1fr 1fr}.settlement-monthly-row input[data-adjust-field="description"]{grid-column:1/-1}.settlement-description textarea{min-width:9rem}}
+
+/* Finance-wide search popup and local transaction filters */
+.finance-search-shell{position:relative;min-width:0}
+.finance-search-shell .finance-search{display:block}
+#financeSearchResults{position:absolute;z-index:100;right:0;top:calc(100% + .4rem);width:min(440px,calc(100vw - 32px));max-height:min(65vh,550px);overflow:auto;background:var(--panel,#17202d);color:var(--text,#e8edf7);border:1px solid var(--border,#384559);border-radius:12px;box-shadow:0 12px 30px #0005;padding:.5rem}
+#financeSearchResults[hidden]{display:none!important}
+.finance-search-summary,.finance-search-group{padding:.45rem .65rem;font-size:.8rem;color:var(--muted,#a9b5c8)}
+.finance-search-group{font-weight:700;border-top:1px solid var(--border,#384559);margin-top:.25rem}
+.finance-search-result{display:flex;flex-direction:column;align-items:flex-start;text-align:left;width:100%;padding:.55rem .65rem;border:0;border-radius:7px;background:transparent;color:inherit;gap:.2rem;cursor:pointer}
+.finance-search-result:hover,.finance-search-result:focus-visible{background:rgba(37,99,235,.21);outline:1px solid #2563eb}
+.finance-search-result small{white-space:normal;color:var(--muted,#a9b5c8)}
+.finance-search-highlight{outline:2px solid #4789fa;outline-offset:-2px;background:#2563eb20}
+.bank-known-balance{display:grid;gap:.15rem}.bank-filter-bar{margin:.75rem 0}.bank-filter-bar input{flex:1;min-width:160px}.bank-filter-bar select{width:auto}.bank-filter-bar span{white-space:nowrap}
+#mpMonthPreparation{margin-top:1rem}#mmFields[hidden]{display:none!important}
+#pziRows input{min-width:70px}#pziRows input[data-field="description"]{min-width:210px}
+@media(max-width:600px){.finance-search-shell{flex:1;min-width:0}.finance-search-shell .finance-search,.finance-search-shell input{min-width:0;width:100%}#financeSearchResults{left:0;right:auto;max-width:calc(100vw - 40px)}.bank-filter-bar select,.bank-filter-bar input{width:100%;flex:auto}}

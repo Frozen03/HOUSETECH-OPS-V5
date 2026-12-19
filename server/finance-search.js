@@ -83,7 +83,8 @@ function tolerance(token) {
 }
 function tokenMatches(queryToken, docTokens) {
   for (const token of expand(queryToken)) if (docTokens.has(token)) return true;
-  const max = tolerance(queryToken);
+  if(/^[a-z]{3,}$/.test(queryToken)&&[...docTokens].some(t=>t.startsWith(queryToken)))return true;
+  const max = /^[a-z]{5,}$/.test(queryToken)?Math.min(1,tolerance(queryToken)):0;
   if (!max) return false;
   for (const token of docTokens) {
     if (damerau(queryToken, token, max) <= max) return true;
@@ -109,6 +110,18 @@ function walkItem(fields, item) {
 }
 function collect(record) {
   const fields = [];
+  pushField(fields, 'Naziv', record.name);
+  pushField(fields, 'Dobavitelj', record.supplier);
+  pushField(fields, 'Partner', record.payerPayee);
+  pushField(fields, 'Sklic', record.reference||record.paymentReference||record.sklic);
+  pushField(fields, 'Namen', record.purpose);
+  pushField(fields, 'ID/IBAN', record.iban||record.accountIban);
+  pushField(fields, 'Davčna', record.vatId);
+  pushField(fields, 'Naslov', record.address);
+  pushField(fields, 'Pošta', record.post);
+  pushField(fields, 'Kategorija', record.category);
+  pushField(fields, 'Enota', record.uom);
+  pushField(fields, 'Datum', record.date||record.periodFrom||record.from);
   pushField(fields, 'Številka', record.no || record.number || record.docNo);
   pushField(fields, 'Naslov', record.title || record.subject);
   pushField(fields, 'Opis', record.description || record.header);
@@ -125,7 +138,7 @@ function collect(record) {
   for (const row of record.sites || record.projects || []) pushField(fields, 'Objekt', row.name);
   pushField(fields, 'PDF', record.extractedText || record.pdfText || record.ocrText || record.sourceText);
   const amounts = [];
-  for (const value of [record.totals?.net, record.totals?.gross, record.totals?.total, record.totalGross, record.total]) {
+  for (const value of [record.totals?.net, record.totals?.gross, record.totals?.total, record.totalGross, record.total,record.amount,record.activePrice,record.price]) {
     if (Number.isFinite(Number(value))) amounts.push(...amountForms(Number(value)));
   }
   for (const field of fields) amounts.push(...amountTokens(field.text));
@@ -135,12 +148,16 @@ function collect(record) {
   return {
     id: String(record.id || ''),
     type: String(record.type || (record.kind ? 'internal' : '')),
+    searchKind:record.searchKind||'document',
+    targetId:record.targetId||record.id,
+    amountValues:new Set([record.totals?.net,record.totals?.gross,record.totals?.total,record.totalGross,record.total,record.amount,record.activePrice,record.price].filter(v=>v!=null&&v!==''&&Number.isFinite(Number(v))).map(v=>Math.round(Number(v)*100))),
+    identifiers:[record.no,record.number,record.docNo,record.reference,record.paymentReference,record.vatId,record.customer?.vatId,record.iban,record.accountIban].filter(Boolean).map(v=>fold(v).replace(/[^a-z0-9]/g,'')),
     status: String(record.status || (record.number ? 'Shranjeno' : '')),
     date: String(record.date || record.periodFrom || record.from || '').slice(0, 10),
     docNo: String(record.no || record.number || ''),
-    title: String(record.title || record.subject || record.no || record.number || 'Dokument'),
-    partner: String(record.customer?.name || record.partner?.name || record.partner || ''),
-    totalGross: Number(record.totals?.gross ?? record.totals?.total ?? record.totalGross ?? 0) || 0,
+    title: String(record.title || record.subject || record.no || record.number || record.name || record.description || record.supplier || 'Dokument'),
+    partner: String(record.customer?.name || record.supplier || record.payerPayee || record.partner?.name || record.partner || ''),
+    totalGross: Number(record.totals?.gross ?? record.totals?.total ?? record.totalGross ?? record.amount ?? record.activePrice ?? record.price ?? 0) || 0,
     fields,
     tokens: tokenSet
   };
@@ -171,8 +188,8 @@ function parseQuery(raw) {
     error.status = 400;
     throw error;
   }
-  const stripped = text.replace(/\d{1,3}(?:[.\s]\d{3})+(?:,\d{2})?|\d+(?:[.,]\d{2})?/g, ' ');
-  const tokens = [...new Set([...tokensOf(stripped), ...amountTokens(text)])];
+  // Keep invoice codes intact; decimals use an exact cents comparison.
+  const tokens=[...new Set(fold(text).match(/[a-z0-9]+(?:[.,/_-][a-z0-9]+)*/g)||[])];
   if (!tokens.length) return [];
   if (tokens.length > MAX_TOKENS) {
     const error = new Error('Preveč iskalnih besed.');
@@ -180,6 +197,25 @@ function parseQuery(raw) {
     throw error;
   }
   return tokens;
+}
+function termScore(term,row){
+ const compact=term.replace(/[^a-z0-9]/g,'');
+ if(row.identifiers.some(v=>v===compact))return 12;
+ // A typed partial number or code is a prefix match only; never use typo tolerance for amounts/IDs.
+ if(/\d/.test(term)){
+  if(/^\d+(?:[.,]\d{2})$/.test(term)||/^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(term)){
+   const value=term.includes(',')?Number(term.replace(/\./g,'').replace(',','.')):Number(term);
+   return row.amountValues.has(Math.round(value*100))?12:0;
+  }
+  if(/^\d+$/.test(term)&&row.amountValues.has(Number(term)*100))return 8;
+  if(compact.length>=3&&row.identifiers.some(v=>v.startsWith(compact)))return 6;
+  if(row.tokens.has(compact)||row.tokens.has(term))return 4;
+  if(row.fields.some(f=>fold(f.text).includes(term)))return 3;
+  return 0;
+ }
+ if(row.tokens.has(term))return 8;
+ if([...row.tokens].some(v=>v.startsWith(term)&&term.length>=3))return 5;
+ return tokenMatches(term,row.tokens)?2:0;
 }
 function search(raw, filters) {
   const tokens = parseQuery(raw);
@@ -190,17 +226,18 @@ function search(raw, filters) {
   const status = String(source.status || '').trim().toLowerCase();
   const dateFrom = String(source.dateFrom || '');
   const dateTo = String(source.dateTo || '');
+  const kind=String(source.kind||'');if(kind)rows=rows.filter(row=>row.searchKind===kind);
   if (type) rows = rows.filter(row => row.type.toLowerCase() === type);
   if (status) rows = rows.filter(row => row.status.toLowerCase() === status);
   if (dateFrom) rows = rows.filter(row => row.date && row.date >= dateFrom);
   if (dateTo) rows = rows.filter(row => row.date && row.date <= dateTo);
   const matched = [];
   for (const row of rows) {
-    if (!tokens.every(token => tokenMatches(token, row.tokens))) continue;
-    let score = tokens.length;
-    for (const token of tokens) if (row.tokens.has(token)) score += 2;
+    const scores=tokens.map(token=>termScore(token,row));if(scores.some(n=>!n))continue;
+    let score=scores.reduce((a,b)=>a+b,0);if(row.fields.some(f=>fold(f.text).includes(fold(raw).trim())))score+=8;
     matched.push({
       id: row.id,
+      kind:row.searchKind,targetId:row.targetId,
       type: row.type,
       docNo: row.docNo,
       title: row.title,

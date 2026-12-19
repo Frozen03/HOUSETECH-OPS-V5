@@ -240,11 +240,29 @@ module.exports=function installV5(app,c){
   if(!Array.isArray(row.parts)||!row.parts.length||row.parts.some(p=>!context().catalog.some(c=>c.id===p.catalogId)||!Number.isFinite(Number(p.perUnit))||Number(p.perUnit)<=0))throw new Error('Sestava potrebuje veljavne artikle in količine na enoto.');
   const recipe={id:crypto.randomUUID(),catalogId:row.catalogId,parts:row.parts.map(p=>({catalogId:p.catalogId,perUnit:Number(p.perUnit)})),confirmed:true,by:req.user.email,at:Date.now()};space.recipes=space.recipes.filter(r=>r.catalogId!==row.catalogId);space.recipes.push(recipe);save();res.json(recipe);
  }));
+ const pziUpload=require('multer')({storage:require('multer').memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:0,parts:1}}).single('file');
+ let pziReadBusy=false;
+ router.post('/pzi/read', (req,res)=>{
+  pziUpload(req,res,async err=>{
+   if(err||!req.file)return res.status(400).json({error:'Izberi PDF ali TXT do 5 MB.'});
+   if(pziReadBusy)return res.status(409).json({error:'Drug popis se še bere. Poskusi znova.'});
+   pziReadBusy=true;try{
+    const ext=path.extname(req.file.originalname).toLowerCase();let text;
+    if(ext==='.txt')text=req.file.buffer.toString('utf8');
+    else if(ext==='.pdf'){const layout=require('./pdf-layout');const pages=await layout.read(req.file);text=pages.map(page=>layout.rows(page).map(row=>row.text).join('\n')).join('\n');}
+    else throw Error('Podprta sta PDF z besedilom in TXT.');
+    if(!text.trim())throw Error('PDF nima berljivega besedila. Prilepi popis ali uporabi fotografijo besedilnega popisa.');
+    if(text.length>100000)throw Error('Popis je predolg. Razdeli ga na manjše dele.');
+    res.set('Cache-Control','no-store').json({text});
+   }catch(e){res.status(400).json({error:e.message});}finally{pziReadBusy=false;}
+  });
+ });
  router.post('/pzi',wrap(async(req,res)=>{
   if(!c.projects().some(p=>p.id===req.body.projectId))throw new Error('Izberi projekt.');
   const items=core.cleanItems(req.body.items||[]);if(!items.length)throw new Error('Dodaj popis PZI.');
+  if(req.body.confirmed===true&&items.some(i=>!i.description.trim()||i.qty==null||i.qty<=0))throw Error('Potrdi opise in pozitivne načrtovane količine. Cene lahko dopolniš pri predračunu.');
   items.forEach(i=>{i.objectId ||= String(req.body.objectId||'');});
-  const pzi={id:crypto.randomUUID(),name:String(req.body.name||'PZI'),projectId:req.body.projectId,objectId:String(req.body.objectId||''),items,createdAt:Date.now(),by:req.user.email};space.pzi.push(pzi);save();res.status(201).json(pzi);
+  const pzi={id:crypto.randomUUID(),name:String(req.body.name||'PZI').slice(0,200),projectId:req.body.projectId,objectId:String(req.body.objectId||''),items,createdAt:Date.now(),by:req.user.email};space.pzi.push(pzi);save();res.status(201).json(pzi);
  }));
  router.patch('/pzi/:id',wrap(async(req,res)=>{
   const original=space.pzi.find(p=>p.id===req.params.id);if(!original)throw new Error('PZI ne obstaja.');const pzi=structuredClone(original);

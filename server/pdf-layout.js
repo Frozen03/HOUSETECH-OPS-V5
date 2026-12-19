@@ -2,7 +2,7 @@
 // Local-only text-layer extraction. No network or AI provider is used.
 const fs=require('node:fs');
 async function read(file){
- const bytes=fs.readFileSync(file.path);
+ const bytes=Buffer.isBuffer(file.buffer)?file.buffer:fs.readFileSync(file.path);
  if(bytes.length>8*1024*1024||!bytes.subarray(0,1024).includes(Buffer.from('%PDF-')))throw new Error('Neveljaven ali prevelik PDF.');
  const pdfjs=await import('pdfjs-dist/legacy/build/pdf.mjs');
  const task=pdfjs.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,useSystemFonts:true,disableFontFace:true,verbosity:0});

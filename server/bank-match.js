@@ -1,0 +1,34 @@
+'use strict';
+// Open, same-direction invoices only; full payment requires matching currency and outstanding amount.
+const canonical=v=>String(v||'').replace(/[^a-z0-9]/gi,'').toLowerCase();
+const status=d=>String(d.status||'').trim().toLowerCase();
+function eligible(d,direction,typeOf=d=>d.type){
+ return !!d&&!d.bankTransactionId&&!/storn|preklic|cancel|pregled|osnutek|draft/.test(status(d))&&(!['plačano','paid','poravnano'].includes(status(d))||(direction==='in'&&typeOf(d)==='advance'))&&(direction==='out'||['invoice','advance'].includes(typeOf(d)));
+}
+function evidence(t,d,{money=Number,paid=0}={}){
+ const cents=v=>{const n=money(v);return Number.isFinite(n)?Math.round(n*100):NaN;};
+ const gross=money(d.totals?.gross??d.amount??0),remaining=cents(gross-paid),txCents=cents(t.amount);
+ const currency=String(d.currency||'EUR').toUpperCase(),sameCurrency=String(t.currency||'EUR').toUpperCase()===currency;
+ const exactAmount=sameCurrency&&Number.isFinite(remaining)&&remaining===txCents&&txCents>0;
+ const ref=canonical(t.reference),docRef=canonical(d.paymentReference||d.reference||d.sklic||d.ref),refHit=!!ref&&!!docRef&&ref===docRef;
+ const no=String(d.no||'').trim(),hay=[t.reference,t.purpose,t.description].join(' ');
+ const noHit=no.length>=3&&new RegExp('(^|[^A-Za-z0-9])'+no.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^A-Za-z0-9])','i').test(hay);
+ const partner=t.type==='out'?d.supplier:d.customer?.name;
+ const account=canonical(t.iban),documentIban=canonical(t.type==='out'?(d.iban||d.supplierIban):(d.customer?.iban||d.customer?.accountIban));
+ const ibanHit=!!account&&!!documentIban&&account===documentIban,ibanConflict=!!account&&!!documentIban&&account!==documentIban;
+ const signals=[];if(exactAmount)signals.push('znesek');if(refHit)signals.push('sklic');if(noHit)signals.push('stevilka');if(ibanHit)signals.push('iban');
+ return {id:d.id,label:no||'Brez številke',partner:String(partner||''),date:d.date||'',dueDate:d.dueDate||'',currency,remaining:Number.isFinite(remaining)?remaining/100:null,signals,exactAmount,refHit,noHit,ibanHit,ibanConflict,proven:exactAmount&&(refHit||noHit)&&!ibanConflict,amountCents:txCents,reference:String(t.reference||'')};
+}
+function ranked(t,documents,options={}){
+ return documents.filter(d=>eligible(d,t.type,options.typeOf)).map(d=>evidence(t,d,{money:options.money,paid:options.paid?.(d)||0})).filter(c=>c.remaining>0).sort((a,b)=>Number(b.proven)-Number(a.proven)||Number(b.exactAmount)-Number(a.exactAmount)||b.signals.length-a.signals.length||a.label.localeCompare(b.label,'sl'));
+}
+function match(t,documents,options){
+ if(!t||!(Number(t.amount)>0)||!['in','out'].includes(t.type))return {status:'none',match:null,candidates:[],evidence:null};
+ const candidates=ranked(t,documents,options).filter(c=>c.exactAmount||c.refHit||c.noHit||c.ibanHit);
+ const proven=candidates.filter(c=>c.proven);
+ // Ambiguous reference or invoice-number matches stay manual even when one has a known partner conflict.
+ const plausible=candidates.filter(c=>c.exactAmount&&(c.refHit||c.noHit));
+ if(proven.length===1&&plausible.length===1){const p=proven[0];return {status:'auto',match:p,candidates,evidence:{signals:p.signals,documentId:p.id,documentNo:p.label,amountCents:p.amountCents,reference:p.reference}};}
+ return {status:candidates.length?'review':'none',match:null,candidates,evidence:null};
+}
+module.exports={eligible,evidence,ranked,match};
