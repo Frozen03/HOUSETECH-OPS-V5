@@ -130,13 +130,15 @@ module.exports=function(app,c){
     if([...current,...pending].some(x=>customers.key(customers.clean(x))===customers.key(row))){skipped++;continue;}pending.push({...row,id:crypto.randomUUID(),projectIds:[],source:'excel-import',importedAt:Date.now()});}c.addCustomers(pending);added=pending.length;
   }else if(batch.purpose==='issued-documents'){
    if(rows.length!==1)throw new Error('Potrdi posamezen dokument.');
-   const source=rows[0],edit={...source,...edits[source.id]},row=issued.clean(edit);
+   const source=rows[0],edit={...source,...edits[source.id]};
+   const exact=(c.docs?.()||[]).find(x=>x.importHash===source.importHash||x.id===source.duplicateDoc?.id);
+   const row=edit.duplicateAction==='skip'&&exact?{type:exact.type,no:exact.no,customerName:exact.customer?.name||'',date:exact.date,dueDate:exact.dueDate||'',net:exact.totals?.net,vatAmount:exact.totals?.vat,amount:exact.totals?.gross}:issued.clean(edit);
    if(!source.uploadedOriginal||!fs.existsSync(sourcePath(source.uploadedOriginal)))throw new Error('Manjka izvirni PDF.');
-   const duplicate=(c.docs?.()||[]).find(x=>x.importHash===source.importHash||issued.key(x)===issued.key(row));
+   const duplicate=edit.duplicateAction==='skip'&&exact?exact:(c.docs?.()||[]).find(x=>x.importHash===source.importHash||issued.key(x)===issued.key(row));
    if(duplicate){
     if(edit.duplicateAction==='skip'){skipped++;space.archive.push({...row,id:crypto.randomUUID(),docId:duplicate.id,sourceFile:source.sourceFile,uploadedOriginal:source.uploadedOriginal,importHash:source.importHash,decision:'skipped',importedAt:Date.now(),importedBy:req.user.email});}
     else if(edit.duplicateAction==='attach'){
-     if(issued.key(duplicate)!==issued.key(row)||String(duplicate.customer?.name||'').trim().toLowerCase()!==row.customerName.toLowerCase()||Math.abs(Number(duplicate.totals?.gross)-Math.abs(row.amount))>.02)throw new Error('Podatki se razlikujejo od obstoječega dokumenta. Preveri številko, stranko in znesek ali izberi preskok.');
+     if(issued.key(duplicate)!==issued.key(row)||String(duplicate.customer?.name||'').trim().toLowerCase()!==row.customerName.toLowerCase()||!Number.isFinite(Number(duplicate.totals?.gross))||Math.abs(Number(duplicate.totals?.gross)-Math.abs(row.amount))>.02)throw new Error('Podatki se razlikujejo od obstoječega dokumenta. Preveri številko, stranko in znesek ali izberi preskok.');
      space.archive.push({...row,id:crypto.randomUUID(),docId:duplicate.id,sourceFile:source.sourceFile,uploadedOriginal:source.uploadedOriginal,importHash:source.importHash,decision:'attached',importedAt:Date.now(),importedBy:req.user.email});skipped++;
     }else throw new Error('Podvojitev: '+duplicate.no+' · '+(duplicate.customer?.name||'')+' · '+duplicate.date+'. Izberi preskok ali povezavo z obstoječim dokumentom.');
    }else{

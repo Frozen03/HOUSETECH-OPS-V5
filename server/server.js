@@ -1374,7 +1374,7 @@ app.get('/materials/inventory',authRequired,requireRole(['Owner','CEO']),(req,re
 app.post('/materials/inventory',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
   const rows=req.body?.rows;if(req.body?.confirmed!==true||!Array.isArray(rows)||!rows.length||rows.length>500||new Set(rows.map(r=>r.id)).size!==rows.length)return res.status(400).json({error:'Izberi in potrdi od 1 do 500 preštetih artiklov.'});
   const changes=[];for(const row of rows){const m=materials.find(x=>x.id===row.id);if(!m||typeof row.counted!=='number'||!Number.isFinite(row.counted)||row.counted<0||typeof row.expectedQty!=='number'||Number(m.qty||0)!==row.expectedQty)return res.status(409).json({error:'Zaloga ali artikel se je spremenil oziroma količina ni veljavna. Ponovno odpri inventuro.'});changes.push({m,counted:row.counted});}
-  const batchId=crypto.randomUUID();for(const {m,counted}of changes){const delta=counted-Number(m.qty||0);if(Math.abs(delta)>1e-12)applyQtyDelta(m,delta,{type:'inventory',by:req.user.email,reason:'Potrjena inventura',source:{type:'inventory',batchId}});}
+  const batchId=crypto.randomUUID();for(const {m,counted}of changes){const delta=counted-Number(m.qty||0);applyQtyDelta(m,delta,{type:'inventory',by:req.user.email,reason:'Potrjena inventura',source:{type:'inventory',batchId}});}
   res.json({checked:changes.length,batchId});
 });
 
@@ -3446,7 +3446,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
   const issuedNumbers=new Set();
   for(const d of incoming){
     if(d.external===true&&!d.importedOriginal||finDocDraft(d)) continue;
-    const parsed=parseFinDocNo(d.no);if(!parsed) continue;
+    const parsed=parseFinDocNo(d.no);if(!parsed||d.importedOriginal&&parsed.prefix!==(FIN_DOC_SERIES[normalizeFinDocType(d.type)]||'')) continue;
     const key=parsed.prefix+'|'+parsed.year+'|'+parsed.seq;
     if(issuedNumbers.has(key))return res.status(409).json({error:'DUPLICATE_NUMBER'});
     issuedNumbers.add(key);
