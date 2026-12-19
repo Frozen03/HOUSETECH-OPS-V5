@@ -25,4 +25,5 @@ function prepareJournalMaterials(body, { email, canUseOwn, companyPrice }) {
   if (Array.isArray(body.objectEntries)) result.objectEntries = body.objectEntries.map(e => ({...e,materials:(e.materials||[]).map(normalize)}));
   return result;
 }
-module.exports = { contractor, noLeave, prepareJournalMaterials,materialPermissions };
+function inventoryPermission(user){const roles=user?.roles||[];return !roles.some(r=>['racunovodja','računovodja','sp','s.p.'].includes(r))&&roles.some(r=>['Owner','CEO','vodja','Admin','admin','zaposlen','student','študent'].includes(r));}
+module.exports = { contractor, noLeave, prepareJournalMaterials,materialPermissions,inventoryPermission };

@@ -18,16 +18,18 @@ function clean(row){
 }
 const key=r=>[r.type,str(r.no||r.number).toLowerCase().replace(/\s/g,''),str(r.date).slice(0,4)].join('|');
 module.exports={TYPES,parse,clean,key};
-function lineItems(raw){
+function lineItems(raw,reverse=false){
  if(!Array.isArray(raw)||!raw.length||raw.length>500)throw new Error('Preglej in potrdi dejanske postavke dokumenta (1–500).');
  return raw.map((r,i)=>{
   const desc=str(r.desc||r.name),uom=str(r.uom),qty=amount(r.qty),price=amount(r.price),vat=amount(r.vat),discount=amount(r.discount??0);
   if(!desc||desc.length>500||!uom||uom.length>30||qty===null||qty<=0||price===null||price<0||vat===null||vat<0||vat>100||discount===null||discount<0||discount>100)throw new Error('Preveri naziv, enoto, količino, ceno, popust in DDV postavke '+(i+1)+'.');
-  return {id:require('node:crypto').randomUUID(),type:'item',name:desc,desc,uom,qty,price,vat,discount,refKind:'manual',refId:''};
+  if(reverse&&vat<=0)throw new Error('Vnesi informativno stopnjo DDV za obrnjeno davčno obveznost.');
+  return {id:require('node:crypto').randomUUID(),type:'item',name:desc,desc,uom,qty,price,vat:reverse?0:vat,discount,refKind:'manual',refId:'',...(reverse?{reverseCharge:true,underlyingRate:vat,tax:{mode:'reverse',vat:0,underlyingRate:vat}}:{})};
  });
 }
 function toDocument(row,items,source,customer,email,calc){
- const r=clean(row),lines=lineItems(items),totals=calc(lines),expected={net:r.net,vat:r.vatAmount,gross:r.amount};
+ const r=clean(row),reverse=row.vatMode==='reverse',lines=lineItems(items,reverse),totals=calc(lines),expected={net:r.net,vat:r.vatAmount,gross:r.amount};
+ if(reverse&&(r.vatAmount!==0||amount(row.reverseChargeVat)===null||Math.abs(totals.reverseChargeVat-Math.abs(amount(row.reverseChargeVat)))>.02))throw new Error('Informativni DDV se ne ujema z izvirnikom. Preveri obrnjeno davčno obveznost.');
  if(r.type==='credit'&&r.amount<0)for(const k of Object.keys(expected))expected[k]=-expected[k];
  if(Object.keys(expected).some(k=>Math.abs(totals[k]-expected[k])>.02))throw new Error('Vsota potrjenih postavk se ne ujema z izvirnim dokumentom. Preveri cene, popust in DDV.');
  if(!['Izdano','Plačano','Stornirano'].includes(row.paymentStatus))throw new Error('Izberi dejanski status dokumenta.');
@@ -35,6 +37,6 @@ function toDocument(row,items,source,customer,email,calc){
  if(row.paymentStatus==='Plačano'&&(!date(row.paidDate)||date(row.paidDate)>today))throw new Error('Vnesi dejanski datum plačila.');
  if(r.type==='advance'&&(row.paymentStatus!=='Plačano'||!date(row.paidDate)||date(row.paidDate)>r.date))throw new Error('Avansni račun zahteva potrjen dejanski datum prejema avansa.');
  const id=require('node:crypto').randomUUID();
- return {...r,id,customer:customer?{id:customer.id,name:customer.name,address:customer.address||'',post:customer.post||'',vatId:customer.vatId||''}:{name:r.customerName,address:str(row.customerAddress),vatId:str(row.customerVatId)},external:true,importedOriginal:source.uploadedOriginal,importHash:source.importHash,originalFile:source.sourceFile,importedAt:Date.now(),importedBy:email,createdAt:Date.parse(r.date+'T12:00:00Z'),status:row.paymentStatus,paidDate:date(row.paidDate),paidAt:date(row.paidDate),items:lines,totals,sourceJobIds:[],vatMode:'standard'};
+ return {...r,id,customer:customer?{id:customer.id,name:customer.name,address:customer.address||'',post:customer.post||'',vatId:customer.vatId||''}:{name:r.customerName,address:str(row.customerAddress),vatId:str(row.customerVatId)},external:true,importedOriginal:source.uploadedOriginal,importHash:source.importHash,originalFile:source.sourceFile,importedAt:Date.now(),importedBy:email,createdAt:Date.parse(r.date+'T12:00:00Z'),status:row.paymentStatus,paidDate:date(row.paidDate),paidAt:date(row.paidDate),items:lines,totals,sourceJobIds:[],vatMode:reverse?'reverse':'standard'};
 }
 module.exports.toDocument=toDocument;module.exports.lineItems=lineItems;

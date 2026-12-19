@@ -65,8 +65,9 @@ module.exports=function(app,c){
     const extracted=await customers.extract(f);errors.push(...extracted.errors.map(error=>({file:f.originalname,error})));
     rows.push(...customers.preview(extracted.rows,c.customers()).map(r=>({...r,sourceFile:f.originalname})));
    }else if(purpose==='issued-documents'){
-    let data,items=[];try{data=issued.parse(await require('./import-core').documentText(f));}catch{data=issued.parse('');}
-    try{items=(await documents.extract(f)).slice(0,500).map(r=>({desc:r.name,uom:r.uom,qty:r.qty,price:r.price,vat:'',discount:r.discount??0}));}catch{}
+    let data,items=[];try{const layout=require('./invoice-pdf-layout').parse(await require('./pdf-layout').read(f));if(layout){({items,...data}=layout);}}catch{}
+    if(!data)try{data=issued.parse(await require('./import-core').documentText(f));}catch{data=issued.parse('');}
+    if(!items.length)try{items=(await documents.extract(f)).slice(0,500).map(r=>({desc:r.name,uom:r.uom,qty:r.qty,price:r.price,vat:'',discount:r.discount??0}));}catch{}
     const duplicateDoc=(c.docs?.()||[]).find(r=>r.importHash===digest||(data.type&&data.no&&data.date&&issued.key(r)===issued.key(data)));
     const uploadedOriginal=crypto.randomUUID()+'.pdf';fs.copyFileSync(f.path,sourcePath(uploadedOriginal),fs.constants.COPYFILE_EXCL);fs.chmodSync(sourcePath(uploadedOriginal),0o600);f.retainedOriginal=uploadedOriginal;
     rows.push({...data,items,paymentStatus:'',paidDate:'',id:crypto.randomUUID(),sourceFile:f.originalname,uploadedOriginal,importHash:digest,duplicate:!!duplicateDoc,duplicateDoc:duplicateDoc?{id:duplicateDoc.id,no:duplicateDoc.no,customerName:duplicateDoc.customer?.name,date:duplicateDoc.date,amount:duplicateDoc.totals?.gross}:null,selected:false,note:duplicateDoc?'Možno podvajanje – izberi ukrep ob potrditvi.':'Preveri podatke in postavke na izvirniku.'});
@@ -103,7 +104,7 @@ module.exports=function(app,c){
   }finally{fs.rmSync(temporary,{recursive:true,force:true});}
  }));
  router.post('/local',localUpload,wrap(async(req,res)=>{
-  const upload=req.file;let temp,files=[],stored=false,ownsBusy=false;
+  const upload=req.file;let temp,files=[],ownsBusy=false;
   try{
    if(!upload)throw new Error('Izberi datoteko.');
    if(localBusy)throw new Error('Drug uvoz še poteka. Poskusi čez trenutek.');localBusy=true;ownsBusy=true;
@@ -113,8 +114,8 @@ module.exports=function(app,c){
    if(ext==='.zip'){temp=fs.mkdtempSync(path.join(os.tmpdir(),'ht-import-'));files=zip.unpack(upload,temp,allowed);}
    else{if(!allowed.includes(ext)||upload.size>zip.LIMITS.entry)throw new Error('Nepodprta ali prevelika datoteka (največ 8 MB).');files=[upload];}
    for(const f of files){const original=String(f.originalname);if(path.extname(original).toLowerCase()==='.pdf'){const fd=fs.openSync(f.path,'r');try{const head=Buffer.alloc(5);fs.readSync(fd,head,0,5,0);if(head.toString()!=='%PDF-')throw new Error('Datoteka ni PDF: '+original);}finally{fs.closeSync(fd);}}else if(!require('./upload-policy.cjs').checkUpload(f).ok)throw new Error('Neveljaven tip: '+original);f.localUpload=true;}
-   const result=await stage(files,purpose,false,req.user.email);stored=true;res.json(result);
-  }finally{if(!stored)for(const f of files)if(f.retainedOriginal)try{fs.unlinkSync(sourcePath(f.retainedOriginal));}catch{}if(temp)fs.rmSync(temp,{recursive:true,force:true});if(upload)try{fs.unlinkSync(upload.path);}catch{}if(ownsBusy)localBusy=false;}
+   const result=await stage(files,purpose,false,req.user.email);res.json(result);
+  }finally{/* Retained original PDFs are never removed by import cleanup. Only temporary upload files are cleaned. */if(temp)fs.rmSync(temp,{recursive:true,force:true});if(upload)try{fs.unlinkSync(upload.path);}catch{}if(ownsBusy)localBusy=false;}
  }));
  router.post('/batches/:id/draft',wrap(async(req,res)=>{
   const batch=space.batches.find(b=>b.id===req.params.id);if(!batch)throw new Error('Paket ne obstaja.');
@@ -164,7 +165,7 @@ module.exports=function(app,c){
    for(const r of selected)if(!r.name||!r.uom||r.proposedPrice==null||r.proposedPrice===''||!Number.isFinite(Number(r.proposedPrice))||Number(r.proposedPrice)<0||!['MATERIAL','STORITVE','DELO','MERITVE','PROGRAMIRANJE','PREVOZ','OSTALO'].includes(r.kind))throw new Error('Preveri naziv, enoto, vrsto in ceno vsake postavke.');
    added=c.applyCatalog(require('./catalog-review-core').validatePublication(selected,c.catalog().items),req.user.email).published;
   }
-  rows.forEach(r=>{r.applied=true;r.appliedBy=req.user.email;r.appliedAt=Date.now();});batch.drafts=(batch.drafts||[]).filter(d=>d.by!==req.user.email);save();res.once?.('finish',()=>{if(res.statusCode<400){cleanupStaged(rows.map(r=>r.localFile).filter(Boolean));for(const row of rows)if(row.uploadedOriginal&&!space.archive.some(a=>a.uploadedOriginal===row.uploadedOriginal))try{fs.unlinkSync(sourcePath(row.uploadedOriginal));}catch{}}});res.json({added,skipped,batch:publicBatch(batch,req.user.email)});
+  rows.forEach(r=>{r.applied=true;r.appliedBy=req.user.email;r.appliedAt=Date.now();});batch.drafts=(batch.drafts||[]).filter(d=>d.by!==req.user.email);save();res.once?.('finish',()=>{if(res.statusCode<400){cleanupStaged(rows.map(r=>r.localFile).filter(Boolean));/* Keep retained source PDFs; published received documents and historical originals remain recoverable. */}});res.json({added,skipped,batch:publicBatch(batch,req.user.email)});
  }));
  app.use('/finance/v5/imports',router);
 };

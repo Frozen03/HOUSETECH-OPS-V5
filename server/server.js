@@ -21,7 +21,7 @@ const testRole=require('./test-role');
 const teamPolicy=require('./team-access');
 const teamPlan=require('./team-plan');
 const {journalDay,workTimestamp,validDate}=require('./journal-date');
-const { contractor, noLeave, prepareJournalMaterials,materialPermissions } = require('./worker-policy');
+const { contractor, noLeave, prepareJournalMaterials,materialPermissions,inventoryPermission } = require('./worker-policy');
 const durable = require('./v5-storage');
 const thumbnails = require('./thumbnails');
 const app = express();
@@ -1367,11 +1367,12 @@ app.get("/materials/stock", authRequired, (req, res) => {
   require('./paging').send(req,res,list,{categories:[...new Set(materials.map(m=>m.category||'Ostalo'))]});
 });
 
-// Inventory is restricted to Owner/CEO and records adjustments in the existing stock ledger.
-app.get('/materials/inventory',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
+// Inventory counts are allowed for operational roles and recorded in the stock ledger.
+const inventoryAccess=(req,res,next)=>inventoryPermission(req.user)&&!isTvOnly(req.user)?next():res.status(403).json({error:'Ni dovoljenja za inventuro.'});
+app.get('/materials/inventory',authRequired,inventoryAccess,(req,res)=>{
   res.json(materials.map(m=>({id:m.id,name:m.name,uom:m.uom,category:m.category,qty:Number(m.qty||0)})).sort((a,b)=>a.name.localeCompare(b.name,'sl')));
 });
-app.post('/materials/inventory',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
+app.post('/materials/inventory',authRequired,inventoryAccess,(req,res)=>{
   const rows=req.body?.rows;if(req.body?.confirmed!==true||!Array.isArray(rows)||!rows.length||rows.length>500||new Set(rows.map(r=>r.id)).size!==rows.length)return res.status(400).json({error:'Izberi in potrdi od 1 do 500 preštetih artiklov.'});
   const changes=[];for(const row of rows){const m=materials.find(x=>x.id===row.id);if(!m||typeof row.counted!=='number'||!Number.isFinite(row.counted)||row.counted<0||typeof row.expectedQty!=='number'||Number(m.qty||0)!==row.expectedQty)return res.status(409).json({error:'Zaloga ali artikel se je spremenil oziroma količina ni veljavna. Ponovno odpri inventuro.'});changes.push({m,counted:row.counted});}
   const batchId=crypto.randomUUID();for(const {m,counted}of changes){const delta=counted-Number(m.qty||0);applyQtyDelta(m,delta,{type:'inventory',by:req.user.email,reason:'Potrjena inventura',source:{type:'inventory',batchId}});}
@@ -3367,9 +3368,13 @@ app.delete('/finance/docs/:id', authRequired, financeAccess, (req,res,next)=>wit
   if(isTvOnly(req.user)) return res.status(403).json({error:'TV_READ_ONLY'});
   const existing=(finDocs||[]).find(doc=>String(doc.id)===String(req.params.id));
   if(!existing) return res.status(404).json({error:'Dokument ne obstaja'});
-  if(existing.importedOriginal||documentCheck.isImmutableDocument(existing)) return res.status(409).json({error:'Izdanega ali arhiviranega dokumenta ni dovoljeno brisati.'});
+  if(!req.user.roles.some(r=>['Owner','CEO'].includes(r)))return res.status(403).json({error:'Brisanje osnutka lahko potrdi samo Owner ali CEO.'});
+  if(existing.importedOriginal||documentCheck.isImmutableDocument(existing)||!finDocDraft(existing)) return res.status(409).json({error:'Izdanega ali arhiviranega dokumenta ni dovoljeno brisati. Uporabi ustrezen popravek oziroma dobropis.'});
+  if(req.body?.confirmation!=='IZBRIŠI OSNUTEK')return res.status(400).json({error:'Potrdi brisanje osnutka.'});
+  if(finDocs.some(d=>d.id!==existing.id&&[d.sourceDocId,d.parentDocId,d.convertedFrom,...(d.advanceDocIds||[])].includes(existing.id)))return res.status(409).json({error:'Osnutek je povezan z drugim dokumentom.'});
   finDocs=(finDocs||[]).filter(doc=>String(doc.id)!==String(req.params.id));
   saveFinDocs();
+  logFinance('delete_draft',{by:req.user.email,id:existing.id});
   res.json({ok:true,id:req.params.id});
 }).catch(next));
 app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanceWrite(async()=>{
@@ -3602,7 +3607,7 @@ function isoDateFromInvoice(v){
 function numSI(v){return parseMoneySI(v);}
 function extractInvoiceText(text){
   const t=String(text||"").replace(/\r/g,"\n"); const lines=t.split(/\n+/).map(x=>x.trim()).filter(Boolean);
-  const vat=(t.match(/\bSI\s?\d{8}\b/i)||[])[0]?.replace(/\s/g,"").toUpperCase()||"";
+  const own=String(finSettings.companyVat||'').replace(/\D/g,'');const candidates=[...new Set([...t.matchAll(/\bSI\s?\d{8}\b/gi)].map(m=>m[0].replace(/\s/g,'').toUpperCase()).filter(v=>v.slice(2)!==own))];const vat=candidates.length===1?candidates[0]:'';
   const iban=(t.match(/\bSI56\s?(?:\d[ -]?){15}\b/i)||t.match(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/i)||[])[0]?.replace(/\s/g,"")||"";
   const ref=(t.match(/(?:sklic|referenca|reference)\s*[:\-]?\s*((?:SI\d{2}\s*)?[0-9\- ]{5,})/i)||[])[1]?.trim()||"";
   const no=(t.match(/(?:št(?:evilka)?\.?\s*(?:računa)?|račun\s*(?:št\.?|no\.?|number)?|invoice\s*(?:no\.?|number)?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/_\-.]{2,})/i)||[])[1]||"";
@@ -3610,9 +3615,9 @@ function extractInvoiceText(text){
   const dateRaw=(t.match(/(?:datum\s*(?:računa|izdaje)?|izdano|invoice\s*date)\s*[:\-]?\s*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{4})/i)||[])[1]||"";
   const amountMatches=[...t.matchAll(/(?:za\s*plačilo|skupaj\s*z\s*ddv|skupaj|total|amount\s*due)\s*[:\-]?\s*(?:EUR|€)?\s*([0-9. ]+,[0-9]{2})/gi)].map(m=>numSI(m[1]));
   const vatMatches=[...t.matchAll(/(?:ddv|vat)[^\n]{0,30}?([0-9. ]+,[0-9]{2})/gi)].map(m=>numSI(m[1]));
-  const amount=amountMatches.length?Math.max(...amountMatches):0; const vatAmount=vatMatches.length?vatMatches[vatMatches.length-1]:0;
-  let supplier=lines.slice(0,10).find(x=>x.length>2 && !/račun|invoice|datum|stran|page|www\.|@|SI\d{8}/i.test(x))||"";
-  return {supplier,vatId:vat,no,date:isoDateFromInvoice(dateRaw),dueDate:isoDateFromInvoice(dueRaw),amount,vatAmount,net:amount&&vatAmount?Math.max(0,amount-vatAmount):0,iban,reference:ref};
+  const amount=amountMatches.length?Math.max(...amountMatches):null; const vatAmount=vatMatches.length?vatMatches[vatMatches.length-1]:null;
+  let supplier=lines.slice(0,10).find(x=>x.length>2 && /[a-zčšž]{2}/i.test(x) && !/račun|invoice|datum|stran|page|www\.|@|SI\d{8}/i.test(x))||"";
+  return {supplier,vatId:vat,no,date:isoDateFromInvoice(dateRaw),dueDate:isoDateFromInvoice(dueRaw),amount,vatAmount,net:amount!==null&&vatAmount!==null?Math.max(0,amount-vatAmount):null,iban,reference:ref};
 }
 app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUpload.single("invoice"), async (req,res)=>{
   if(!req.file) return res.status(400).json({error:"PDF_REQUIRED"});
@@ -3630,6 +3635,14 @@ app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUp
 });
 
 app.get("/finance/received", authRequired, financeAccess, (req,res)=> res.json(finReceived || []));
+app.patch('/finance/received/:id/payment',authRequired,financeAccess,(req,res)=>{
+  const row=finReceived.find(r=>String(r.id)===req.params.id);if(!row)return res.status(404).json({error:'Račun ne obstaja.'});
+  if(/stornirano|cancelled/i.test(String(row.status)))return res.status(409).json({error:'Storniranega računa ni mogoče označiti kot plačanega.'});
+  if(/plačano|paid|poravnano/i.test(String(row.status)))return res.status(409).json({error:'Račun je že plačan. Osveži seznam.'});
+  const date=req.body?.paidDate,today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana'}).format(new Date());
+  if(!require('./journal-date').validDate(date)||date>today)return res.status(400).json({error:'Vnesi veljaven dejanski datum plačila.'});
+  row.status='Plačano';row.paidDate=date;row.paidAt=date;saveFinReceived();logFinance('received_payment',{by:req.user.email,id:row.id,date});res.json(row);
+});
 app.put("/finance/received", authRequired, financeAccess, (req,res)=>{
   if(!Array.isArray(req.body))return res.status(400).json({error:'Pričakovan seznam računov.'});
   for(const r of req.body){const old=finReceived.find(x=>x.id===r.id);if(r.supplier&&(r.category||r.projectId))rememberRule({type:'supplier-mapping',from:r.supplier,to:r.category||r.projectId,supplier:r.supplier,category:r.category||'',projectId:r.projectId||''},req.user.email);const original=old?.no||r.recognizedInvoiceNo;if(original&&original!==r.no)rememberRule({type:'invoice-correction',from:original,to:r.no,supplier:r.supplier},req.user.email);}
@@ -4102,7 +4115,6 @@ require('./v5-routes')(app,{
   analyzeIncoming:async(file)=>{
     const text=await imports.documentText(file);if(!text.trim())throw new Error('Dokument nima besedila. Skeniran račun potrebuje OCR.');
     let data=extractInvoiceText(text);
-    if(!data.amount)data.amount=null;if(!data.net)data.net=null;if(!data.vatAmount)data.vatAmount=null;
     if(/\b(?:USD|GBP|CHF)\b/.test(text))throw new Error('Račun ni jasno v EUR. Uvoz drugih valut zahteva ločeno obravnavo.');
     return {...data,status:'Za pregled'};
   },

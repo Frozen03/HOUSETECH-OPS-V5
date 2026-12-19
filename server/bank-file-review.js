@@ -12,7 +12,7 @@ async function analyze(file,fallback){
   const parsed=require('./bank-camt').parseCamt(fs.readFileSync(file.path,'utf8'));
   return bank.collect(parsed.transactions,parsed.accounts,file.originalname,fallback);
  }
- if(ext==='.pdf')throw new Error('Splošen PDF bančni izpisek nima zanesljivo določene strukture. Izvozi camt.053, CSV ali Excel; nobena transakcija ni ugibana.');
+ if(ext==='.pdf'){const parsed=require('./bank-dh-pdf').parse(await require('./pdf-layout').read(file));return bank.collect(parsed.transactions,parsed.accounts,file.originalname,fallback);}
  if(!require('./upload-policy.cjs').checkUpload(file).ok)throw new Error('Vsebina datoteke ne ustreza formatu izpiska.');
  const imports=require('./import-core'),transactions=ext==='.csv'?imports.csvTransactions(fs.readFileSync(file.path,'utf8')):imports.spreadsheetTransactions(file);
  return bank.collect(transactions,[],file.originalname,fallback);

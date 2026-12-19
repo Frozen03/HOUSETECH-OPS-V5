@@ -258,8 +258,8 @@ input[type="checkbox"]:checked::after{
 .team-plan-range label,.team-plan-note span,.project-schedule-fields label{display:block;margin:0 0 .35rem;font-size:.85rem;font-weight:600}
 .team-plan-keep{display:flex;align-items:center;gap:.6rem;font-size:.9rem;font-weight:600}
 .team-plan-projects-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.85rem;font-weight:650}
-.team-plan-project-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.45rem;max-height:280px;overflow:auto;padding:.45rem;border:1px solid var(--border);border-radius:.75rem;background:var(--panel)}
-.team-plan-project{display:grid;gap:.2rem;min-width:0}
+.team-plan-project-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:.65rem;max-height:440px;overflow:auto;padding:.4rem;border-radius:.75rem;background:var(--panel)}
+.team-plan-project{display:grid;gap:.6rem;min-width:0;padding:.8rem;border:1px solid var(--border);background:var(--card);border-radius:12px}.team-plan-project:has(input[type=checkbox]:checked){border-color:#3b82f6;box-shadow:inset 0 0 0 1px #3b82f6}.team-plan-project>label:first-child{align-items:flex-start;font-weight:650}.team-plan-project input[type=checkbox]{width:20px;height:20px;min-height:20px;flex-shrink:0;margin-top:2px}.team-plan-project .team-plan-crew{border-top:1px solid var(--border);padding-top:.45rem;margin-top:auto}.team-plan-project .team-plan-crew input{width:4.75rem;text-align:center}
 .team-plan-project-list label{display:flex;align-items:center;gap:.45rem;min-height:36px;min-width:0;font-size:.85rem;font-weight:500}
 .team-plan-crew{justify-content:space-between;font-size:.75rem}
 .team-plan-crew input{width:4.5rem;min-height:32px}
@@ -1803,6 +1803,7 @@ let materialsCatalog = {}; let materials = [];
 
 const isOwner = () => (me?.roles||[]).includes('Owner');
 const isAccountant = () => (me?.roles||[]).includes('racunovodja');
+const canInventory = () => !isTvKioskUser(me)&&!(me?.roles||[]).some(r=>['racunovodja','računovodja','sp','s.p.'].includes(r))&&(me?.roles||[]).some(r=>['Owner','CEO','vodja','Admin','admin','zaposlen','student','študent'].includes(r));
 const canApproveLeaves = () => isOwnerOrCeo()||!!me?.canApproveLeaves;
 const isOwnerOrCeo = () => (me?.roles||[]).some(r => r==='Owner' || r==='CEO');
 const isOwnerCeoVodja = () => isOwnerOrCeo()||!!me?.canLeadTeam;
@@ -2061,11 +2062,12 @@ async function showNfcPendingModalIfAny(){
   renderNfcPendingModal(Array.isArray(pending) ? pending : []);
 }
 
+let nfcJournalEvents=[];
 function renderNfcPendingModal(items){
   const modal = document.getElementById('nfcPendingModal');
   const list = document.getElementById('nfcPendingList');
   if(!modal || !list) return;
-  const pending = (items || []).filter(x => x?.material);
+  const pending = (items || []).filter(x => x?.material);nfcJournalEvents=pending;
   if(!pending.length){ modal.classList.add('hidden'); document.body.classList.remove('overflow-hidden'); return; }
   document.body.classList.add('overflow-hidden');
   modal.classList.remove('hidden');
@@ -2087,11 +2089,36 @@ function renderNfcPendingModal(items){
         <div class="grid grid-cols-2 gap-2 mt-3">
           <button class="btn btn-primary w-full" onclick="confirmNfcPending('${ev.id}', ${qty})"><i class="fas fa-check"></i> Potrdi odvzem</button>
           <button class="btn btn-outline w-full" onclick="cancelNfcPending('${ev.id}')"><i class="fas fa-ban"></i> Nisem vzel</button>
+          <button class="btn btn-outline w-full col-span-2" onclick="openNfcJournalChoice('${ev.id}')"><i class="fas fa-book"></i> Dodaj v dnevnik</button>
+          <div class="col-span-2 hidden space-y-2" id="nfcJournal_${ev.id}"><label>Projekt<select data-nfc-project></select></label><label>Objekt<select data-nfc-object></select></label><button class="btn btn-primary w-full" onclick="nfcToJournal('${ev.id}',this)">Odpri dnevnik</button></div>
         </div>
       </div>`;
   }).join('');
 }
 
+function openNfcJournalChoice(id){
+ const box=document.getElementById('nfcJournal_'+id),project=box?.querySelector('[data-nfc-project]'),object=box?.querySelector('[data-nfc-object]');if(!box)return;
+ box.classList.remove('hidden');fillProjectChoices(project,'Izberi projekt');project.value=document.getElementById('logProject')?.value||'';
+ const refresh=()=>{object.replaceChildren(new Option('Brez objekta',''));for(const o of projectObjects(project.value))object.add(new Option(o.name,o.id));const selected=selectedObjectIds('log');if(project.value===document.getElementById('logProject')?.value&&selected.length===1)object.value=selected[0];};
+ project.onchange=refresh;refresh();project.focus();
+}
+async function nfcToJournal(id,button){
+ const ev=nfcJournalEvents.find(e=>e.id===id),box=document.getElementById('nfcJournal_'+id),pid=box?.querySelector('[data-nfc-project]').value,oid=box?.querySelector('[data-nfc-object]').value||'',qty=Number(document.getElementById('nfcQty_'+id)?.value);
+ if(!ev||!pid)return toast('Izberi projekt.',true);if(!Number.isFinite(qty)||qty<=0)return toast('Vnesi količino, ki jo želiš dodati v dnevnik.',true);
+ const selector=document.getElementById('logProject'),same=selector.value===pid,draft=editingLogId||Object.values(logObjectData).some(e=>(e.activity||'').trim()||(e.materials||[]).some(m=>(m.name||'').trim()));
+ if(!same&&draft&&!confirm('Nedokončani dnevnik je za drug projekt. Ga zamenjam?'))return;
+ if(same&&!oid&&selectedObjectIds('log').length)return toast('Izberi objekt iz odprtega dnevnika, da se obstoječi vnosi ohranijo.',true);
+ button.disabled=true;
+ try{
+  // Do not deduct stock here: saving the journal records the material movement.
+  await fetchJSON('/materials/nfc/confirm',{method:'POST',body:{pendingId:id,cancel:true}});
+  if(!same){resetLogForm();selector.value=pid;selector.dispatchEvent(new Event('change',{bubbles:true}));}
+  if(oid){const selected=[...new Set([...selectedObjectIds('log'),oid])];renderObjectPicker('log',pid,selected);}
+  const entry=logObjectData[oid]||=freshObjEntry();entry.materials=entry.materials.filter(m=>m.name||m.qty);entry.materials.push({name:ev.material.name,qty:String(qty),uom:ev.material.uom||'kos',materialId:ev.material.id,ownership:'company'});
+  await showNfcPendingModalIfAny();selectTab('jobs');syncObjectEntryCards('log');
+  document.getElementById('logObjectEntries')?.scrollIntoView({behavior:'smooth',block:'start'});toast('Material je dodan v dnevnik. Dopolni delo in shrani dnevnik.');
+ }catch(error){toast(error.message,true);}finally{button.disabled=false;}
+}
 async function confirmNfcPending(pendingId, currentQty){
   const qty = parseFloat(document.getElementById(`nfcQty_${pendingId}`)?.value || '0');
   const reason = document.getElementById(`nfcReason_${pendingId}`)?.value || '';
@@ -2489,7 +2516,7 @@ function applyRoleUI(){
   document.getElementById('matOutBtn')?.classList.toggle('hidden', !window.__canMatAddRemove);
   document.getElementById('matEditBtn')?.classList.toggle('hidden', !window.__canMatEdit);
   document.getElementById('matTxBtn')?.classList.toggle('hidden', !window.__canMatTx);
-  document.getElementById('matInventoryBtn')?.classList.toggle('hidden', !isOwnerOrCeo());
+  document.getElementById('matInventoryBtn')?.classList.toggle('hidden', !canInventory());
 
 
   // Accountant mode: pokaži samo Finance + Poročila (in skrij operativne module)
@@ -3720,16 +3747,26 @@ async function adminReload(){
 }
 
 document.getElementById('matInventoryBtn')?.addEventListener('click',async()=>{
- if(!isOwnerOrCeo())return;
+ if(!canInventory())return;
  const button=document.getElementById('matInventoryBtn');button.disabled=true;
  try{
   const rows=await fetchJSON('/materials/inventory'),counts=new Map();
   const dialog=document.createElement('dialog');dialog.className='project-edit-dialog';dialog.style.cssText='max-width:min(900px,96vw);width:100%;max-height:90vh;overflow:auto;color:var(--text);background:var(--card);padding:1.2rem';
-  dialog.innerHTML='<h2 class="text-lg font-bold">Inventura zaloge</h2><p>Vnesi samo fizično preštete količine. Prazne postavke ostanejo nespremenjene.</p><input type="search" placeholder="Išči artikel" aria-label="Išči artikel v inventuri"><div data-inventory-list style="max-height:55vh;overflow:auto"></div><p data-inventory-status role="status"></p><div class="flex gap-2"><button type="button" class="btn btn-outline" data-inventory-close>Zapri</button><button type="button" class="btn btn-primary" data-inventory-save>Potrdi inventuro</button></div>';
+  dialog.innerHTML='<h2 class="text-lg font-bold">Inventura zaloge</h2><p>Vnesi samo fizično preštete količine. Prazne postavke ostanejo nespremenjene.</p><div class="flex flex-wrap gap-2 my-3"><input type="search" placeholder="Išči artikel" aria-label="Išči artikel v inventuri"><button type="button" class="btn btn-outline" data-inventory-nfc><i class="fas fa-wifi"></i> Skeniraj NFC</button><button type="button" class="btn btn-outline" data-inventory-all>Vsi artikli</button></div><div data-inventory-list style="max-height:55vh;overflow:auto"></div><p data-inventory-status role="status"></p><div class="flex gap-2"><button type="button" class="btn btn-outline" data-inventory-close>Zapri</button><button type="button" class="btn btn-primary" data-inventory-save>Potrdi inventuro</button></div>';
   document.body.appendChild(dialog);const list=dialog.querySelector('[data-inventory-list]'),search=dialog.querySelector('input'),status=dialog.querySelector('[data-inventory-status]');
-  const render=()=>{const q=search.value.toLowerCase();list.replaceChildren();for(const r of rows.filter(r=>[r.name,r.category].join(' ').toLowerCase().includes(q))){const label=document.createElement('label');label.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,120px);gap:10px;padding:8px;border-bottom:1px solid var(--border);align-items:center';const name=document.createElement('span');name.textContent=r.name+' · Evidenčno: '+r.qty+' '+r.uom;const input=document.createElement('input');input.type='number';input.min='0';input.step='any';input.placeholder='Prešteto';input.value=counts.get(r.id)??'';input.oninput=()=>{if(input.value==='')counts.delete(r.id);else counts.set(r.id,input.value);status.textContent='Preštetih: '+counts.size;};label.append(name,input);list.append(label);}};
-  search.oninput=render;render();
-  dialog.querySelector('[data-inventory-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  let selectedId='',scanAbort=null;const render=()=>{const q=search.value.toLowerCase();list.replaceChildren();for(const r of rows.filter(r=>selectedId?r.id===selectedId:[r.name,r.category].join(' ').toLowerCase().includes(q))){const label=document.createElement('label');label.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,120px);gap:10px;padding:8px;border-bottom:1px solid var(--border);align-items:center';const name=document.createElement('span');name.textContent=r.name+' · Evidenčno: '+r.qty+' '+r.uom;const input=document.createElement('input');input.type='number';input.min='0';input.step='any';input.placeholder='Prešteto';input.value=counts.get(r.id)??'';input.oninput=()=>{if(input.value==='')counts.delete(r.id);else counts.set(r.id,input.value);status.textContent='Preštetih: '+counts.size;};label.append(name,input);list.append(label);}};
+  search.oninput=()=>{selectedId='';render();};render();
+  dialog.querySelector('[data-inventory-all]').onclick=()=>{selectedId='';search.value='';render();};
+  dialog.querySelector('[data-inventory-nfc]').onclick=async e=>{
+   if(!('NDEFReader' in window)){status.textContent='Ta brskalnik ne podpira branja NFC znotraj strani. Uporabi Android Chrome ali ročno iskanje.';return;}
+   if(scanAbort){scanAbort.abort();scanAbort=null;e.currentTarget.textContent='Skeniraj NFC';status.textContent='Skeniranje ustavljeno.';return;}
+   const scanButton=e.currentTarget,controller=new AbortController();scanAbort=controller;
+   try{const reader=new NDEFReader();await reader.scan({signal:controller.signal});scanButton.textContent='Ustavi NFC';status.textContent='Prisloni telefon k oznaki materiala.';
+    reader.onreading=event=>{for(const r of event.message.records){if(r.recordType!=='url'||!r.data)continue;try{const url=new URL(new TextDecoder().decode(r.data));if(url.origin!==location.origin)continue;const match=url.pathname.match(/^\/nfc\/material\/([^/]+)$/);if(!match)continue;const id=decodeURIComponent(match[1]),material=rows.find(m=>m.id===id);if(!material){status.textContent='Artikel ni v inventuri.';return;}selectedId=id;search.value=material.name;render();list.querySelector('input')?.focus();status.textContent='Najden artikel. Vnesi fizično prešteto količino.';return;}catch{}}status.textContent='Oznaka ni veljavna NFC povezava materiala.';};
+    reader.onreadingerror=()=>{status.textContent='Oznake ni mogoče prebrati. Poskusi ponovno.';};
+   }catch(error){scanAbort=null;scanButton.textContent='Skeniraj NFC';status.textContent='NFC ni dosegljiv ali dovoljen. Uporabi ročno iskanje.';}
+  };
+  dialog.querySelector('[data-inventory-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{scanAbort?.abort();dialog.remove();},{once:true});
   dialog.querySelector('[data-inventory-save]').onclick=async e=>{const save=e.currentTarget,selected=rows.filter(r=>counts.has(r.id)).map(r=>({id:r.id,expectedQty:r.qty,counted:Number(counts.get(r.id))}));if(!selected.length||selected.some(r=>!Number.isFinite(r.counted)||r.counted<0)){status.textContent='Vnesi veljavne količine.';return;}if(!confirm('Potrdi fizično stanje '+selected.length+' artiklov? Spremembe bodo zapisane v zgodovino zaloge.'))return;save.disabled=true;try{const result=await fetchJSON('/materials/inventory',{method:'POST',body:{rows:selected,confirmed:true}});dialog.close();await renderMaterialPanel();toast('Inventura potrjena: '+result.checked+' artiklov.');}catch(error){status.textContent=error.message;}finally{save.disabled=false;}};
   dialog.showModal();
  }catch(e){toast(e.message,true);}finally{button.disabled=false;}
