@@ -104,7 +104,7 @@ module.exports=function(app,c){
    const selected=rows.map(r=>({...r,name:String(edits[r.id]?.name??r.name).trim(),uom:String(edits[r.id]?.uom??r.uom).trim(),kind:String(edits[r.id]?.kind??r.kind),proposedPrice:edits[r.id]?.proposedPrice??r.proposedPrice}));
    for(const r of selected)assertReview('catalog',r,validDate);
    for(const r of selected)if(!r.name||!r.uom||r.proposedPrice==null||r.proposedPrice===''||!Number.isFinite(Number(r.proposedPrice))||Number(r.proposedPrice)<0||!['MATERIAL','STORITVE','DELO','MERITVE','PROGRAMIRANJE','PREVOZ','OSTALO'].includes(r.kind))throw new Error('Preveri naziv, enoto, vrsto in ceno vsake postavke.');
-   added=c.applyCatalog(selected,req.user.email).published;
+   added=c.applyCatalog(require('./catalog-review-core').validatePublication(selected,c.catalog().items),req.user.email).published;
   }
   rows.forEach(r=>{r.applied=true;});save();res.once?.('finish',()=>{if(res.statusCode<400)cleanupStaged(rows.map(r=>r.localFile).filter(Boolean));});res.json({added,skipped,batch:publicBatch(batch)});
  }));

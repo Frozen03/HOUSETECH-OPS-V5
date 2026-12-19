@@ -1,11 +1,13 @@
 'use strict';
 // Shared review rules: missing values must never silently become zero.
-const present=v=>v!==null&&v!==undefined&&String(v).trim()!=='';
-const numeric=v=>present(v)&&Number.isFinite(Number(v));
+const present=v=>typeof v==='string'?v.trim()!=='':typeof v==='number'&&Number.isFinite(v);
+const numeric=v=>typeof v==='number'?Number.isFinite(v):typeof v==='string'&&/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(v.trim())&&Number.isFinite(Number(v));
 function review(kind,row,validDate){
+ row=row&&typeof row==='object'&&!Array.isArray(row)?row:{};
  const issues=[];
  const add=(field,message)=>issues.push({field,message,severity:'error'});
  const required=k=>{if(!present(row[k]))add(k,'Obvezen podatek.');};
+ const positive=k=>{if(!numeric(row[k])||Number(row[k])<=0)add(k,'Vnesi veljavno pozitivno količino ali znesek.');};
  const nonnegative=k=>{if(!numeric(row[k])||Number(row[k])<0)add(k,'Vnesi veljaven nenegativen znesek.');};
  if(kind==='received'){
   ['supplier','no'].forEach(required);
@@ -16,6 +18,16 @@ function review(kind,row,validDate){
  }else if(kind==='catalog'){
   ['name','uom'].forEach(required);nonnegative('proposedPrice');
   if(!['MATERIAL','STORITVE','DELO','MERITVE','PROGRAMIRANJE','PREVOZ','OSTALO'].includes(row.kind))add('kind','Neveljavna vrsta postavke.');
+ }else if(kind==='document-line'||kind==='pzi'||kind==='material'){
+  if(!present(row.name)&&!present(row.description))add('name','Manjka naziv postavke.');
+  required('uom');positive('qty');
+  if(kind!=='material')nonnegative('price');
+ }else if(kind==='bank'){
+  if(!validDate(row.date))add('date','Neveljaven datum transakcije.');
+  positive('amount');if(!['in','out'].includes(row.type))add('type','Izberi priliv ali odliv.');
+  if(typeof row.currency!=='string'||! /^[A-Z]{3}$/.test(row.currency))add('currency','Neveljavna valuta.');
+ }else if(kind==='settlement'){
+  required('description');positive('qty');nonnegative('price');
  }else if(kind==='customers'){
   required('name');if(present(row.email)&&!/^\S+@\S+\.\S+$/.test(row.email))add('email','Neveljaven e-poštni naslov.');
  }else add('kind','Nepodprta vrsta pregleda.');
@@ -52,4 +64,4 @@ function reviewWithLegal(kind,row,validDate,legalOptions){
  const requiresReview=issues.length>0||advisory.requiresReview!==false||advisory.canIssue!==true||advisory.ok!==true;
  return Object.freeze({ok:!requiresReview,issues,advisory,requiresReview,source:advisory.source,excerpt:advisory.excerpt,uncertainty});
 }
-module.exports={review,assertReview,reviewWithLegal};
+module.exports={review,assertReview,reviewWithLegal,present,numeric};

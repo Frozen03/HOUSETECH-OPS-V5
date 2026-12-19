@@ -31,17 +31,7 @@ async function extract(file){
  }
  return rows;
 }
-function catalogProposal(rows,current){
- const groups=new Map();for(const r of rows){const key=core.norm(r.name)+'|'+r.uom+'|'+r.kind;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
- return [...groups.values()].map(group=>{
-  const authoritative=group.filter(r=>r.referenceCatalog),source=authoritative.at(-1)||group.at(-1),matches=current.filter(c=>core.norm(c.name)===core.norm(source.name)&&core.unit(c.uom)===source.uom&&c.kind===source.kind);
-  return {...source,id:require('crypto').randomUUID(),existingId:matches.length===1?matches[0].id:null,proposedPrice:source.price,
-   selected:false,confirmed:false,sourceType:authoritative.length?'reference-list':'historical-sale',
-   variants:[...new Set(group.map(r=>r.name))],history:group.map(r=>({...r,discountedPrice:r.price==null?null:Math.round(r.price*(1-r.discount/100)*10000)/10000})),
-   needsReview:matches.length>1||!authoritative.length||new Set(authoritative.map(r=>r.price)).size>1,
-   note:authoritative.length?'Predlog iz izrecnega cenika v Excelu; ohranjena cena pred popustom.':'Zgodovinska prodajna cena; preveri veljavnost, popust in opis.'};
- });
-}
+const {catalogProposal}=require('./catalog-review-core');
 function previewDocument(document){
  return require('./legal/document-check').checkDocument(document,{purpose:'preview'});
 }
