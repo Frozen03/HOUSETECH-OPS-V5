@@ -3041,19 +3041,25 @@ async function reconcileClientSession(){
   clearClientSession();
   return null;
 }
+let sessionReloadPending=false;
+function reloadSessionOnce(){
+  if(sessionReloadPending) return;
+  sessionReloadPending=true;
+  location.reload();
+}
 function onSessionStorage(e){
-  if(!e||(e.key!=='jwt'&&e.key!=='me'&&e.key!=='finance_token')) return;
+  // Finance 2FA is independent of the Evidenca login. Its token is read per request.
+  if(!e||(e.key!=='jwt'&&e.key!=='me')) return;
   if(e.key==='jwt'){
     const before=jwtSubject(e.oldValue||''), after=jwtSubject(e.newValue||'');
     if((before||after)&&before===after) return;
     if(!before&&!after&&(e.oldValue||'')===(e.newValue||'')) return;
-  }else if(e.key==='me'){
-    if(sessionRecord(e.oldValue)===sessionRecord(e.newValue)) return;
-  }else if((e.oldValue||'')===(e.newValue||'')) return;
-  location.reload();
+  }else if(sessionRecord(e.oldValue)===sessionRecord(e.newValue)) return;
+  // A single account switch updates several storage keys: navigate only once.
+  reloadSessionOnce();
 }
 function onSessionPageShow(e){
-  if (e.persisted) location.reload();
+  if (e.persisted) { sessionReloadPending=false; reloadSessionOnce(); }
 }
 async function loadBootstrapData(){
   try{await reconcileClientSession();}catch(e){}

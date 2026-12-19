@@ -178,7 +178,14 @@ function middleware(req,res,next){
  if(['GET','HEAD'].includes(req.method)&&(req.path==='/'||/^\/(?:vendor|img|docflow|uploads)\//.test(req.path)||/^\/[^/]+\.(?:js|css|html|svg|ico)$/.test(req.path)))return next();
  // Serialize reads too: no request may observe a not-yet-committed in-memory mutation.
  const prior=chain;let release;chain=new Promise(resolve=>release=resolve);
+ // A browser may cancel a request while it waits for an earlier request.
+ // Keep its place in the chain, but do not enter a handler after its socket closed.
+ let closedWhileWaiting=false;
+ const markClosed=()=>{closedWhileWaiting=true;};
+ res.once('close',markClosed);
  prior.then(()=>{
+  res.removeListener('close',markClosed);
+  if(closedWhileWaiting||res.destroyed||res.writableEnded||req.aborted){release();return;}
   if(failed||superseded){release();return blocked(res,'Zapis v bazo ni uspel. Potreben je ponovni zagon.');}
   const batch=new Map(),end=res.end.bind(res);let ending=false,released=false,aborted=false;
   const done=()=>{if(!released){released=true;release();}};
