@@ -1,0 +1,251 @@
+'use strict';
+
+// Opt-in integration audit. Only use the temporary instance started by this file.
+// Run with node --test scripts/audit-sandbox.cjs after installing Playwright Chromium.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const { once } = require('node:events');
+const { spawn } = require('node:child_process');
+const { randomBytes, randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+const { chromium, request } = require('playwright');
+const sandbox = require('./sandbox-init.cjs');
+
+const roles = { owner: 'Owner', ceo: 'CEO', lead: 'vodja', worker: 'zaposlen',
+  student: 'študent', accountant: 'računovodja', contractor: 'sp', tv: 'TV zaslon' };
+const email = key => key + '@example.invalid';
+let dir, server, origin, browser;
+
+before(async () => {
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ops-audit-'));
+  const listener = net.createServer().listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  origin = 'http://127.0.0.1:' + port;
+  const env = {
+    PATH: process.env.PATH, NODE_ENV: 'test', PORT: String(port), PUBLIC_URL: origin,
+    DATA_BACKEND: 'local-json', DATA_DIR: dir, DATABASE_URL: '', DATABASE_IMPORT_LOCAL: 'false',
+    HT_SANDBOX: 'true', HT_SANDBOX_OWNER_NAME: 'Owner', RENDER_SERVICE_NAME: 'local-audit',
+    HT_PROD_DB_HOST: 'unused.invalid', HT_PROD_GOOGLE_CLIENT_ID: 'unused.invalid',
+    JWT_SECRET: randomBytes(48).toString('hex'), HT_PROD_JWT_SHA256: randomBytes(32).toString('hex'),
+    GOOGLE_CLIENT_ID: '', GROQ_API_KEY: '', ONEDRIVE_CLIENT_ID: '', ONEDRIVE_CLIENT_SECRET: '',
+    ONEDRIVE_REFRESH_TOKEN: ''
+  };
+  const marker = await sandbox.run({ env, dataDir: dir });
+  const users = Object.fromEntries(Object.entries(roles).map(([key, role]) =>
+    [email(key), { name: key, roles: [role], authVersion: 0 }]));
+  await fs.writeFile(path.join(dir, 'users.json'), JSON.stringify(users));
+  server = spawn(process.execPath, ['server/start.cjs'], {
+    cwd: path.resolve(__dirname, '..'), env, stdio: 'ignore'
+  });
+  for (let attempt = 0; attempt < 120; attempt++) {
+    assert.equal(server.exitCode, null, 'Local sandbox exited before startup');
+    const res = await fetch(origin + '/sandbox/version', {
+      redirect: 'error', signal: AbortSignal.timeout(1000)
+    }).catch(() => null);
+    if (!res) { await delay(100); continue; }
+    assert.equal(res.status, 200);
+    const version = await res.json();
+    assert.equal(version.sandbox, true);
+    assert.equal(version.storage, 'local-json');
+    assert.equal(version.markerCreatedAt, marker.createdAt);
+    return;
+  }
+  throw new Error('Temporary sandbox did not start');
+});
+
+after(async () => {
+  try {
+    await browser?.close();
+  } finally {
+    if (server?.pid && server.exitCode === null && server.signalCode === null) {
+      const closed = once(server, 'exit');
+      server.kill('SIGTERM');
+      const timer = setTimeout(() => server.kill('SIGKILL'), 5000);
+      try { await closed; } finally { clearTimeout(timer); }
+    }
+    if (dir) await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+async function session(t, role) {
+  const api = await request.newContext({ baseURL: origin, timeout: 5000, maxRedirects: 0 });
+  t.after(() => api.dispose());
+  const response = await api.post('/sandbox/switch', { data: { email: email(role) } });
+  assert.equal(response.status(), 200);
+  assert.deepEqual((await response.json()).user.roles, [roles[role]]);
+  return api;
+}
+
+async function newPage(t) {
+  browser ??= await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const context = await browser.newContext({ baseURL: origin, timezoneId: 'Europe/Ljubljana', serviceWorkers: 'block' });
+  t.after(() => context.close());
+  await context.route('**/*', route =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  return page;
+}
+
+async function login(page, role) {
+  await page.goto('/sandbox/login');
+  await page.locator('button[value="' + email(role) + '"]').click();
+  await page.waitForURL(origin + '/');
+  await page.locator('#ht-sandbox-banner').waitFor();
+}
+async function finance(page) {
+  await page.goto('/Finance.html');
+  await page.locator('#appShell').waitFor();
+  await page.locator('#docType option[value=proforma]').waitFor({ state: 'attached' });
+}
+async function selectTab(page, kind) {
+  if (!await page.locator('#docsSub').evaluate(el => el.open)) await page.locator('#docsSub summary').click();
+  await page.locator(kind === 'payroll' ? 'button[data-view=payroll]' : 'button[data-doc-type=' + kind + ']').click();
+}
+async function newQuote(page) {
+  await selectTab(page, 'proforma');
+  await page.locator('.docs-add-btn').click();
+  await page.locator('#builderPlanText').fill('3 m LED trak\nOpcijsko: Napajalnik');
+  await page.locator('#builderPlanBuild').click();
+  await page.locator('#itemsBody [data-item-field=price]').first().waitFor();
+}
+async function plan(api, text) {
+  const result = await api.post('/finance/v5/document-plan', { data: { type: 'proforma', text } });
+  assert.equal(result.status(), 200);
+  const body = await result.json();
+  return { rows: body.items.filter(row => row.type !== 'section'), questions: body.questions };
+}
+
+test('KB-01 / KB-02 • preparation, unknown quantity and alternatives stay distinct', async t => {
+  const api = await session(t, 'owner');
+  const before = await (await api.get('/finance/docs')).json();
+  assert.ok(Array.isArray(before));
+  const invalid = await api.post('/finance/v5/document-plan', { data: { type: 'proforma', text: ' ' } });
+  assert.equal(invalid.status(), 400);
+  for (const text of ['Priprava inštalacije za kamere', 'Priprava za EV polnilnico', 'Žaluzije, montaža']) {
+    const { rows } = await plan(api, text);
+    assert.deepEqual(rows.map(row => row.kind), ['STORITVE']);
+  }
+  for (const text of ['Ajax kamera, model ni določen', 'LED trak, brez dolžine']) {
+    const { rows, questions } = await plan(api, text);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].qty, null);
+    assert.equal(rows[0].price, null);
+    assert.ok(questions.length);
+  }
+  const { rows } = await plan(api, 'KNX ali DALI');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].alternatives.length, 1);
+  assert.deepEqual(await (await api.get('/finance/docs')).json(), before);
+});
+
+test('F4 • two identical inputs require an explicit duplicate warning', async t => {
+  const api = await session(t, 'owner');
+  const { rows, questions } = await plan(api, '2 kos Ajax kamera\n2 kos Ajax kamera');
+  assert.equal(rows.length, 2, 'Never silently drop one of the source lines');
+  assert.match(questions.join(' '), /podvoj|dvojnik|ponovlj|enaki postavki/i);
+});
+
+test('FIN-F4 • edit and reopen one draft without adding optional equipment', async t => {
+  const page = await newPage(t);
+  await login(page, 'owner');
+  await finance(page);
+  await newQuote(page);
+  const field = name => page.locator('#itemsBody [data-item-field=' + name + ']');
+  assert.equal(await field('name').count(), 1);
+  assert.equal(await field('price').inputValue(), '');
+  await field('price').fill('12');
+  await field('qty').fill('4');
+  const saved = page.waitForResponse(r => r.url() === origin + '/finance/docs' && r.request().method() === 'PUT');
+  await page.locator('#saveDraftBtn').click();
+  const response = await saved;
+  assert.equal(response.status(), 200);
+  const docs = await response.json();
+  assert.equal(docs.length, 1);
+  assert.equal(docs[0].status, 'Osnutek');
+  await finance(page);
+  await selectTab(page, 'proforma');
+  await page.locator('#docsBody [data-edit]').click();
+  assert.equal(await field('qty').inputValue(), '4');
+  assert.equal(await field('price').inputValue(), '12');
+});
+
+test('OBR-01 • contextual add distinguishes invoices and settlements', async t => {
+  const page = await newPage(t);
+  await login(page, 'owner');
+  await finance(page);
+  for (const [tab, kind] of [['invoice', 'invoice'], ['settlement', 'internal']]) {
+    await selectTab(page, tab);
+    await page.locator('.docs-add-btn').click();
+    await page.locator('#view-builder.active').waitFor();
+    assert.equal(await page.locator('#docType').inputValue(), kind);
+  }
+});
+
+test('PLA-01 • payroll add does not inherit the previous advance', async t => {
+  const page = await newPage(t);
+  await login(page, 'owner');
+  await finance(page);
+  await selectTab(page, 'advance');
+  await page.locator('.docs-add-btn').click();
+  assert.equal(await page.locator('#docType').inputValue(), 'advance');
+  await selectTab(page, 'payroll');
+  await page.locator('#view-payroll.active').waitFor();
+  await page.locator('.docs-add-btn').click();
+  assert.equal(await page.locator('section.view.active').getAttribute('id'), 'view-payroll');
+});
+
+test('STAB01 • switching users keeps local notes private', async t => {
+  const page = await newPage(t);
+  await login(page, 'owner');
+  await finance(page);
+  await newQuote(page);
+  const marker = randomUUID();
+  await page.locator('#notes').fill(marker);
+  await finance(page);
+  await page.waitForFunction(value => document.querySelector('#notes')?.value === value, marker);
+  await login(page, 'ceo');
+  await finance(page);
+  assert.equal(await page.locator('#userBadge').textContent(), 'ceo');
+  assert.ok(await page.locator('#notes').inputValue() !== marker, 'Previous user draft restored');
+});
+
+test('VEH05 • inventory rejects stale counts without partially applying other rows', async t => {
+  const api = await session(t, 'owner');
+  const ids = [];
+  for (const name of ['Artikel A', 'Artikel B']) {
+    const response = await api.post('/materials/in', { data: { name, qty: 5, uom: 'kos' } });
+    assert.equal(response.status(), 201);
+    ids.push((await response.json()).id);
+  }
+  const route = '/materials/inventory';
+  const rows = ids.map((id, i) => ({ id, counted: 2, expectedQty: 5 + i }));
+  assert.equal((await api.post(route, { data: { confirmed: true, rows } })).status(), 409);
+  const current = await (await api.get(route)).json();
+  assert.deepEqual(ids.map(id => current.find(item => item.id === id).qty), [5, 5]);
+  for (const key of ['accountant', 'contractor', 'tv']) {
+    const restricted = await session(t, key);
+    assert.equal((await restricted.get(route)).status(), 403, key);
+  }
+});
+
+test('NFC01 / NFC02 • only Owner and CEO may prepare the tag', async t => {
+  const owner = await session(t, 'owner');
+  const response = await owner.post('/materials/in', { data: { name: 'Artikel NFC', qty: 1, uom: 'kos' } });
+  assert.equal(response.status(), 201);
+  const id = (await response.json()).id;
+  const mismatches = [];
+  for (const key of Object.keys(roles)) {
+    const api = await session(t, key);
+    const res = await api.get('/materials/' + encodeURIComponent(id) + '/nfc');
+    const expected = ['owner', 'ceo'].includes(key) ? 200 : 403;
+    if (res.status() !== expected) mismatches.push({ key, expected, actual: res.status() });
+  }
+  assert.deepEqual(mismatches, []);
+});
