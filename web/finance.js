@@ -273,7 +273,7 @@
   }
 
   function hydrateSelects(){
-    $("#docType").innerHTML = `<option value="">Izberi dokument …</option>` + DOC_TYPES.map(([v,l])=>`<option value="${v}">${l}</option>`).join("");
+    $("#docType").innerHTML = `<option value="">Izberi dokument …</option>` + DOC_TYPES.map(([v,l])=>`<option value="${v}">${l}</option>`).join("") + `<option value="payslip">Plačilna lista</option>`;
     $("#docFilterType").innerHTML = `<option value="all">Vsi tipi</option>` + DOC_TYPES.map(([v,l])=>`<option value="${v}">${l}</option>`).join("");
     $("#docStatus").innerHTML = STATUSES.map(s=>`<option>${s}</option>`).join("");
     $("#docFilterStatus").innerHTML = `<option value="all">Vsi statusi</option>` + STATUSES.map(s=>`<option>${s}</option>`).join("");
@@ -739,7 +739,7 @@
   }
   const payrollTypes={draft:'Osnutek obračuna plače',payslip:'Plačilna lista',payment:'Plačilni nalog / seznam plačil',tax:'Davčni dokument / REK',support:'Drugo dokazilo za plače'};
   let payrollArchiveVersion=0;
-  async function loadPayrollArchive(){
+  async function loadPayrollArchive({startDraft=false}={}){
     const version=++payrollArchiveVersion,month=$('#payrollMonth').value||currentMonth(),status=$('#payrollArchiveStatus'),list=$('#payrollArchiveList'),form=$('#payrollUploadForm');
     $('#payrollMonth').value=month;form.classList.add('hidden');$('#payrollNewDraft').classList.add('hidden');list.replaceChildren();status.textContent='Nalaganje dokumentov …';
     $('#payrollManagerLink').classList.toggle('hidden',!(me?.roles||[]).some(r=>['Owner','CEO'].includes(r)));
@@ -747,6 +747,7 @@
       form.classList.toggle('hidden',!result.canWrite);$('#payrollNewDraft').classList.toggle('hidden',!result.canWrite);status.textContent=result.documents.length+' dokumentov za izbrani mesec.';
       list.innerHTML=result.documents.map(d=>`<div class="payroll-document"><i class="fa-regular ${d.ext==='.pdf'?'fa-file-pdf':'fa-file-code'}" aria-hidden="true"></i><div><b>${esc(payrollTypes[d.type]||'Plačilni dokument')}</b><small>${esc(d.filename)} · ${esc(new Date(d.createdAt).toLocaleDateString('sl-SI'))}</small></div><button class="btn" data-payroll-download="${esc(d.id)}"><i class="fa-solid fa-download"></i> Prenesi</button></div>`).join('')||'<p class="muted">Za ta mesec ni shranjenih dokumentov.</p>';
       list.querySelectorAll('[data-payroll-download]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const d=result.documents.find(x=>x.id===b.dataset.payrollDownload),headers={Authorization:'Bearer '+accessToken,'X-Finance-Token':financeToken};const response=await fetch('/finance/payroll/documents/'+encodeURIComponent(d.id),{headers,credentials:'include',cache:'no-store'});if(!response.ok)throw Error('Dokument ni dosegljiv ali nimaš dovoljenja.');HTDocumentExport.save(await response.blob(),d.filename);}catch(e){toast(e.message,true);}finally{b.disabled=false;}});
+      if(startDraft&&currentView==='payroll'&&version===payrollArchiveVersion){if(result.canWrite)$('#payrollNewDraft').click();else toast('Nimaš dovoljenja za pripravo plačilne liste.',true);}
     }catch(e){if(version===payrollArchiveVersion)status.textContent=e.status===403?'Nimaš dovoljenja za pregled plačilnih dokumentov.':e.message;}
   }
   function renderSettings(){
@@ -918,7 +919,7 @@
     });
   }
 
-  function switchView(view){
+  function switchView(view,{preparePayroll=false}={}){
     if(view!=='payroll')window.HTPayrollDraft?.reset?.();if(view==='v5')view='catalog'; if(view==='settlements'){state.docsFocus='settlement'; view='docs';}
     if(!document.getElementById('view-'+view))return;
     currentView = view;
@@ -934,7 +935,7 @@
     // Only redraw the active workspace. Navigating no longer rebuilds every table and form.
     const render={dashboard:renderDashboard,settlements:renderDocs,docs:renderDocs,customers:renderCustomers,catalog:renderCatalog,payments:renderPayments,vat:renderVat,bank:renderBank,received:renderReceived,payroll:()=>{}};
     if(view==='builder'){renderBuilderRefs();renderBuilder();renderDocs();}else render[view]?.();
-    if(view==='payroll')loadPayrollArchive();
+    if(view==='payroll')loadPayrollArchive({startDraft:preparePayroll});
   }
   async function importProjectJobs(){
     const projectId=$("#projectSelect").value;
@@ -1042,6 +1043,11 @@ location.replace('./index.html');
     taxControls.forEach(id=>$("#"+id)?.addEventListener("input",captureTax));
     $$('[name="builderSupplyType"]').forEach(el=>el.addEventListener("change",captureTax));
     ["docType","builderPersonSelect","docStatus","docNo","docDate","dueDate","advancePaidDate","serviceDate","serviceFrom","serviceTo","issuePlace","payMethod","customerSelect","projectSelect","referenceDoc","vatMode","notes","propertyAddress","paymentDays","advancePercent"].forEach(id => $("#"+id)?.addEventListener("input", () => {
+      if(id==="docType"&&$("#docType").value==="payslip"){
+        $("#docType").value=formDoc.type||"";
+        switchView('payroll',{preparePayroll:true});
+        return;
+      }
       if(id==="serviceDate"&&$("#serviceFrom")) $("#serviceFrom").value=$("#serviceDate").value;
       if(id==="dueDate") formDoc.dueDateManual=true; if(id==="paymentDays") formDoc.dueDateManual=false;
       if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if((id==="customerSelect"||id==="docType")&&!(formDoc.type==="advance"&&formDoc.referenceDocId&&id==="customerSelect")){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||(id==="docDate"&&formDoc.dueDateManual!==true))&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=addDays($("#docDate").value, days); }

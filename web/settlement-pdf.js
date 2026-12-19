@@ -2,7 +2,7 @@
   if(typeof module==='object'&&module.exports)module.exports=factory();else root.HTSettlementPDF=factory();
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   function create(report,{jsPDF,autoTable,fontBase64}){
-    const {layout,objectLabel}=typeof module==='object'&&module.exports?require('./settlement-layout'):globalThis.HTSettlementLayout,view=layout(report);
+    const {layout,objectLabel,pdfOptions}=typeof module==='object'&&module.exports?require('./settlement-layout'):globalThis.HTSettlementLayout,view=layout(report),parts=pdfOptions(report.pdfOptions);
     const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
     doc.addFileToVFS('DejaVuSans.ttf',fontBase64);doc.addFont('DejaVuSans.ttf','Report','normal');doc.addFont('DejaVuSans.ttf','Report','bold');doc.setFont('Report');
     doc.setProperties({title:report.title+' '+report.number,author:report.company.name,subject:report.from+' - '+report.to});
@@ -17,8 +17,8 @@
     const address=[report.company.address,report.company.post,report.company.vat,report.company.email].filter(Boolean).join(' | ');
     doc.text(doc.splitTextToSize(address,269),14,44);
     const cards=[['Delo',report.totals.labour],['Lastni material',report.totals.ownMaterial],[report.kind==='people'?'Dodatki / odbitki':'Material HOUSETECH',report.kind==='people'?report.totals.adjustments:report.totals.companyMaterial],['SKUPAJ',report.totals.total]];
-    cards.forEach(([label,value],i)=>{const x=14+i*68;doc.setFillColor(...(i===3?navy:[239,246,245]));doc.roundedRect(x,53,64,25,2,2,'F');doc.setTextColor(...(i===3?[255,255,255]:muted));doc.setFontSize(8);doc.text(label,x+4,61);doc.setFontSize(13);doc.setTextColor(...(i===3?[255,255,255]:navy));doc.text(money(value),x+4,72);});
-    let y=84;
+    if(parts.summary)cards.forEach(([label,value],i)=>{const x=14+i*68;doc.setFillColor(...(i===3?navy:[239,246,245]));doc.roundedRect(x,53,64,25,2,2,'F');doc.setTextColor(...(i===3?[255,255,255]:muted));doc.setFontSize(8);doc.text(label,x+4,61);doc.setFontSize(13);doc.setTextColor(...(i===3?[255,255,255]:navy));doc.text(money(value),x+4,72);});
+    let y=parts.summary?84:57;
     function table(title,head,body,columnStyles){
       if(y>height-45){doc.addPage();header();y=26;}
       doc.setFontSize(12);doc.setTextColor(...teal);doc.text(title,14,y);y+=4;
@@ -28,11 +28,11 @@
         didDrawPage:()=>header()});
       y=doc.lastAutoTable.finalY+8;
     }
-    if(report.byPerson.length)table('Povzetek po osebah',['Oseba','Ure','Delo','Lastni material','Dodatki / odbitki','Za izplačilo'],report.byPerson.map(p=>[p.name,qty(p.hours),money(p.labour),money(p.ownMaterial),money(p.adjustments),money(p.total)]),{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'}});
-    table('Popis opravljenega dela',['Datum',...(view.showObject?[view.showPeople?'Projekt / objekt':'Objekt']:[]),...(view.showPeople?['Oseba']:[]),'Opis dela','Količina','Cena/enoto','Vrednost'],report.work.map(w=>[w.date,...(view.showObject?[view.showPeople?w.project+'\n'+w.object:objectLabel(report,w)]:[]),...(view.showPeople?[w.person]:[]),w.description,(w.qty==null?'—':qty(w.qty))+' '+w.uom,w.monthly?'Fiksno':w.price==null?'—':unitMoney(w.price),w.qty==null||w.price==null&&!w.monthly?'—':money(w.value)]),{0:{cellWidth:24}});
+    if(parts.people&&report.byPerson.length)table('Povzetek po osebah',['Oseba','Ure','Delo','Lastni material','Dodatki / odbitki','Za izplačilo'],report.byPerson.map(p=>[p.name,qty(p.hours),money(p.labour),money(p.ownMaterial),money(p.adjustments),money(p.total)]),{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'}});
+    if(parts.work)table('Popis opravljenega dela',['Datum',...(view.showObject?[view.showPeople?'Projekt / objekt':'Objekt']:[]),...(view.showPeople?['Oseba']:[]),'Opis dela','Količina','Cena/enoto','Vrednost'],report.work.map(w=>[w.date,...(view.showObject?[view.showPeople?w.project+'\n'+w.object:objectLabel(report,w)]:[]),...(view.showPeople?[w.person]:[]),w.description,(w.qty==null?'—':qty(w.qty))+' '+w.uom,w.monthly?'Fiksno':w.price==null?'—':unitMoney(w.price),w.qty==null||w.price==null&&!w.monthly?'—':money(w.value)]),{0:{cellWidth:24}});
     const exportMaterial=report.kind==='people'?report.material.filter(m=>m.ownership==='own'):report.material;
-    if(exportMaterial.length)table(report.kind==='people'?'Lastni material sodelavca':'Porabljen material',['Datum',...(view.showObject?[view.showPeople?'Projekt / objekt':'Objekt']:[]),'Material',...(view.showPeople?['Lastnik']:[]),'Količina','Cena/enoto','Vrednost'],exportMaterial.map(m=>[m.date,...(view.showObject?[view.showPeople?m.project+'\n'+m.object:objectLabel(report,m)]:[]),m.description,...(view.showPeople?[m.ownership==='own'?'Lastni: '+m.ownerName:'HOUSETECH']:[]),qty(m.qty)+' '+m.uom,m.price==null?'—':unitMoney(m.price),m.price==null?'—':money(m.value)]),{0:{cellWidth:24}});
-    if(report.adjustments.length)table('Fiksna plačila, dodatki in odbitki',['Oseba','Postavka','Znesek'],report.adjustments.map(a=>[a.person,a.description,money(a.value)]),{2:{halign:'right'}});
+    if(parts.material&&exportMaterial.length)table(report.kind==='people'?'Lastni material sodelavca':'Porabljen material',['Datum',...(view.showObject?[view.showPeople?'Projekt / objekt':'Objekt']:[]),'Material',...(view.showPeople?['Lastnik']:[]),'Količina','Cena/enoto','Vrednost'],exportMaterial.map(m=>[m.date,...(view.showObject?[view.showPeople?m.project+'\n'+m.object:objectLabel(report,m)]:[]),m.description,...(view.showPeople?[m.ownership==='own'?'Lastni: '+m.ownerName:'HOUSETECH']:[]),qty(m.qty)+' '+m.uom,m.price==null?'—':unitMoney(m.price),m.price==null?'—':money(m.value)]),{0:{cellWidth:24}});
+    if(parts.adjustments&&report.adjustments.length)table('Fiksna plačila, dodatki in odbitki',['Oseba','Postavka','Znesek'],report.adjustments.map(a=>[a.person,a.description,money(a.value)]),{2:{halign:'right'}});
     if(y>height-26){doc.addPage();header();y=28;}
     doc.setTextColor(...muted);doc.setFontSize(8);doc.text(doc.splitTextToSize(report.notes,269),14,y);
     const pages=doc.getNumberOfPages();for(let p=1;p<=pages;p++){doc.setPage(p);doc.setDrawColor(213,224,231);doc.line(14,197,283,197);doc.setFontSize(8);doc.setTextColor(...muted);doc.text('HOUSETECH | '+(report.number||''),14,203);doc.text(`Stran ${p} / ${pages}`,283,203,{align:'right'});}
@@ -40,3 +40,4 @@
   }
   return {create};
 });
+

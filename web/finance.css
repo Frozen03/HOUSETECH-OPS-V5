@@ -619,3 +619,14 @@ body.dark-mode .legal-check .legal-clause,body.dark-mode .legal-check h3{color:#
 #mpMonthPreparation{margin-top:1rem}#mmFields[hidden]{display:none!important}
 #pziRows input{min-width:70px}#pziRows input[data-field="description"]{min-width:210px}
 @media(max-width:600px){.finance-search-shell{flex:1;min-width:0}.finance-search-shell .finance-search,.finance-search-shell input{min-width:0;width:100%}#financeSearchResults{left:0;right:auto;max-width:calc(100vw - 40px)}.bank-filter-bar select,.bank-filter-bar input{width:100%;flex:auto}}
+
+/* PDF export selection, independent of financial totals. */
+#internalSettlementMount {margin-top: 14px}
+#internalSettlementMount:empty{display:none}
+#internalSettlementMount #settleSourcePanel{padding:0;}
+.settle-pdf-options{min-width:0;margin:16px 0;padding:16px;border:1px solid var(--border);border-radius:12px}
+.settle-pdf-options legend{font-weight:700;padding:0 6px}
+.settle-pdf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.settle-pdf-grid label{display:flex;align-items:center;gap:8px;line-height:1.35}
+.settle-pdf-grid input[type="checkbox"]{width:18px;height:18px;flex-shrink:0;margin:0}
+.settle-pdf-options p{margin:12px 0 0}

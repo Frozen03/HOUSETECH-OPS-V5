@@ -118,7 +118,7 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
     ownMaterial:sum(material.filter(m=>m.ownership==='own'&&m.ownerEmail===mail)),adjustments:sum(adjustments.filter(a=>a.email===mail&&a.category!=='base'))})).map(p=>({...p,total:round(p.labour+p.ownMaterial+p.adjustments)}));
   const project=options.projects.find(p=>p.id===projectId),singleObject=objects?.size===1?project?.objects.find(o=>objects.has(o.id)):null;
   const presentation={showObject:kind==='people'||(!singleObject&&(project?(project.objects||[]).filter(o=>o.id).length>1:new Set([...work,...material].map(r=>r.projectId+'|'+r.object)).size>1)),showPeople:kind==='people',scopeLabel:project?[project.name,singleObject?.name].filter(Boolean).join(' / '):'Vsi projekti'};
-  return {kind,scopeMode,from:input.from,to:input.to,filters:{projectId,email,objectIds:objects?[...objects]:null},presentation,
+  return {kind,scopeMode,from:input.from,to:input.to,filters:{projectId,email,objectIds:objects?[...objects]:null},presentation,pdfOptions:require('../web/settlement-layout').pdfOptions(input.pdfOptions),
     company:{name:settings.companyName||'HOUSETECH',address:settings.address||'',post:settings.post||'',vat:settings.companyVat||'',email:settings.email||''},
     title:scopeMode==='sites'?'Obračun objektov':kind==='projects'?'Obračun projektov':'Obračun ljudi',work,material,adjustments,byPerson,totals,
     issues:[...new Set(issues)],notes:kind==='projects'?'Delo je vrednoteno po posamezni postavki. Zneski so brez DDV.':'Interni obračun dela in lastnega materiala. Material HOUSETECH ni del izplačila.'};

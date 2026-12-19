@@ -46,7 +46,11 @@
   $('builderPaidField').hidden=type!=='advance';$('builderPaidField').classList.toggle('hidden',type!=='advance');document.querySelector('.builder-days')?.classList.toggle('hidden',type==='advance');
   $('builderDueLabel').textContent=type==='offer'?'Veljavnost ponudbe':'Rok plačila';
   $('builderAdvances')?.closest('details')?.classList.toggle('hidden',type!=='invoice');
-  $('builderAutomaticTitle').textContent=type==='internal'?'Obračun iz projektov ali ljudi':'Postavke iz projektnih dnevnikov';
+  const internal=type==='internal',preparation=$('documentPreparation'),mount=$(internal?'internalSettlementMount':'journalSettlementMount');
+  if(mount&&preparation.parentNode!==mount)mount.append(preparation);
+  $('settleSourcePanel').classList.toggle('panel',!internal);
+  $('settleSourceHeading').classList.toggle('hidden',internal);
+  $('builderAutomaticTitle').textContent=internal?'Obračun':'Postavke iz projektnih dnevnikov';
   document.querySelector('.document-modes').classList.toggle('hidden',type==='internal');
   window.HTSettlements?.configure?.(type);
   $('builderSourceTitle').textContent=type==='invoice'?'Račun iz obstoječega dokumenta':type==='credit'?'Priprava iz originalnega računa':'Podlaga za avansni račun';

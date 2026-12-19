@@ -4,17 +4,20 @@
   const unitMoney=value=>new Intl.NumberFormat('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:4}).format(value||0)+' €';
   let api,options={projects:[],people:[]},draft=null,saved=null,workPrices={},workQuantities={},materialPrices={},workOverrides=null,workDescriptions={},monthlyAdjustments=[],fontPromise;
   const checkedObjects=()=>[...document.querySelectorAll('#settleObjects input:checked')].map(e=>e.value);
+  const pdfChecks=()=>[...document.querySelectorAll('[data-settle-pdf]')];
+  const pdfSelection=()=>Object.fromEntries(pdfChecks().map(el=>[el.dataset.settlePdf,el.checked]));
+  function setPdfSelection(value){pdfChecks().forEach(el=>{el.checked=value?.[el.dataset.settlePdf]!==false;});}
   function input(){return {kind:$('settleKind').value==='sites'?'projects':$('settleKind').value,scopeMode:$('settleKind').value,from:$('settleFrom').value,to:$('settleTo').value,
     projectId:['projects','sites'].includes($('settleKind').value)?$('settleProject').value:'',email:$('settleKind').value==='people'?$('settlePerson').value:'',
-    objectIds:['projects','sites'].includes($('settleKind').value)&&$('settleProject').value&&!$('settleAllObjects').checked?checkedObjects():null,workPrices,workQuantities,materialPrices,workDescriptions,monthlyAdjustments,workOverrides:workOverrides||undefined,workOverridesConfirmed:$('settleAIConfirmed').checked};}
+    objectIds:['projects','sites'].includes($('settleKind').value)&&$('settleProject').value&&!$('settleAllObjects').checked?checkedObjects():null,workPrices,workQuantities,materialPrices,workDescriptions,monthlyAdjustments,workOverrides:workOverrides||undefined,workOverridesConfirmed:$('settleAIConfirmed').checked,pdfOptions:$('docType').value==='internal'?pdfSelection():undefined};}
   function invalidate(){draft=null;saved=null;workOverrides=null;$('settleAIConfirmed').checked=false;workPrices={};workQuantities={};materialPrices={};workDescriptions={};monthlyAdjustments=[];$('settlePreview').innerHTML='<p class="muted">Izberi vir in pripravi postavke za dokument.</p>';buttons();}
-  function buttons(){ $('settleAIConfirmed').closest('label').classList.toggle('hidden',!workOverrides||$('settleKind').value==='people'||$('settleKind').value==='custom');const incomplete=monthlyAdjustments.some(a=>!a.description.trim()||a.amount==='');const empty=!draft||(!draft.work.length&&!draft.adjustments.length&&!draft.material.length);$('settleSave').disabled=empty||incomplete||!!saved||!!draft?.issues.length;$('settleExcel').disabled=!saved;$('settlePdf').disabled=!draft;$('settleResultActions').classList.toggle('hidden',!draft||$('docType').value!=='internal'||$('settleKind').value==='custom'); }
+  function buttons(){ $('settleAIConfirmed').closest('label').classList.toggle('hidden',!workOverrides||$('settleKind').value==='people'||$('settleKind').value==='custom');const incomplete=monthlyAdjustments.some(a=>!a.description.trim()||a.amount==='');const none=$('docType').value==='internal'&&!Object.values(pdfSelection()).some(Boolean);const empty=!draft||(!draft.work.length&&!draft.adjustments.length&&!draft.material.length);$('settleSave').disabled=none||empty||incomplete||!!saved||!!draft?.issues.length;$('settleExcel').disabled=!saved;$('settlePdf').disabled=none||!draft;pdfChecks().forEach(el=>el.disabled=!!saved);$('settleResultActions').classList.toggle('hidden',!draft||$('docType').value!=='internal'||$('settleKind').value==='custom'); }
   function renderObjects(){
     const p=options.projects.find(p=>p.id===$('settleProject').value);
     $('settleObjects').innerHTML=(p?.objects||[]).map(o=>`<label class="project-check"><input type="checkbox" value="${esc(o.id)}" checked><span>${esc(o.name)}</span></label>`).join('');
     const sites=$('settleKind').value==='sites';$('settleAllObjects').checked=!sites;$('settleObjects').classList.toggle('hidden',!sites);invalidate();
   }
-  function toggleKind(){const kind=$('settleKind').value,people=kind==='people',custom=kind==='custom';$('settleAnalyzeAI').classList.toggle('hidden',people||custom);$('settleAIConfirmed').closest('label').classList.toggle('hidden',people||custom);$('settleProjectFields').classList.toggle('hidden',people||custom);$('settlePersonField').classList.toggle('hidden',!people);$('settleBuild').classList.toggle('hidden',custom);$('settlePreview').classList.toggle('hidden',custom);invalidate();api?.modeChanged?.(kind); if(kind==='sites'){$('settleAllObjects').checked=false;$('settleObjects').classList.remove('hidden');}}
+  function toggleKind(){const kind=$('settleKind').value,people=kind==='people',custom=kind==='custom';$('settlePdfOptions').classList.toggle('hidden',$('docType').value!=='internal'||custom);$('settleAnalyzeAI').classList.toggle('hidden',people||custom);$('settleAIConfirmed').closest('label').classList.toggle('hidden',people||custom);$('settleProjectFields').classList.toggle('hidden',people||custom);$('settlePersonField').classList.toggle('hidden',!people);$('settleBuild').classList.toggle('hidden',custom);$('settlePreview').classList.toggle('hidden',custom);invalidate();api?.modeChanged?.(kind); if(kind==='sites'){$('settleAllObjects').checked=false;$('settleObjects').classList.remove('hidden');}}
   function priceCell(row,kind){
     if(saved||draft.kind==='people'&&kind==='work') return row.monthly?'Fiksno':row.price==null?'—':unitMoney(row.price);
     if(draft.kind==='people'&&row.ownership!=='own'&&kind==='material')return row.price==null?'—':unitMoney(row.price);
@@ -50,6 +53,7 @@
       const now=new Date(),year=now.getFullYear(),month=now.getMonth();
       const date=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
       $('settleFrom').value=date(new Date(year,month,1));$('settleTo').value=date(new Date(year,month+1,0));
+      $('settlePdfOptions').addEventListener('change',()=>{if(draft&&!saved)draft.pdfOptions=pdfSelection();buttons();});
       $('settleKind').onchange=toggleKind;$('settleProject').onchange=renderObjects;
       ['settleFrom','settleTo','settlePerson'].forEach(id=>$(id).onchange=invalidate);
       $('settleAllObjects').onchange=()=>{$('settleObjects').classList.toggle('hidden',$('settleAllObjects').checked);invalidate();};
@@ -66,13 +70,13 @@
       $('settlePdf').onclick=()=>busy(pdf);
 
     },
-    reset(){ $('settleKind').value='projects';toggleKind();},
+    reset(){setPdfSelection();$('settleKind').value='projects';toggleKind();},
     configure(type){
       const people=type==='internal';$('settleKind').closest('label').classList.toggle('hidden',!people);
       if(!people&&$('settleKind').value!=='projects'){$('settleKind').value='projects';toggleKind();}
-      const kind=$('settleKind').value,custom=kind==='custom',person=kind==='people';$('settleAnalyzeAI').classList.toggle('hidden',person||custom);$('settleAIConfirmed').closest('label').classList.toggle('hidden',person||custom);$('settleBuild').classList.toggle('hidden',custom);$('settlePreview').classList.toggle('hidden',custom);$('settleProjectFields').classList.toggle('hidden',person||custom);$('settlePersonField').classList.toggle('hidden',!person);if(draft)render();else buttons();
+      const kind=$('settleKind').value,custom=kind==='custom',person=kind==='people';$('settlePdfOptions').classList.toggle('hidden',!people||custom);$('settleAnalyzeAI').classList.toggle('hidden',person||custom);$('settleAIConfirmed').closest('label').classList.toggle('hidden',person||custom);$('settleBuild').classList.toggle('hidden',custom);$('settlePreview').classList.toggle('hidden',custom);$('settleProjectFields').classList.toggle('hidden',person||custom);$('settlePersonField').classList.toggle('hidden',!person);if(draft)render();else buttons();
     },
-    async open(id,download=false){await busy(async()=>{const record=await api.fetchJSON('/finance/work-settlements/'+encodeURIComponent(id));$('settleKind').value=record.scopeMode==='sites'?'sites':record.kind;toggleKind();$('settleFrom').value=record.from;$('settleTo').value=record.to;$('settleProject').value=record.filters?.projectId||'';$('settlePerson').value=record.filters?.email||'';renderObjects();if(record.filters?.objectIds){$('settleAllObjects').checked=false;$('settleObjects').classList.remove('hidden');$('settleObjects').querySelectorAll('input').forEach(e=>e.checked=record.filters.objectIds.includes(e.value));}saved=record;draft=record;render();if(download)await pdf();});},
+    async open(id,download=false){await busy(async()=>{const record=await api.fetchJSON('/finance/work-settlements/'+encodeURIComponent(id));$('settleKind').value=record.scopeMode==='sites'?'sites':record.kind;toggleKind();$('settleFrom').value=record.from;$('settleTo').value=record.to;$('settleProject').value=record.filters?.projectId||'';$('settlePerson').value=record.filters?.email||'';renderObjects();if(record.filters?.objectIds){$('settleAllObjects').checked=false;$('settleObjects').classList.remove('hidden');$('settleObjects').querySelectorAll('input').forEach(e=>e.checked=record.filters.objectIds.includes(e.value));}saved=record;draft=record;setPdfSelection(record.pdfOptions);render();if(download)await pdf();});},
     async load(){options=await api.fetchJSON('/finance/work-settlements/options');
       $('settleProject').innerHTML='<option value="">Vsi projekti</option>'+options.projects.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
       $('settlePerson').innerHTML='<option value="">Vsi ljudje</option>'+options.people.map(p=>`<option value="${esc(p.email)}">${esc(p.name)}${p.contractor?' · s.p.':''}</option>`).join('');
