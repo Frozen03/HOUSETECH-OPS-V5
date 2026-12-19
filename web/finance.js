@@ -878,22 +878,24 @@
     const taxField=document.createElement('label');taxField.className='field wide';taxField.innerHTML=`<span>Preverjeni DDV status stranke</span><select id="mVatStatus"><option value="unverified">Status še ni preverjen</option><option value="consumer">Potrošnik / nezavezanec</option><option value="regular-si">Redno identificiran za DDV v Sloveniji</option><option value="atypical">Atipični zavezanec</option><option value="foreign">Tujina / pregled</option></select>`;$('#entityBody').appendChild(taxField);$('#mVatStatus').value=c.vatStatus||'unverified';
     if(window.HTFinanceTips) window.HTFinanceTips.mount(taxField);
     const lookupBox=document.createElement('div');lookupBox.className='field wide';lookupBox.innerHTML='<button class="btn" type="button" id="mRegisterSearch">Preveri v registru FURS</button><span id="mRegisterState"></span><select id="mRegisterMatches" hidden></select>';$('#entityBody').appendChild(lookupBox);
-    let lookupTimer=null,lookupAbort=null;
+    let lookupAbort=null;
     const vatLabel=row=>row.vatStatus==='regular-si'?'regular-si':row.vatStatus==='consumer'?'consumer':row.vatStatus==='atypical'?('atypical '+(row.vatScope==='O'?'O':row.vatScope==='P'?'P':'P/O')):(row.vatStatus||'');
     const registerQuery=()=>{const vat=$('#mVat').value.trim(),digits=vat.replace(/^SI\s*/i,'').replace(/\s/g,'');return /^\d{6,8}$/.test(digits)?vat:$('#mName').value.trim();};
-    const showWait=()=>{const state=$('#mRegisterState');state.replaceChildren();const spin=document.createElement('span');spin.className='lookup-spin';spin.setAttribute('aria-hidden','true');state.append(spin, document.createTextNode(' Preverjam DDV …'));};
+    const showWait=()=>{const state=$('#mRegisterState');state.replaceChildren();const spin=document.createElement('span');spin.className='lookup-spin';spin.setAttribute('aria-hidden','true');state.append(spin, document.createTextNode(' Iščem v aktualnem registru FURS (lahko traja do minute) …'));};
     const search=async()=>{
       const query=registerQuery();
       const digits=query.replace(/^SI\s*/i,'').replace(/\s/g,'');
-      if($('#mCountry').value.trim().toUpperCase()!=='SI')return;
-      if(!(/^\d{6,8}$/.test(digits)||query.trim().length>=3))return;
+      if($('#mCountry').value.trim().toUpperCase()!=='SI'){$('#mRegisterState').textContent='Iskanje FURS je na voljo za Slovenijo.';return;}
+      if(!(/^\d{6,8}$/.test(digits)||query.trim().length>=3)){$('#mRegisterState').textContent='Vpiši davčno številko ali vsaj 3 znake naziva.';return;}
       if(lookupAbort)lookupAbort.abort();
+      $('#mRegisterSearch').disabled=true;
+      $('#mRegisterMatches').hidden=true;
       lookupAbort=new AbortController();
       const version=++lookupVersion;
       const snapshot=['mName','mVat','mAddress','mPost','mVatStatus'].map(id=>$('#'+id).value).join('|');
       showWait();
       try{
-        const result=await fetchJSON('/finance/v5/customers/lookup',{method:'POST',body:{query},timeout:4000,signal:lookupAbort.signal});
+        const result=await fetchJSON('/finance/v5/customers/lookup',{method:'POST',body:{query},timeout:85000,signal:lookupAbort.signal});
         if(version!==lookupVersion||!document.body.contains(lookupBox))return;
         const state=$('#mRegisterState');
         const select=$('#mRegisterMatches');
@@ -903,7 +905,7 @@
         const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Izberi pravo stranko';select.appendChild(placeholder);
         candidates.forEach((row,index)=>{const option=document.createElement('option');option.value=String(index);option.textContent=[row.name,row.address,row.taxId||row.vatId,vatLabel(row)].filter(Boolean).join(' · ');select.appendChild(option);});
         select.hidden=!candidates.length;
-        const apply=row=>{$('#mName').value=row.name||'';$('#mVat').value=row.vatId||'';$('#mAddress').value=row.address||'';$('#mVatStatus').value=row.vatStatus||'unverified';registerEvidence=row.vatEvidence||null;state.textContent=row.needsVatReview?'Skupina za DDV: preveri identifikacijo skupine.':((result.source||'DDV')+' · '+(result.note||(row.vatEvidence&&row.vatEvidence.checkedAt?new Date(row.vatEvidence.checkedAt).toLocaleDateString('sl-SI'):'')));};
+        const apply=row=>{$('#mName').value=row.name||'';$('#mVat').value=row.vatId||'';$('#mAddress').value=row.address||'';$('#mVatStatus').value=row.vatStatus||'unverified';registerEvidence=row.vatEvidence||null;state.textContent=row.needsVatReview?(row.groupVatId?'Skupina za DDV: preveri identifikacijo skupine.':'Obseg DDV identifikacije preveri ročno. '+(result.note||'')):((result.source||'DDV')+' · '+(result.note||(row.vatEvidence&&row.vatEvidence.checkedAt?new Date(row.vatEvidence.checkedAt).toLocaleDateString('sl-SI'):'')));};
         select.onchange=()=>{if(select.value!=='')apply(candidates[Number(select.value)]);};
         const unchanged=snapshot===['mName','mVat','mAddress','mPost','mVatStatus'].map(id=>$('#'+id).value).join('|');
         if(candidates.length===1&&unchanged&&(result.exact||String(candidates[0].name||'').trim().toLowerCase()===query.trim().toLowerCase()))apply(candidates[0]);
@@ -912,13 +914,16 @@
         if(lookupAbort&&lookupAbort.signal.aborted||version!==lookupVersion||!document.body.contains(lookupBox))return;
         if(error.name==='AbortError'){$('#mRegisterState').textContent='Iskanje je trajalo predolgo. Poskusi znova ali vpiši podatke ročno.';return;}
         $('#mRegisterState').textContent=error.message;
+      }finally{
+        if(version===lookupVersion&&document.body.contains(lookupBox)){$('#mRegisterSearch').disabled=false;lookupAbort=null;}
       }
     };
-    const queueLookup=()=>{clearTimeout(lookupTimer);lookupTimer=setTimeout(()=>{const digits=$('#mVat').value.replace(/^SI\s*/i,'').replace(/\s/g,'');const name=$('#mName').value.trim();if($('#mCountry').value.trim().toUpperCase()==='SI'&&(/^\d{8}$/.test(digits)||name.length>=3))search();}, 300);};
-    const stopLookup=()=>{clearTimeout(lookupTimer);if(lookupAbort)lookupAbort.abort();lookupVersion++;};
+    const stopLookup=()=>{if(lookupAbort)lookupAbort.abort();lookupAbort=null;lookupVersion++;$('#mRegisterSearch').disabled=false;$('#mRegisterMatches').hidden=true;};
+    const invalidateRegister=()=>{registerEvidence=null;stopLookup();$('#mVatStatus').value='unverified';$('#mRegisterState').textContent='Za iskanje klikni Preveri v registru FURS.';};
     $('#mRegisterSearch').onclick=search;
-    $('#mVat').addEventListener('input',()=>{registerEvidence=null;stopLookup();queueLookup();});
-    $('#mName').addEventListener('input',()=>{registerEvidence=null;stopLookup();queueLookup();});
+    $('#mVat').addEventListener('input',invalidateRegister);
+    $('#mName').addEventListener('input',invalidateRegister);
+    $('#mCountry').addEventListener('input',invalidateRegister);
     $('#mVatStatus').addEventListener('change',()=>{registerEvidence=null;});
     const saveButton=$('#entitySave');
     const saveClick=saveButton.onclick;
