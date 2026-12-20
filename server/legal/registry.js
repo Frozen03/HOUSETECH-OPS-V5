@@ -10,6 +10,7 @@ const OFFICIAL_HOSTS = new Set([
   'edavki.durs.si',
   'zzzs.si',
   'www.zzzs.si',
+  'zavarovanec.zzzs.si',
   'uradni-list.si',
   'www.uradni-list.si',
   'eur-lex.europa.eu'

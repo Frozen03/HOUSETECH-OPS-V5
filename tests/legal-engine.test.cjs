@@ -17,6 +17,7 @@ const OFFICIAL_HOSTS = new Set([
   'edavki.durs.si',
   'zzzs.si',
   'www.zzzs.si',
+  'zavarovanec.zzzs.si',
   'uradni-list.si',
   'www.uradni-list.si',
   'eur-lex.europa.eu'
@@ -311,13 +312,19 @@ test('si-2026.json loads approved national rules and keeps 2027, cross-border an
     'SI-credit-note-39-2026',
     'SI-small-business-94-2026',
     'SI-cross-border-draft-2026',
-    'SI-2027-pending'
+    'SI-2027-pending',
+    'SI-retention-86-2026',
+    'SI-fiscal-2026',
+    'SI-interest-basis-2026',
+    'SI-pay-slip-2026',
+    'SI-rek-o-2026',
+    'SI-absence-2026'
   ];
   assert.deepEqual(si2026.map(entry => entry.id), expectedIds);
   for (const entry of si2026) {
     assert.equal(entry.jurisdiction, 'SI');
     assert.equal(entry.priority, 'NATIONAL');
-    assert.equal(entry.verifiedOn, '2026-12-17');
+    assert.equal(entry.verifiedOn, '2026-12-20');
     for (const url of [entry.sourceUrl, entry.guidanceUrl].filter(Boolean)) {
       const parsed = new URL(url);
       assert.equal(parsed.protocol, 'https:');
@@ -1283,4 +1290,16 @@ test('LEG-01 selecting a rule cannot hide overlap or override a higher priority'
   assert.deepEqual(registry([base,european]).resolve(query).issues,['priority-mismatch']);
   assert.throws(()=>registry([base,base]),/duplicate/);
   assert.throws(()=>registry([record({priority:'EU'})]),/priority/);
+});
+
+test('LEG-02 supplementary sources document obligations without silently enabling issuance',()=>{
+  const data=createRegistry(si2026,jurisdictions);
+  for(const topic of ['invoice-retention','fiscal-verification','payroll-slip','payroll-report','payroll-absence','interest-basis']){
+    const result=data.resolve({topic,jurisdiction:'SI',date:'2026-12-20'});
+    assert.deepEqual(result.issues,['unapproved-rule']);
+    assert.equal(result.records.length,1);
+    assert.ok(result.records[0].article.includes('čl.'));
+    assert.equal(result.canIssue,false);
+  }
+  assert.equal(si2026.filter(r=>r.status==='approved').length,9);
 });

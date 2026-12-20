@@ -194,7 +194,7 @@ test('legalContext maps approved kinds to official SI-2026 citations', () => {
   assert.equal(advance.canIssue, true);
   assert.equal(advance.requiresReview, false);
   assert.equal(advance.uncertainty, '');
-  assert.match(advance.source, /ZDDV-1 čl\. 33 — https:\/\/pisrs\.si\//);
+  assert.match(advance.source, /ZDDV-1 čl\. 33\(5\) in 33\.a — https:\/\/pisrs\.si\//);
   assert.match(advance.excerpt, /predplačil/i);
 
   const credit = advisory.legalContext('credit_note', {
