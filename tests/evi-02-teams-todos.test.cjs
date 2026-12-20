@@ -163,15 +163,14 @@ test('disabled, kiosk, and non-work accounts stay out of free workers and assign
   const projects=[{id:'p', priority:2, requiredCrew:1, objects:[]}];
   const result=teamPlan.propose({from:DAY, to:'2026-12-04', projectIds:['p']}, {projects, teams:[], users, leaves:[], todos:[]});
   const blob=JSON.stringify(result);
-  for(const email of [disabled, kiosk, screen, admin, finance, books, altBooks]) assert.equal(blob.includes(email), false, email);
+  for(const email of [disabled, kiosk, screen, admin, finance, books, altBooks, owner]) assert.equal(blob.includes(email), false, email);
   assert.equal(blob.includes(SECRET_PHONE), false);
   assert.deepEqual(result.days[DAY][0].people, [mixed]);
   assert.equal(result.days[DAY][0].teamId, null);
   assert.deepEqual(result.freeWorkers[DAY], [
-    {email:owner, inTeam:false},
     {email:worker, inTeam:false}
   ]);
-  assert.deepEqual(result.freeWorkers['2026-12-04'].map(row=>row.email), [owner, worker]);
+  assert.deepEqual(result.freeWorkers['2026-12-04'].map(row=>row.email), [worker]);
   const teamed=teamPlan.propose({from:DAY, to:DAY, projectIds:['p'], crewByProject:{p:0}}, {
     projects, teams:[{id:'ekipa', members:[worker], projectIds:['p']}], users, leaves:[], todos:[]
   });

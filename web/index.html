@@ -272,6 +272,32 @@ input[type="checkbox"]:checked::after{
 .team-plan-status.is-ok{color:#15803d}
 .dark-mode .team-plan-status.is-error{color:#fca5a5}
 .dark-mode .team-plan-status.is-ok{color:#86efac}
+.team-plan-draft,.team-plan-day,.team-plan-card{min-width:0}
+.team-plan-draft{display:grid;gap:.8rem}
+.team-plan-roster{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem}
+.team-plan-roster strong,.team-plan-roster span{display:block;overflow-wrap:anywhere}
+.team-plan-roster strong{font-size:.85rem}
+.team-plan-roster span{font-size:.87rem;margin-top:.18rem}
+.team-plan-gap .btn{margin:.35rem 0 0 .45rem}
+.team-crew-dialog{width:min(510px,94vw);max-height:90dvh;margin:auto;padding:1.15rem;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:1rem;overflow:auto;box-shadow:0 20px 70px #0005}
+.team-crew-dialog::backdrop{background:rgba(5,14,30,.58)}
+.team-crew-dialog h3{margin:0;font-size:1.08rem;font-weight:700}
+.team-crew-select[hidden]{display:none}
+.team-crew-select{display:grid;gap:.35rem;font-size:.85rem;font-weight:600;margin:.9rem 0 .4rem}
+.team-crew-list{display:grid;gap:.36rem;margin:.75rem 0 .4rem;max-height:32dvh;overflow:auto}
+.team-crew-person{display:flex;align-items:center;gap:.7rem;min-height:48px;cursor:pointer;padding:.5rem .75rem;border-radius:.65rem;border:1px solid var(--border);font-size:.9rem;font-weight:600;overflow-wrap:anywhere}
+.team-crew-person:has(input:checked){background:rgba(59,130,246,.11);border-color:#3b82f6}
+#planModal .card,#planModal .card h3{background:var(--bg)!important}
+#pmPeople label:has(input:disabled){opacity:.62;cursor:not-allowed}
+#pmPeople label:has(input:disabled)::after{content:"Ni na voljo";font-size:.72rem}
+.team-crew-person input[type=checkbox],#pmPeople input[type=checkbox],#teamPlanProjects input[type=checkbox]{padding:0;flex-shrink:0;width:20px;height:20px;min-height:20px}
+.team-crew-person small{display:block;font-weight:400;color:var(--muted)}
+.team-crew-dialog .team-plan-card-foot{margin-top:1rem}
+.team-crew-swap{margin:.65rem 0;font-size:.85rem}
+.team-crew-swap summary{color:var(--primary);cursor:pointer;font-weight:600}
+.team-crew-swap select,.team-crew-swap button{margin-top:.5rem}
+.team-crew-dialog select{width:100%;min-width:0}
+@media(max-width:600px){.team-plan-range>div{min-width:0}.team-plan-range input{min-width:0;max-width:100%}.team-crew-dialog{padding:.9rem}.team-crew-dialog .btn{font-size:.8rem}}
 .team-plan-day{display:grid;gap:.45rem}
 .team-plan-day>h4{margin:.35rem 0 0;font-size:.95rem;font-weight:700;text-transform:capitalize}
 .team-plan-warning,.team-plan-gap,.team-plan-card{border:1px solid var(--border);border-radius:.75rem;padding:.65rem .75rem;background:var(--panel)}
@@ -931,7 +957,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
     <div id="plan-team-wrap" class="card team-plan hidden" data-propose-url="/workplan/team-plan/propose" data-apply-url="/workplan/team-plan/apply">
       <div class="team-plan-head">
         <h3><i class="fas fa-people-group" aria-hidden="true"></i> Plan ekip</h3>
-        <p>Pripravi predlog razporeda ekip. V plan dela se zapiše šele, ko ga potrdiš.</p>
+        <p>Preveri naloge in po potrebi zamenjaj osebe ali ekipe. Razpored se zapiše v plan dela šele po potrditvi.</p>
       </div>
       <div class="team-plan-range">
         <div>
@@ -1045,7 +1071,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 
       <h3 class="text-lg font-semibold mb-3 sticky top-0 pt-2 pb-2"
           style="background:var(--card); z-index:1;">
-        <i class="fas fa-clipboard-list mr-2 text-blue-500"></i>Nova naloga
+        <i class="fas fa-clipboard-list mr-2 text-blue-500"></i><span id="pmFormTitle">Nova naloga</span>
       </h3>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1102,7 +1128,10 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
         </div>
 
         <div class="md:col-span-2">
-          <label class="block text-sm mb-1">Ekipa (zaposleni)</label>
+          <label class="team-crew-select" id="pmTeamField" hidden>Izberi ekipo
+            <select id="pmTeam"></select>
+          </label>
+          <label class="block text-sm mb-1">Osebe</label>
           <div id="pmPeople"
                class="grid grid-cols-1 md:grid-cols-2 gap-2
                       p-2 border rounded-lg
@@ -6220,12 +6249,12 @@ const name    = (user && user.name) || mailKey || mail;
 /* ===================== PLAN: /workplan/month ===================== */
 let activeCategory = 'Vse';
 
-document.getElementById('monthPrev')?.addEventListener('click', async ()=>{ calMonth.setMonth(calMonth.getMonth()-1); await loadPlanMonth(); drawCalendar(); });
-document.getElementById('monthNext')?.addEventListener('click', async ()=>{ calMonth.setMonth(calMonth.getMonth()+1); await loadPlanMonth(); drawCalendar(); });
-document.getElementById('monthToday')?.addEventListener('click', async ()=>{ calMonth = new Date(); calMonth.setDate(1); await loadPlanMonth(); drawCalendar(); });
+document.getElementById('monthPrev')?.addEventListener('click', async ()=>{ calMonth.setMonth(calMonth.getMonth()-1); await renderCalendar(); });
+document.getElementById('monthNext')?.addEventListener('click', async ()=>{ calMonth.setMonth(calMonth.getMonth()+1); await renderCalendar(); });
+document.getElementById('monthToday')?.addEventListener('click', async ()=>{ calMonth = new Date(); calMonth.setDate(1); await renderCalendar(); });
 document.getElementById('planSave')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{ if(!isOwnerCeoVodja()) return alert('Samo Owner/CEO/vodja.'); await savePlanMonth(); },'ops:save-plan-month'));
 
-function ymd(d){ return d.toISOString().slice(0,10); }
+function ymd(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 function monthStartKey(){ const d=new Date(calMonth); d.setDate(1); return ymd(d); }
 function monthLabel(){ return calMonth.toLocaleDateString('sl-SI',{month:'long',year:'numeric'}); }
 async function renderPlan(){
@@ -6239,8 +6268,8 @@ async function renderCalendar(){
   await loadPlanMonth();
   await loadMonthLeavesAndHolidays();
   drawCalendar();
-  bindCategoryChips();     
 }
+bindCategoryChips();
 function isItemDone(it){
   if (it.status === 'Opravljeno') return true;
   const st = it.statuses || {};
@@ -6456,10 +6485,10 @@ function pm_fillObjects(selected=''){
 document.getElementById('pmProject').addEventListener('change',()=>{pm_fillObjects();refreshPlanTodos();});
 document.getElementById('pmObject').addEventListener('change',()=>refreshPlanTodos());
 
-function pm_fillPeople(selectedEmails=[]){
+function pm_fillPeople(selectedEmails=[], teamId=''){
   const box = document.getElementById('pmPeople');
   const arr = Object.entries(usersDir)
-    .filter(([,u])=>!u.disabled&&(u.roles||[]).some(r=>['CEO','vodja','zaposlen','zaposleni','student','študent','sp','s.p.'].includes(r)))
+    .filter(([,u]) => teamPlanWorker(u))
     .map(([email,u])=>({email, name:u?.name||email,team:(window.planningTeams||[]).find(t=>t.members.includes(email))?.name||'Brez ekipe'}))
     .sort((a,b)=>a.name.localeCompare(b.name));
   box.innerHTML = arr.map(u=>`
@@ -6467,6 +6496,49 @@ function pm_fillPeople(selectedEmails=[]){
       <input type="checkbox" value="${escapeHtml(u.email)}" ${selectedEmails.includes(u.email)?'checked':''} style="flex-shrink:0;">
       <span class="truncate">${escapeHtml(u.name)} <span class="text-xs" style="color:var(--muted)">• ${escapeHtml(u.email)}${isOwnerOrCeo()?` · ${escapeHtml(u.team)}`:``}</span></span>
     </label>`).join('')||'<p class="pm-people-hint">Ni aktivnih sodelavcev z delovno vlogo.</p>';
+  const select = document.getElementById('pmTeam');
+  const teams = teamPlanRoster();
+  document.getElementById('pmTeamField').hidden = !isOwnerOrCeo() || !teams.length;
+  const checks = [...box.querySelectorAll('input[type=checkbox]')];
+  // The calendar supports more than one visit per day. Block only overlapping times.
+  const refresh = current => {
+    const from = document.getElementById('pmDateFrom').value || pm_ctx.dayKey;
+    const to = document.getElementById('pmDateTo').value || from;
+    const start = document.getElementById('pmTimeFrom').value;
+    const end = document.getElementById('pmTimeTo').value;
+    const busy = new Set();
+    const inRange = date => (date >= from && date <= to) || date === from || (pm_ctx.isEdit && date === pm_ctx.dayKey);
+    for (const [date, absences] of Object.entries(monthLeavesByDay)) {
+      if (inRange(date)) for (const row of absences) busy.add(row.email);
+    }
+    for (const [date, entries] of Object.entries(planMonth.days)) {
+      if (!inRange(date)) continue;
+      for (const row of entries) {
+        if (row.id === pm_ctx.planId) continue;
+        const [a,b] = splitTimeRange(row.time);
+        if (start && end && a && b && (end <= a || start >= b)) continue;
+        for (const email of row.people || []) busy.add(email);
+      }
+    }
+    for (const check of checks) {
+      check.disabled = busy.has(check.value) && !selectedEmails.includes(check.value);
+      if (check.disabled) check.checked = false;
+      check.closest('label').title = check.disabled ? 'Odsotnost ali drug termin' : '';
+    }
+    teamPlanTeamOptions(select, teams, new Set(checks.filter(c => !c.disabled).map(c => c.value)), current);
+  };
+  refresh(teamId);
+  for (const id of ['pmDateFrom','pmDateTo','pmTimeFrom','pmTimeTo']) {
+    document.getElementById(id).onchange = () => refresh(select.value);
+  }
+  select.onchange = () => {
+    const team = teams.find(t => t.id === select.value);
+    if (team) for (const check of checks) check.checked = !check.disabled && team.members.includes(check.value);
+  };
+  box.onchange = () => {
+    const team = teams.find(t => t.id === select.value);
+    if (team && checks.some(check => check.checked && !team.members.includes(check.value))) select.value = '';
+  };
   let hint=document.getElementById('pmPeopleHint');if(!hint){hint=document.createElement('p');hint.id='pmPeopleHint';hint.className='pm-people-hint';box.after(hint);}
   const disabled=Object.values(usersDir).filter(u=>u.disabled).length;
   hint.textContent=isOwnerOrCeo()?`Na voljo so samo aktivni sodelavci z delovno vlogo.${disabled?' Onemogočeni računi ('+disabled+') niso vključeni.':''}`:'Na voljo so samo aktivni člani tvoje ekipe.';
@@ -6495,10 +6567,10 @@ function openPlanModal(dayKey, idx=null){
   if(idx!==null&&planMonth.days?.[dayKey]?.[idx]?.teamShared)return toast('Skupni plan več ekip lahko ureja Owner ali CEO.',true);
   pm_ctx = { dayKey, index: idx, isEdit: idx!==null, planId:null };
 
+  document.getElementById('pmFormTitle').textContent = pm_ctx.isEdit ? 'Uredi termin' : 'Nova naloga';
   pm_fillProjects();
 
-  const baseISO = ymd(new Date(dayKey));
-  document.getElementById('pmDateFrom').value = baseISO;
+  document.getElementById('pmDateFrom').value = dayKey;
   document.getElementById('pmDateTo').value   = ""; // prazen = samo en dan
 
   let it = { id:newPlanItemId(), projectId: '', people: [], note:'', time:'', category:'Splošno', status:'V teku' };
@@ -6521,7 +6593,7 @@ document.getElementById('pmTimeTo').value   = tt;
   pm_ctx.planId = it.id;
   pmSelectedTodos=new Map((it.selectedTodos||[]).map(t=>[t.id,t]));pmSelectedTodoIds=new Set(it.todoIds||[]);
   document.getElementById('pmNotes').value    = it.note || '';
-  pm_fillPeople(Array.isArray(it.people)?it.people:[]);
+  pm_fillPeople(Array.isArray(it.people)?it.people:[], it.teamId);
 
   // materiali
   pmMaterials = Array.isArray(it.materials) ? it.materials.map(m=>({...m})) : [];
@@ -6651,6 +6723,15 @@ function pm_collect(){
   const mats      = pmMaterials.filter(m=>m.name && m.name.trim());
 
   const obj = { id: pm_ctx.planId || newPlanItemId(), projectId,objectId:document.getElementById('pmObject').value, people, time, category, status, note, todoIds:[...pmSelectedTodoIds],selectedTodos:[...pmSelectedTodos.values()], materials: mats };
+  if (isOwnerOrCeo()) {
+    obj.teamId = document.getElementById('pmTeam').value || null;
+    const prior = pm_ctx.isEdit && planMonth.days[pm_ctx.dayKey]?.[pm_ctx.index];
+    if (prior && ((prior.teamId || null) !== obj.teamId || prior.people?.length !== people.length ||
+        people.some(email => !prior.people?.includes(email)))) {
+      obj.reason = 'Ročno izbrana zasedba.';
+      obj.statuses = Object.fromEntries(Object.entries(prior.statuses || {}).filter(([email]) => people.includes(email)));
+    }
+  }
   if(status === 'Opravljeno'){
     obj.statuses = {}; people.forEach(e => obj.statuses[e] = 'Opravljeno');
   }
@@ -6666,6 +6747,10 @@ function editPlanItem(dayKey, idx){ openPlanModal(dayKey, idx); }
 
 document.getElementById('pmSave').addEventListener('click', HTSaveGuard.wrap(async ()=>{
   const { fromISO, toISO, obj } = pm_collect();
+  if (pm_ctx.isEdit && planMonth.days[pm_ctx.dayKey]?.[pm_ctx.index]?.people?.length && !obj.people.length) {
+    toast('Izberi vsaj eno osebo ali odstrani termin v koledarju.', true);
+    return;
+  }
   const days = daysBetweenInclusive(fromISO, toISO);
 
   if(pm_ctx.isEdit){
@@ -6943,6 +7028,11 @@ function teamPlanErrorText(error){
     INVALID_ITEM: 'Postavka predloga ni veljavna.',
     INVALID_PEOPLE: 'Seznam ljudi ni veljaven.',
     UNKNOWN_USER: 'Neznan uporabnik v predlogu.',
+    NOT_WORKER: 'V predlogu je oseba brez delovne vloge. Ponovno pripravi predlog.',
+    APPROVED_LEAVE: 'Izbrana oseba ima odobreno odsotnost. Ponovno pripravi predlog.',
+    INVALID_TEAM: 'Članstvo ekipe se je spremenilo. Ponovno pripravi predlog.',
+    PROJECT_CLOSED: 'Projekt je že zaključen. Ponovno pripravi predlog.',
+    TV_READ_ONLY: 'TV zaslona ni mogoče razporediti.',
     USER_DISABLED: 'Uporabnik je onemogočen.',
     DUPLICATE_PERSON: 'Oseba je na isti dan dodeljena dvakrat.',
     OBJECT_NOT_IN_PROJECT: 'Objekt ne pripada projektu.',
@@ -7097,6 +7187,7 @@ function teamPlanNormalizeDraft(data){
         projectId: item.projectId == null ? '' : String(item.projectId),
         objectId: typeof item.objectId === 'string' && item.objectId ? item.objectId : null,
         people: Array.isArray(item.people) ? item.people.map(value => String(value)) : [],
+        need: item.need,
         note: typeof item.note === 'string' ? item.note.slice(0, 500) : '',
         reason: typeof item.reason === 'string' ? item.reason.slice(0, 500) : ''
       });
@@ -7144,7 +7235,7 @@ function teamPlanDraftDates(draft){
 }
 function teamPlanFreeLabel(row){
   const email = row && row.email != null ? String(row.email) : '';
-  const name = teamPlanPersonName(email);
+  const name = teamPlanPersonName(email) + (usersDir[email]?.roles?.includes('CEO') ? ' (CEO, rezerva)' : '');
   if (row && row.inTeam === true) return name + ' — v ekipi';
   return name + ' — brez ekipe, neuvrščen v ekipo';
 }
@@ -7171,11 +7262,178 @@ function teamPlanWarning(warning){
   box.textContent = 'Opozorilo: ' + teamPlanPersonName(warning && warning.email) + (message ? ' — ' + message : '');
   return box;
 }
+function teamPlanWorker(user){
+  const roles = ['CEO','vodja','zaposlen','zaposleni','student','študent','sp','s.p.'];
+  return !!user && !user.disabled && Array.isArray(user.roles) && user.roles.some(role => roles.includes(role));
+}
+function teamPlanRoster(){
+  const teams = Array.isArray(window.planningTeams) ? window.planningTeams : [];
+  return teams.map(team => ({
+    ...team, members:[...new Set([team.leaderEmail,...(team.members || [])]
+      .filter(Boolean).map(email => String(email).trim().toLowerCase()))]
+      .filter(email => teamPlanWorker(usersDir[email]))
+  })).filter(team => team.members.length);
+}
+function teamPlanPersonOrder(a,b){
+  const reserve = email => usersDir[email]?.roles?.includes('CEO');
+  return Number(!!reserve(a)) - Number(!!reserve(b)) ||
+    teamPlanPersonName(a).localeCompare(teamPlanPersonName(b), 'sl');
+}
+function teamPlanTeamOptions(select, teams, available, current){
+  select.textContent = '';
+  const manual = teamPlanNode('option', '', 'Ročna sestava');
+  manual.value = '';
+  select.appendChild(manual);
+  for (const team of teams) {
+    const count = team.members.filter(email => available.has(email)).length;
+    const option = teamPlanNode('option', '', team.name + ' · ' + count + '/' + team.members.length);
+    option.value = team.id;
+    option.disabled = !count;
+    select.appendChild(option);
+  }
+  select.value = teams.some(team => team.id === current) ? current : '';
+}
+function teamPlanRelease(date, people){
+  const draft = teamPlanDraft;
+  const taken = new Set((draft.days[date] || []).flatMap(item => item.people));
+  const free = new Set([...(draft.freeWorkers?.[date] || []).map(row => row.email), ...people]);
+  const members = new Set(teamPlanRoster().flatMap(team => team.members));
+  draft.freeWorkers ||= {};
+  draft.freeWorkers[date] = [...free].filter(email => !taken.has(email) && teamPlanWorker(usersDir[email]))
+    .sort(teamPlanPersonOrder)
+    .map(email => ({email, inTeam:members.has(email)}));
+}
+function teamPlanEditCrew(date, item, gap = null){
+  const draft = teamPlanDraft;
+  if (!isOwnerOrCeo() || teamPlanBusy || !draft) return;
+  const entries = draft.days[date] || [];
+  const teams = teamPlanRoster();
+  // Only release this card's own people. The server has excluded leave and all
+  // earlier bookings in merge mode from the supplied list of free workers.
+  const available = new Set([...item.people, ...(draft.freeWorkers?.[date] || []).map(row => row.email)]
+    .filter(email => teamPlanWorker(usersDir[email])));
+  const dialog = teamPlanNode('dialog', 'team-crew-dialog');
+  dialog.setAttribute('aria-labelledby', 'teamCrewTitle');
+  const title = teamPlanNode('h3', '', 'Ekipa in osebe');
+  title.id = 'teamCrewTitle';
+  dialog.appendChild(title);
+  dialog.appendChild(teamPlanNode('p','team-plan-meta',teamPlanProjectName(item.projectId) + ' · ' + teamPlanDateLabel(date)));
+  const label = teamPlanNode('label','team-crew-select','Izberi ekipo');
+  const select = teamPlanNode('select');
+  teamPlanTeamOptions(select, teams, available, item.teamId);
+  label.appendChild(select);
+  dialog.appendChild(label);
+  dialog.appendChild(teamPlanNode('p','team-plan-meta','Izbira ekipe označi njene proste člane. S kljukicami lahko sestavo prilagodiš samo za ta termin.'));
+  const list = teamPlanNode('div','team-crew-list');
+  const options = new Map();
+  const reserve = email => usersDir[email].roles.includes('CEO');
+  const ordered = [...available].sort(teamPlanPersonOrder);
+  for (const email of ordered) {
+    const row = teamPlanNode('label','team-crew-person');
+    const check = teamPlanNode('input');
+    check.type = 'checkbox';
+    check.value = email;
+    check.checked = item.people.includes(email);
+    const team = teams.find(t => t.members.includes(email));
+    const name = teamPlanNode('span','',teamPlanPersonName(email));
+    name.appendChild(teamPlanNode('small','', (team?.name || 'Brez ekipe') + (reserve(email) ? ' · CEO (rezerva)' : '')));
+    row.appendChild(check);
+    row.appendChild(name);
+    list.appendChild(row);
+    options.set(email, check);
+  }
+  if (!options.size) list.appendChild(teamPlanNode('p','team-plan-empty','Za ta dan ni prostih oseb. Najprej sprosti osebo v drugi postavki.'));
+  dialog.appendChild(list);
+  const count = teamPlanNode('p','team-plan-meta');
+  count.setAttribute('role','status');
+  dialog.appendChild(count);
+  const chosen = () => ordered.filter(email => options.get(email).checked);
+  const selectedTeam = () => teams.find(team => team.id === select.value);
+  const save = teamPlanNode('button','btn btn-primary','Uporabi v predlogu');
+  save.type = 'button';
+  const update = () => {
+    const people = chosen();
+    const team = selectedTeam();
+    if (team && people.some(email => !team.members.includes(email))) select.value = '';
+    count.textContent = 'Izbrane osebe · ' + people.length + (people.length > 50 ? ' (največ 50)' : '');
+    save.disabled = !people.length || people.length > 50;
+  };
+  list.addEventListener('change', update);
+  select.addEventListener('change', () => {
+    const team = selectedTeam();
+    if (team) for (const [email, check] of options) check.checked = team.members.includes(email);
+    update();
+  });
+  const active = () => isOwnerOrCeo() && !teamPlanBusy && teamPlanDraft === draft;
+  const finish = previous => {
+    teamPlanRelease(date, previous);
+    dialog.close();
+    renderTeamPlanDraft();
+    teamPlanSetStatus('Sestava je spremenjena v predlogu. Za vpis v koledar potrdi plan.', false);
+  };
+  save.addEventListener('click', () => {
+    const people = chosen();
+    if (!active() || !people.length || people.length > 50) return;
+    if (gap) {
+      (draft.days[date] ||= []).push(item);
+      draft.unassigned = draft.unassigned.filter(row => row !== gap);
+    }
+    const previous = item.people;
+    item.people = people;
+    item.teamId = selectedTeam()?.id || null;
+    item.reason = 'Ročno izbrana zasedba.';
+    finish(previous);
+  });
+  if (!gap && entries.length > 1) {
+    const swap = teamPlanNode('details','team-crew-swap');
+    swap.appendChild(teamPlanNode('summary','','Zamenjaj zasedbi med terminoma'));
+    const other = teamPlanNode('select');
+    other.setAttribute('aria-label','Drugi termin istega dne');
+    entries.forEach((row, i) => {
+      if (row === item) return;
+      const option = teamPlanNode('option','',teamPlanProjectName(row.projectId) + ' · ' + row.people.map(teamPlanPersonName).join(', '));
+      option.value = String(i);
+      other.appendChild(option);
+    });
+    const button = teamPlanNode('button','btn btn-outline','Zamenjaj zasedbi');
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      const row = entries[Number(other.value)];
+      if (!active() || !row || row === item) return;
+      [item.people, row.people] = [row.people, item.people];
+      [item.teamId, row.teamId] = [row.teamId, item.teamId];
+      row.reason = item.reason = 'Ročno zamenjana zasedba.';
+      finish([]);
+    });
+    swap.appendChild(other);
+    swap.appendChild(button);
+    dialog.appendChild(swap);
+  }
+  const actions = teamPlanNode('div','team-plan-card-foot');
+  const cancel = teamPlanNode('button','btn btn-outline','Prekliči');
+  cancel.type = 'button';
+  cancel.addEventListener('click', () => dialog.close());
+  actions.appendChild(cancel);
+  actions.appendChild(save);
+  dialog.appendChild(actions);
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  document.getElementById('teamPlanDraft').appendChild(dialog);
+  update();
+  dialog.showModal();
+}
 function teamPlanGap(gap){
   const box = teamPlanNode('p', 'team-plan-gap');
   const missing = Number.isFinite(Number(gap && gap.missing)) ? String(Math.max(0, Math.trunc(Number(gap.missing)))) : '0';
   const reason = gap && gap.reason != null ? String(gap.reason) : '';
   box.textContent = 'Brez razporeda: ' + teamPlanProjectName(gap && gap.projectId) + ' · Manjka: ' + missing + (reason ? ' · ' + reason : '');
+  if (teamPlanIsoParts(gap.date) && gap.projectId) {
+    const manual = teamPlanNode('button','btn btn-outline','Razporedi ročno');
+    manual.type = 'button';
+    manual.addEventListener('click', () => teamPlanEditCrew(gap.date, {
+      projectId:gap.projectId, objectId:gap.objectId || null, people:[], note:gap.note || '', need:gap.need, gap
+    }, gap));
+    box.appendChild(manual);
+  }
   return box;
 }
 function teamPlanCard(date, item){
@@ -7183,14 +7441,23 @@ function teamPlanCard(date, item){
   card.appendChild(teamPlanNode('h5', '', teamPlanProjectName(item.projectId)));
   const objectLabel = teamPlanObjectLabel(item.projectId, item.objectId);
   if (objectLabel) card.appendChild(teamPlanNode('p', 'team-plan-meta', 'Objekt: ' + objectLabel));
-  card.appendChild(teamPlanNode('p', 'team-plan-meta', 'Ekipa: ' + (teamPlanTeamName(item.teamId) || 'ni določena')));
+  const roster = teamPlanNode('div','team-plan-roster');
+  const info = teamPlanNode('div');
+  info.appendChild(teamPlanNode('strong', '', 'Ekipa: ' + (teamPlanTeamName(item.teamId) || 'Posamezniki')));
   const names = (Array.isArray(item.people) ? item.people : []).map(teamPlanPersonName);
-  card.appendChild(teamPlanNode('p', 'team-plan-meta', 'Ljudje: ' + (names.join(', ') || '—')));
+  info.appendChild(teamPlanNode('span', '', 'Ljudje: ' + (names.join(', ') || '—')));
+  roster.appendChild(info);
+  const edit = teamPlanNode('button','btn btn-outline','Spremeni ekipo in osebe');
+  edit.type = 'button';
+  edit.addEventListener('click', () => teamPlanEditCrew(date, item));
+  roster.appendChild(edit);
+  card.appendChild(roster);
   if (item.reason) card.appendChild(teamPlanNode('p', 'team-plan-reason', String(item.reason)));
   const label = teamPlanNode('label', 'team-plan-note');
   label.appendChild(teamPlanNode('span', '', 'Opomba'));
   const input = document.createElement('textarea');
-  input.rows = 2;
+  input.rows = Math.max(2, (item.note || '').split('\n').length);
+  input.placeholder = 'Vpiši, kaj bo ekipa delala na objektu.';
   input.maxLength = 500;
   input.textContent = typeof item.note === 'string' ? item.note : '';
   input.setAttribute('aria-label', 'Opomba');
@@ -7214,6 +7481,8 @@ function teamPlanCard(date, item){
     const list = Array.isArray(teamPlanDraft.days[date]) ? teamPlanDraft.days[date] : [];
     teamPlanDraft.days[date] = list.filter(entry => entry !== item);
     if (!teamPlanDraft.days[date].length) delete teamPlanDraft.days[date];
+    if (item.gap) teamPlanDraft.unassigned.push(item.gap);
+    teamPlanRelease(date, item.people);
     renderTeamPlanDraft();
   });
   foot.appendChild(remove);
@@ -7236,19 +7505,38 @@ function renderTeamPlanDraft(){
   const dayMap = draft.days && typeof draft.days === 'object' ? draft.days : {};
   let entries = 0;
   for (const items of Object.values(dayMap)) if (Array.isArray(items)) entries += items.length;
-  root.appendChild(teamPlanNode('p', 'team-plan-summary', 'Vnosi: ' + entries + ' · Opozorila: ' + warnings.length + ' · Brez razporeda: ' + unassigned.length));
+  const summary = teamPlanNode('p', 'team-plan-summary');
+  root.appendChild(summary);
+  let warningCount = warnings.length;
   const dates = teamPlanDraftDates(draft);
   if (!dates.length) root.appendChild(teamPlanNode('p', 'team-plan-empty', 'V izbranem obdobju ni razporeda.'));
+  // Check the whole project, including cards for separate teams and independent people.
   for (const date of dates) {
     const day = teamPlanNode('section', 'team-plan-day');
     day.appendChild(teamPlanNode('h4', '', teamPlanDateLabel(date)));
     for (const warning of warnings) if (warning && warning.date === date) day.appendChild(teamPlanWarning(warning));
     for (const gap of unassigned) if (gap && gap.date === date) day.appendChild(teamPlanGap(gap));
     const items = Array.isArray(dayMap[date]) ? dayMap[date] : [];
-    for (const item of items) day.appendChild(teamPlanCard(date, item));
+    const checked = new Set();
+    for (const item of items) {
+      if (item.need && !checked.has(item.projectId)) {
+        const people = items.filter(other => other.projectId === item.projectId).flatMap(other => other.people);
+        const roles = new Set(people.flatMap(email => usersDir[email]?.roles || []));
+        const missing = item.need.roles.filter(role => !roles.has(role));
+        if (people.length < item.need.count || missing.length) {
+          warningCount += 1;
+          const info = teamPlanProjectName(item.projectId) + ' · zasedba ' + people.length + '/' + item.need.count +
+            (missing.length ? ' · manjkajoče vloge ' + missing.join(', ') : '');
+          day.appendChild(teamPlanNode('p','team-plan-warning',info));
+        }
+        checked.add(item.projectId);
+      }
+      day.appendChild(teamPlanCard(date, item));
+    }
     if (draft.freeWorkers && Array.isArray(draft.freeWorkers[date])) day.appendChild(teamPlanFreeList(draft.freeWorkers[date]));
     root.appendChild(day);
   }
+  summary.textContent = 'Vnosi ' + entries + ' · Opozorila ' + warningCount + ' · Brez razporeda ' + unassigned.length;
   for (const warning of warnings) if (warning && !teamPlanIsoParts(warning.date)) root.appendChild(teamPlanWarning(warning));
   for (const gap of unassigned) if (gap && !teamPlanIsoParts(gap.date)) root.appendChild(teamPlanGap(gap));
   syncTeamPlanActions();
@@ -7328,7 +7616,7 @@ async function prepareTeamPlan(){
     teamPlanDraft = { ...teamPlanNormalizeDraft(data), mode };
     renderTeamPlanDraft();
     const count = Object.values(teamPlanDraft.days).reduce((sum, items) => sum + items.length, 0);
-    teamPlanSetStatus('Predlog je pripravljen (' + count + '). Preveri opombe in potrdi shranjevanje.', false);
+    teamPlanSetStatus('Predlog je pripravljen (' + count + '). Preveri ekipe, osebe in opombe ter potrdi plan.', false);
   } catch (e) {
     teamPlanSetStatus(teamPlanErrorText(e), true);
   } finally {
@@ -7710,7 +7998,7 @@ inRange.forEach(l => {
   for(let d=new Date(start); d<=end; d.setDate(d.getDate()+1)){
     const iso = ymdLocal(d);
     if(!monthLeavesByDay[iso]) monthLeavesByDay[iso]=[];
-    monthLeavesByDay[iso].push({ type:l.type,name: l.name || (usersDir[l.email]?.name) || l.email });
+    monthLeavesByDay[iso].push({ email:l.email,type:l.type,name: l.name || (usersDir[l.email]?.name) || l.email });
   }
 });
 
