@@ -1,5 +1,9 @@
 # HOUSETECH OPS / CloudOPS — intelligence continuation on beta_1.0
 
+## 2026-12-20 · Inteligenca aplikacije na beta_vAi
+
+[F0 in načrt preverjanj](F-intelligence.md) po KB-03. Spodnji starejši popis je zgodovinski.
+
 ## 2026-12-20 · Strokovna baza na beta_vAi
 
 - [x] [KB-01](KB.md) dopolnjene tehnične razlike, izrazi in preverjanje odvisnosti. Lokalni sandbox in ciljni testi uspešni.
