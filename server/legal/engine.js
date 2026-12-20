@@ -7,14 +7,11 @@ if (!siLoaded.ok || !Array.isArray(siLoaded.rules)) throw new Error('SI jurisdic
 const siPack = siLoaded.rules;
 
 const RULE_VERSION = 'SI-2026';
-const REGIMES = Object.freeze([
-  'STANDARD',
-  'REDUCED_95',
-  'REDUCED_5',
-  'REVERSE_CHARGE_76A',
-  'EXEMPT',
-  'OUT_OF_SCOPE'
-]);
+const decisions = deepFreeze(require('./decisions-si.json'));
+const REGIMES = Object.freeze(Object.keys(decisions.ratesBps));
+if (decisions.sources.some(id => !siPack.some(row => row.id === id && row.status === 'approved'))) {
+  throw new Error('V odločitveni tabeli manjka potrjen vir.');
+}
 const DOCUMENT_KINDS = Object.freeze(['invoice', 'advance', 'credit_note', 'proforma']);
 
 const REGIME_ALIASES = new Map([
@@ -36,7 +33,6 @@ const SUPPLY_TYPES = new Set([
   'advanced_programming',
   'supply_only'
 ]);
-const ISSUABLE_REVERSE = new Set(['install_with_material', 'basic_programming']);
 const BUILDING_TYPES = new Set(['flat', 'house']);
 const WORK_TYPES = new Set(['new_build', 'renovation']);
 
@@ -169,11 +165,7 @@ function calculateGroupedTotals(lines) {
 
 function rateIssue(regime, rateBps) {
   if (!isRateBps(rateBps)) return 'invalid-rate';
-  if (regime === 'STANDARD' && rateBps !== 2200) return 'rate-regime-mismatch';
-  if (regime === 'REDUCED_95' && rateBps !== 950) return 'rate-regime-mismatch';
-  if (regime === 'REDUCED_5' && rateBps !== 500) return 'rate-regime-mismatch';
-  if ((regime === 'EXEMPT' || regime === 'OUT_OF_SCOPE') && rateBps !== 0) return 'rate-regime-mismatch';
-  if (regime === 'REVERSE_CHARGE_76A' && rateBps !== 2200 && rateBps !== 950) return 'rate-regime-mismatch';
+  if (!own(decisions.ratesBps, regime)?.includes(rateBps)) return 'rate-regime-mismatch';
   return null;
 }
 
@@ -200,11 +192,11 @@ function housingDecision(context) {
   if (own(context, 'supplyType') === 'supply_only') issues.push('reduced-95-supply-only');
   if (issues.length > 0 || !areaOk) return {issues, topic: null};
 
-  const social = (buildingType === 'flat' && area <= 120) || (buildingType === 'house' && area <= 250);
+  const social = area <= decisions.socialAreaM2[buildingType];
   if (social) return {issues, topic: 'vat-reduced-95-social'};
   if (workType !== 'renovation') issues.push('reduced-95-private-new-build');
   const share = own(context, 'materialSharePct');
-  if (typeof share !== 'number' || !Number.isFinite(share) || share < 0 || share > 50) {
+  if (typeof share !== 'number' || !Number.isFinite(share) || share < 0 || share > decisions.privateRenovationMaxMaterialPct) {
     issues.push('reduced-95-material-share');
   }
   return {issues, topic: 'vat-reduced-95-private'};
@@ -221,7 +213,10 @@ function reverseIssues(context) {
   if (!SUPPLY_TYPES.has(supply)) issues.push('reverse-charge-supply-type');
   if (supply === 'supply_only') issues.push('reverse-charge-supply-only');
   if (supply === 'advanced_programming') issues.push('reverse-charge-advanced-programming');
-  if (ISSUABLE_REVERSE.has(supply) && issues.length === 0) return issues;
+  if (supply === 'basic_programming' && own(context, 'partOfConstruction') !== true)
+    issues.push('reverse-charge-construction-unconfirmed');
+  if (hasOwn(context, 'issuerStatus') && own(context, 'issuerStatus') !== 'regular-si')
+    issues.push('reverse-charge-issuer-status');
   return issues;
 }
 
@@ -274,6 +269,12 @@ function evaluateCharge(regimeRaw, rateBps, netCents, context, jurisdiction, tax
     topic = housing.topic;
   } else if (regime === 'REVERSE_CHARGE_76A' && rateOk) {
     reverseIssues(context).forEach(code => pushIssue(issues, code));
+    if (rateBps === 950) {
+      const housing = housingDecision(context);
+      housing.issues.forEach(code => pushIssue(issues, code));
+      if (housing.topic && !registry.resolve({jurisdiction, topic: housing.topic, date: taxPoint}).canIssue)
+        pushIssue(issues, 'missing-approved-rule');
+    }
     topic = 'vat-reverse-charge-76a';
   } else if (regime === 'REDUCED_5') {
     pushIssue(issues, 'reduced-5-locked');
@@ -346,14 +347,24 @@ function evaluateTaxRule(input) {
   if (documentKind === 'advance') {
     const paid = isPlain(context) ? own(context, 'paymentReceivedDate') : undefined;
     if (!registry.isValidIsoDate(paid)) pushIssue(documentIssues, 'advance-payment-date');
-    else taxPoint = paid;
+    else {
+      taxPoint = paid;
+      if (paid > dateValue) pushIssue(documentIssues, 'advance-payment-after-issue');
+    }
   }
   if (documentKind === 'credit_note') {
     const number = isPlain(context) ? own(context, 'originalDocNumber') : undefined;
     const version = isPlain(context) ? own(context, 'originalRuleVersion') : undefined;
-    if (!nonEmpty(number) || !nonEmpty(version)) pushIssue(documentIssues, 'credit-note-original');
+    if (!nonEmpty(number) || version !== RULE_VERSION) pushIssue(documentIssues, 'credit-note-original');
   }
 
+  // Both the issue date and the tax point must be covered by this ruleset.
+  for (const point of new Set([dateValue, taxPoint])) {
+    if (point < decisions.validFrom || point > decisions.validUntil || jurisdictionCode !== decisions.jurisdiction) {
+      const result = registry.resolve({jurisdiction: jurisdictionCode, topic: 'vat-standard', date: point});
+      pushIssue(documentIssues, result.issues[0] || 'missing-approved-rule');
+    }
+  }
   const lineMode = hasOwn(query, 'lines');
   const charges = [];
   if (lineMode) {
@@ -444,7 +455,7 @@ function evaluateTaxRule(input) {
     vatCents: totals ? totals.vatCents : 0,
     grossCents: totals ? totals.grossCents : null,
     informativeVatCents: totals ? totals.informativeVatCents : 0,
-    clauseText: canIssue ? clauses.join('\n') : clauses.join('\n'),
+    clauseText: clauses.join('\n'),
     ruleId: ids.length === 0 ? null : ids.join(','),
     sources,
     issues,

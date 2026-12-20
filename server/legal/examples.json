@@ -574,7 +574,8 @@
         "customerVatId": "SI12345678",
         "fursStatus": "regular-si",
         "propertyAddress": "Primer ul. 1, 1000 Ljubljana",
-        "supplyType": "basic_programming"
+        "supplyType": "basic_programming",
+        "partOfConstruction": true
       }
     },
     "expected": {

@@ -35,6 +35,8 @@ const REGIME_FROM_ALIAS = new Map([
   ['OUT_OF_SCOPE', 'OUT_OF_SCOPE']
 ]);
 const CONTEXT_KEYS = [
+  'partOfConstruction',
+  'issuerStatus',
   'paymentReceivedDate',
   'originalDocNumber',
   'originalRuleVersion',
@@ -78,6 +80,8 @@ const FINANCE_HARD = new Set([
   'reduced-5-locked',
   'exempt-94-draft',
   'reverse-charge-vat-id',
+  'reverse-charge-construction-unconfirmed',
+  'reverse-charge-issuer-status',
   'reverse-charge-furs-status',
   'reverse-charge-property',
   'reverse-charge-supply-type',
@@ -147,6 +151,8 @@ const CODE_RULE = new Map([
   ['out-of-scope-unverified', 'SI-cross-border-draft-2026']
 ]);
 const BLOCKER_TEXT = new Map([
+  ['reverse-charge-construction-unconfirmed','Potrdi, da je programiranje del enotne gradbene storitve.'],
+  ['reverse-charge-issuer-status','Preveri DDV status izdajatelja.'],
   ['invalid-date', 'Neveljaven datum.'],
   ['unsupported-jurisdiction', 'Nepodprta jurisdikcija.'],
   ['foreign-jurisdiction', 'Nepodprta jurisdikcija.'],

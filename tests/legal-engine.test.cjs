@@ -615,7 +615,7 @@ test('reverse charge issues only for two regular SI taxpayers and an in-scope su
     regime: 'reverse',
     rateBps: 950,
     netCents: 10000,
-    context: Object.assign({}, reverseContext, {supplyType: 'basic_programming'})
+    context: Object.assign({}, reverseContext, socialContext(), {supplyType: 'basic_programming', partOfConstruction:true})
   }));
   assert.equal(basic.canIssue, true);
   assert.equal(basic.vatCents, 0);
@@ -1153,7 +1153,7 @@ test('legal engine cents match finance-calc for standard, reduced, reverse, adva
   ];
   const reverse = engine.evaluateTaxRule(invoice({
     lines: reverseLines,
-    context: reverseContext
+    context: {...reverseContext,...socialContext()}
   }));
   assert.equal(reverse.canIssue, true);
   assert.equal(reverse.vatCents, 0);
@@ -1302,4 +1302,19 @@ test('LEG-02 supplementary sources document obligations without silently enablin
     assert.equal(result.canIssue,false);
   }
   assert.equal(si2026.filter(r=>r.status==='approved').length,9);
+});
+
+test('LEG-03 eligibility checks remain independent of amount, tax mechanism and payment day',()=>{
+  const review = (input,reason)=>{
+    const result=engine.evaluateTaxRule(invoice(input));
+    assert.equal(result.canIssue,false);
+    assert.ok(result.issues.includes(reason),result.issues.join());
+  };
+  review({regime:'reverse',rateBps:950,context:reverseContext},'reduced-95-area');
+  review({regime:'reverse',context:{...reverseContext,supplyType:'basic_programming'}},'reverse-charge-construction-unconfirmed');
+  review({regime:'reverse',context:{...reverseContext,issuerStatus:'P'}},'reverse-charge-issuer-status');
+  review({documentKind:'advance',context:{paymentReceivedDate:'2026-06-16'}},'advance-payment-after-issue');
+  review({documentKind:'advance',date:'2027-01-01',context:{paymentReceivedDate:'2026-12-30'}},'unapproved-rule');
+  review({documentKind:'credit_note',context:{originalDocNumber:'D',originalRuleVersion:'unknown'}},'credit-note-original');
+  assert.equal(engine.calculateVat(-25,2200).vatCents,-6);
 });
