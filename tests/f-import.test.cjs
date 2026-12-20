@@ -66,3 +66,15 @@ test('F6-04 a failed publish or killed process rolls back both JSON stores befor
  tx.commit(root,writes,()=>{});tx.recover(root);
  assert.deepEqual(JSON.parse(await fs.readFile(first,'utf8')),[{id:1}]);assert.deepEqual(JSON.parse(await fs.readFile(second,'utf8')),{applied:true});
 });
+test('F6-05 one ordered manifest for Excel and ZIP, no truncation or duplicate filenames',()=>{
+ const lib=require('../server/document-export'),filters={type:'invoice',from:'2026-03-01',to:'2026-03-31'};
+ const rows=Array.from({length:21},(_,i)=>({id:String(i),no:'R001-2026',date:'2026-03-12',type:'invoice',status:'Izdano',customer:{name:'Žička'}}));
+ assert.throws(()=>lib.selection(rows,filters,'zip'),/20/);
+ assert.equal(lib.selection(rows,filters,'excel').selected.length,21);
+ rows[0].status='Osnutek';rows[1].date='2026-04-01';rows[2].type='advance';
+ const zip=lib.selection(rows,filters,'zip'),xlsx=lib.selection(rows,filters,'excel');
+ assert.deepEqual(zip.documents,xlsx.documents);
+ assert.equal(new Set(zip.documents.map(r=>r.name)).size,18);
+ assert.deepEqual(lib.exportRows(xlsx.selected).map(r=>r.PDF),zip.documents.map(r=>r.name));
+ assert.throws(()=>lib.selection([{...rows[3],companyId:'other'}],filters,'excel'),/SCOPE/);
+});

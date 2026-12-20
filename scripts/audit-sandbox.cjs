@@ -463,3 +463,24 @@ test('F6-04 • confirm one UBL receipt once, inspect original and retry as two 
  assert.deepEqual(await (await accountant.get(invoices[0].sourceFile)).body(),content);
  assert.equal((await worker.get(invoices[0].sourceFile)).status(),403);
 });
+
+test('F6-05 • export the reviewed original and matching workbook under finance permissions',async t=>{
+ const owner=await session(t,'owner'),worker=await session(t,'worker'),accountant=await session(t,'accountant');
+ const pdf=await require('pdf-lib').PDFDocument.create();pdf.addPage().drawText('Synthetic archive document R051-2025');
+ const bytes=Buffer.from(await pdf.save());
+ const batch=await (await owner.post('/finance/v5/imports/local',{multipart:{purpose:'issued-documents',file:{name:'original.pdf',mimeType:'application/pdf',buffer:bytes}}})).json();
+ const row=batch.rows[0],edit={type:'invoice',no:'R051-2025',date:'2025-03-10',customerName:'Primer',net:100,vatAmount:22,amount:122,paymentStatus:'Izdano',vatMode:'standard',items:[{desc:'Probe',uom:'kos',qty:1,price:100,vat:22,discount:0}]};
+ const applied=await owner.post('/finance/v5/imports/apply',{data:{confirmed:true,batchId:batch.id,selectedIds:[row.id],edits:{[row.id]:edit}}});
+ assert.equal(applied.status(),200,await applied.text());
+ const data={type:'invoice',from:edit.date,to:edit.date};
+ for(const target of ['documents','excel'])assert.equal((await worker.post('/finance/v5/exports/'+target,{data})).status(),403);
+ const {documents}=await (await accountant.post('/finance/v5/exports/documents',{data})).json();
+ assert.equal(documents.length,1);assert.equal(documents[0].name,'R051-2025-Primer.pdf');
+ const pdfData=await (await accountant.get('/finance/docs/'+documents[0].id+'/pdf')).body();
+ assert.deepEqual(pdfData,bytes);
+ const zip=await require('../web/document-export').zip([{name:documents[0].name,bytes:pdfData}]).arrayBuffer();
+ const read=new (require('adm-zip'))(Buffer.from(zip));assert.deepEqual(read.readFile(documents[0].name),bytes);
+ const excel=await (await accountant.post('/finance/v5/exports/excel',{data})).body(),X=require('@e965/xlsx');
+ const rows=X.utils.sheet_to_json(X.read(excel).Sheets.Dokumenti);
+ assert.equal(rows.length,documents.length);assert.equal(rows[0].PDF,documents[0].name);assert.equal(rows[0].Skupaj,122);
+});
