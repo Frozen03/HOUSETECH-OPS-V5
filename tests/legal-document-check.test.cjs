@@ -426,9 +426,9 @@ test('approval blocks invalid documents and issued or archived invoices stay imm
   assert.equal(preparation.assessDocument(invoice()).canIssue, true);
   assert.equal(documents.previewDocument(invoice()).totals.vatCents, 2200);
   assert.equal(check.financeIssueGate(financeDoc()), null);
-  assert.equal(check.financeIssueGate(financeDoc({date: '2025-12-31', no: '001/2025'})), null);
-  assert.equal(check.financeIssueGate(financeDoc({date: '2027-02-02', no: '001/2027'})), null);
-  assert.equal(check.financeIssueGate(financeDoc({type: 'credit', no: 'D001/2026'})), null);
+  assertClosed(check.financeIssueGate(financeDoc({date: '2025-12-31', no: '001/2025'})));
+  assertClosed(check.financeIssueGate(financeDoc({date: '2027-02-02', no: '001/2027'})));
+  assertClosed(check.financeIssueGate(financeDoc({type: 'credit', no: 'D001/2026'})));
   const blockedGate = check.financeIssueGate(financeDoc({jurisdiction: 'AT'}));
   assert.equal(blockedGate.canIssue, false);
   assert.ok(blockedGate.blockers.some(item => item.code === 'foreign-jurisdiction'));
@@ -587,14 +587,33 @@ test('server issuing blocks legal failures and does not rewrite an issued invoic
   assert.equal(issued.status, 200, JSON.stringify(issued.data));
   assert.equal(issued.data.find(doc => doc.id === 'inv').no, '001/2026');
   assert.equal(issued.data.find(doc => doc.id === 'inv').totals.vat, 2.2);
+  const firstPdf = issued.data[0].pdfArchive;
+  assert.match(firstPdf.pdfSha256,/^[a-f0-9]{64}$/);
   const kept = await put([{
     ...stored().find(doc => doc.id === 'inv'),
+    status:'Plačano',paidDate:'2026-11-02',external:true,legalSnapshot:{bad:true},
     items: [{...line, price: 999}],
     totals: {net: 1, vat: 1, gross: 1}
   }]);
   assert.equal(kept.status, 200, JSON.stringify(kept.data));
   assert.equal(stored().find(doc => doc.id === 'inv').items[0].price, 10);
   assert.equal(stored().find(doc => doc.id === 'inv').totals.gross, 12.2);
+
+  assert.deepEqual(stored()[0].pdfArchive,firstPdf);
+  assert.equal(stored()[0].external,undefined);
+  assert.equal(stored()[0].status,'Plačano');
+  const getPdf=()=>fetch('http://127.0.0.1:'+port+'/finance/docs/inv/pdf',{headers});
+  const originalPdf=await getPdf();
+  assert.equal(originalPdf.status,200);
+  assert.equal(require('node:crypto').createHash('sha256').update(Buffer.from(await originalPdf.arrayBuffer())).digest('hex'),firstPdf.pdfSha256);
+  const pdfPath=path.join(data,firstPdf.url);
+  const originalBytes=fs.readFileSync(pdfPath);
+  fs.appendFileSync(pdfPath,'test');
+  assert.equal((await getPdf()).status,400);
+  fs.writeFileSync(pdfPath,originalBytes);
+  const forged=await put([...stored(),{...draft,id:'fake',status:'Izdano',type:'credit',originalDocNumber:'001/2026',referenceDocId:'missing'}]);
+  assert.equal(forged.status,400);
+  assert.match(forged.data.error,/Dobropis/);
 
   async function blocked(extra, id) {
     const current = stored();
@@ -627,6 +646,9 @@ test('server issuing blocks legal failures and does not rewrite an issued invoic
   assert.ok((await blocked({previewTotals: {netCents: 1, vatCents: 1, grossCents: 2}}, 'preview')).includes('totals-mismatch'));
   assert.ok((await blocked({lateInterestRate: 8}, 'interest')).includes('late-interest-unlisted'));
 
+  await blocked({date:'2027-01-02',enforceLegal:false},'future');
+  await blocked({date:'2025-12-31'},'past');
+  assert.ok((await blocked({payMethod:'kartica'},'card')).includes('fiscal-verification-required'));
   const reverseProfile = {issuerStatus: 'regular-si', recipientStatus: 'regular-si', country: 'SI', construction76a: true, supplyType: 'install_with_material'};
   const reverse = await put([...stored(), {
     id: 'reverse-ok',

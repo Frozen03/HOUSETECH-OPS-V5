@@ -72,7 +72,7 @@
     $("recipientVat").textContent = d.customer?.vatId ? "ID št. za DDV: " + d.customer.vatId : "";
     $("recipientTaxNote").textContent = d.customer?.vatPayer ? "Kupec JE zavezanec za DDV" : "Kupec NI zavezanec za DDV";
     $("projectLine").textContent = d.project ? "Objekt/projekt: " + d.project : "";
-    $("referenceLine").textContent = d.referenceDocId ? "Vezava na originalni dokument: " + d.referenceDocId : "";
+    $("referenceLine").textContent = d.referenceDocId ? "Vezava na originalni dokument: " + (d.originalDocNumber||d.sourceDocumentNo||d.referenceDocId) : "";
     $("docDate").textContent = date(d.date);
     $("docNumber").textContent = safe(d.no, t === "invoice" ? "Osnutek" : "");
     $("issuePlace").textContent = safe(d.issuePlace || "Kamnik");
@@ -93,14 +93,13 @@
     const t = typeOf(d.type);
     const sign = t === "credit" ? -1 : 1;
     const rows = Array.isArray(d.items) ? d.items : [];
-    let subtotal = 0, discount = 0, net = 0, vat = 0, gross = 0;
-    const vatMap = new Map();
-    $("itemsBody").innerHTML = rows.map(row => {
-      const r = calc(row);
-      subtotal += r.base; discount += r.base - r.net; net += r.net; vat += r.vat; gross += r.gross;
-      const key = String(toNum(row.vat));
-      const cur = vatMap.get(key) || { rate:key, net:0, vat:0, gross:0 };
-      cur.net += r.net; cur.vat += r.vat; cur.gross += r.gross; vatMap.set(key, cur);
+    const lines=HTFinanceCalc.dedupeAdvanceLines(rows).filter(row=>row.type!=='section');
+    const stored=d.status!=='Osnutek'&&Array.isArray(d.totals?.vatBreakdown);
+    const {net,vat,gross,vatBreakdown}=stored?d.totals:HTFinanceCalc.documentTotals(lines);
+    const subtotal=lines.reduce((sum,row)=>sum+(HTFinanceCalc.lineNetCents({...row,discount:0})||0),0)/100;
+    const discount=subtotal-net;
+    $("itemsBody").innerHTML = lines.map(row => {
+      const r = {base:(HTFinanceCalc.lineNetCents({...row,discount:0})??Math.round(calc(row).base*100))/100};
       return `<tr><td>${esc(row.title||row.desc)}</td><td>${esc(row.detail||((row.description&&row.description!==row.desc)?row.description:""))}</td><td>${qty(row.qty)}</td><td>${esc(row.uom)}</td><td>${unitPrice(row.price)}</td><td>${toNum(row.discount)?pct(row.discount):""}</td><td>${eur(sign*r.base)}</td></tr>`;
     }).join("") || `<tr><td colspan="7">Ni postavk.</td></tr>`;
     $("subtotalCell").textContent = eur(sign * subtotal);
@@ -110,7 +109,7 @@
     $("grandTotalLabel").textContent = t === "proforma" || t === "offer" ? "SKUPAJ" : "SKUPAJ ZA PLAČILO";
     $("grandTotalCell").textContent = eur(sign * gross);
     $("discountRow").style.display = discount > 0.005 ? "" : "none";
-    $("vatBreakdownBody").innerHTML = [...vatMap.values()].sort((a,b)=>toNum(b.rate)-toNum(a.rate)).map(v => `<tr><td>${pct(v.rate)}</td><td>${eur(sign*v.net)}</td><td>${eur(sign*v.vat)}</td><td>${eur(sign*v.gross)}</td></tr>`).join("") || `<tr><td colspan="4">Ni DDV podatkov.</td></tr>`;
+    $("vatBreakdownBody").innerHTML = vatBreakdown.map(v => `<tr><td>${pct(v.rate)}${v.reverseCharge?" (pri prejemniku)":""}</td><td>${eur(sign*v.net)}</td><td>${eur(sign*v.vat)}${v.reverseCharge?" (informativno "+eur(sign*v.informativeVat)+")":""}</td><td>${eur(sign*v.gross)}</td></tr>`).join("") || `<tr><td colspan="4">Ni DDV podatkov.</td></tr>`;
   }
   async function render(){
     const data = await loadData();

@@ -257,7 +257,7 @@ test('gates and issued-document payment date stay intact',()=>{
   assert.match(html,/id="builderAdvancePaidDate"/);
   assert.match(html,/Datum prejetega plačila/);
   assert.match(server,/app\.put\("\/finance\/docs"/);
-  assert.match(server,/paidDate:paidDate\?\?old\.paidDate/);
+  assert.match(server,/d\.type!=='advance'&&require\('\.\/journal-date'\)\.validDate\(paidDate\)/);
   assert.equal(server.includes('issuedOn'),false);
 });
 

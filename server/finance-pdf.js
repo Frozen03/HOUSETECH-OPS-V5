@@ -66,6 +66,9 @@ function slNumber(value){
   return (negative?'-':'')+whole.replace(/\B(?=(\d{3})+(?!\d))/g,'.')+','+frac;
 }
 function eurClassic(value){return slNumber(value)+' €';}
+function unitPrice(value){
+  return new Intl.NumberFormat('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:8}).format(value)+' €';
+}
 function pctClassic(value){return slNumber(value)+'%';}
 function longDate(iso){
   const match=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -219,9 +222,9 @@ function classicRows(record, sign){
       const detail=typeof item.description==='string'?item.description:(item.detail||'');
       const qty=Number(item.qty)||0;
       const price=Number(item.price)||0;
-      const before=sign*qty*price;
+      const before=sign*require('../web/finance-calc').lineNetCents({...item,discount:0})/100;
       beforeSum+=before;
-      body.push([name, detail&&detail!==name?detail:'', slNumber(qty), item.uom||'', eurClassic(price), Number(item.discount)?pctClassic(item.discount):'', eurClassic(before)]);
+      body.push([name, detail&&detail!==name?detail:'', slNumber(qty), item.uom||'', unitPrice(price), Number(item.discount)?pctClassic(item.discount):'', eurClassic(before)]);
     });
     if(title) body.push([{content:'Vsota sklopa', colSpan:6, styles:{fontStyle:'bold', halign:'left', fillColor:[205,224,237], textColor:[0,0,0]}}, {content:eurClassic(beforeSum), styles:{halign:'right', fontStyle:'bold', fillColor:[205,224,237], textColor:[0,0,0]}}]);
     bucket=[];
@@ -391,10 +394,10 @@ async function classicDocumentPdf(record, fallbackFont){
   doc.line(16.6, doc.lastAutoTable.finalY, 196.5, doc.lastAutoTable.finalY);
   const lines=(record.items||[]).filter(item=>item&&item.type!=='section'&&!item.advanceDeduction);
   const advances=(record.items||[]).filter(item=>item&&item.advanceDeduction);
-  const before=lines.reduce((sum,item)=>sum+sign*(Number(item.qty)||0)*(Number(item.price)||0),0);
-  const discount=lines.reduce((sum,item)=>sum+sign*(Number(item.qty)||0)*(Number(item.price)||0)*(Number(item.discount||0)/100),0);
   const calc=require('../web/finance-calc');
   const fullTotals=calc.documentTotals(lines);
+  const before=sign*lines.reduce((sum,item)=>sum+calc.lineNetCents({...item,discount:0}),0)/100;
+  const discount=before-sign*fullTotals.net;
   const remainingTotals=calc.documentTotals(calc.dedupeAdvanceLines(record.items||[]));
   const advancePaid=Math.round((fullTotals.gross-remainingTotals.gross)*100)/100;
   const reverse=isReverse(record);
@@ -405,7 +408,7 @@ async function classicDocumentPdf(record, fallbackFont){
   const vatRows=breakdown.length?breakdown:[{rate:settings.defaultVat||22, vat:record.totals?.vat||0, informativeVat:record.totals?.reverseChargeVat||0, reverseCharge:reverse}];
   vatRows.forEach(row=>{
     const amount=row.reverseCharge?row.informativeVat:row.vat;
-    rows.push({label:'DDV  '+pctClassic(row.rate), value:eurClassic(amount||0), fill:false});
+    rows.push({label:(row.reverseCharge?'Informativni DDV  ':'DDV  ')+pctClassic(row.rate), value:eurClassic(sign*(amount||0)), fill:false});
   });
   if(advancePaid>0.004){
     rows.push({label:'SKUPAJ Z DDV',value:eurClassic(fullTotals.gross),fill:true,bold:true});
@@ -423,7 +426,7 @@ async function classicDocumentPdf(record, fallbackFont){
       rows.push({label:'PLAČANO PO AVANSNEM RAČUNU '+group.label+(paidOn?' '+shortDate(paidOn):''),value:eurClassic(-amount),fill:false});
     });
   }
-  const payable=advances.length?calc.invoicePayable(record.items,true).gross:(Number(record.totals?.gross)||0);
+  const payable=sign*(advances.length?calc.invoicePayable(record.items,true).gross:(Number(record.totals?.gross)||0));
   const upn=await paymentQr(record, payable);
   rows.push({label:'SKUPAJ ZA PLAČILO', value:eurClassic(payable), fill:true, bold:true, labelBold:true});
   let totalsY=doc.lastAutoTable.finalY;
@@ -518,9 +521,24 @@ async function documentPdf(d, font, logo){
 
 
 function create({dataDir,webDir,drive}){const font=fs.readFileSync(path.join(webDir,'vendor/fonts/DejaVuSans.ttf')).toString('base64'),logoPath=path.join(webDir,'img/logo.png'),logo=fs.existsSync(logoPath)?fs.readFileSync(logoPath).toString('base64'):null;
- async function prepare(kind,record){if(kind!=='settlement'&&(!record.totals||['net','vat','gross'].some(k=>record.totals[k]==null||!Number.isFinite(Number(record.totals[k])))||!Array.isArray(record.items)||record.items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null||i.vat==null||![i.qty,i.price,i.vat].every(v=>Number.isFinite(Number(v)))))))throw new Error('Dokument nima popolnih zneskov ali postavk za PDF. Preveri izvorne podatke.');const type=kind==='settlement'?'internal':record.type||'invoice',draft=kind!=='settlement'&&String(record.status||'Osnutek').toLowerCase()==='osnutek',copy={...record};delete copy.pdfArchive;const hash=crypto.createHash('sha256').update(JSON.stringify(copy)).digest('hex'),year=String(record.date||record.from||'').slice(0,4)||String(new Date().getFullYear()),filename=safe((labels[type]||'Obračun')+' '+(record.no||record.number||record.id))+(record.no||record.number?' - '+safe(record.id):'')+'.pdf';
+ async function prepare(kind,record,{retry=false}={}){
+  const checksum=filename=>crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
+  const saved=record.pdfArchive;
+  if(kind==='document'&&record.legalSnapshot){
+    const checked=require('./legal/snapshot').verifySnapshot(record.legalSnapshot);
+    if(!checked.valid||['net','vat','gross'].some(k=>checked.snapshot.totals[k+'Cents']!==Math.round(record.totals?.[k]*100)))
+      throw new Error('Poškodovan pravni posnetek ali zneski dokumenta.');
+  }
+  const locked=kind==='document'&&record.legalSnapshot&&saved?.pdfSha256;
+  if(locked){
+    if(!/^[a-f0-9]{64}$/.test(saved.hash))throw new Error('Neveljaven ključ arhiva.');
+    const original=path.join(dataDir,'uploads','generated',kind,safe(record.id),saved.hash+'.pdf');
+    if(!fs.existsSync(original)||checksum(original)!==saved.pdfSha256)throw new Error('Izvirni PDF manjka ali je poškodovan.');
+    if(!retry||saved.status==='archived')return {file:original,meta:saved};
+  }
+  if(kind!=='settlement'&&(!record.totals||['net','vat','gross'].some(k=>record.totals[k]==null||!Number.isFinite(Number(record.totals[k])))||!Array.isArray(record.items)||record.items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null||i.vat==null||![i.qty,i.price,i.vat].every(v=>Number.isFinite(Number(v)))))))throw new Error('Dokument nima popolnih zneskov ali postavk za PDF. Preveri izvorne podatke.');const type=kind==='settlement'?'internal':record.type||'invoice',draft=kind!=='settlement'&&String(record.status||'Osnutek').toLowerCase()==='osnutek',copy={...record};delete copy.pdfArchive;const hash=locked?saved.hash:crypto.createHash('sha256').update(JSON.stringify(copy)).digest('hex'),year=String(record.date||record.from||'').slice(0,4)||String(new Date().getFullYear()),filename=safe((labels[type]||'Obračun')+' '+(record.no||record.number||record.id))+(record.no||record.number?' - '+safe(record.id):'')+'.pdf';
   const relative=path.posix.join('generated',kind,safe(record.id),hash+'.pdf'),file=path.join(dataDir,'uploads',relative);fs.mkdirSync(path.dirname(file),{recursive:true});if(!fs.existsSync(file)){const doc=kind==='settlement'?require('../web/settlement-pdf').create(record,{jsPDF,autoTable,fontBase64:font}):await documentPdf(record,font,logo);fs.writeFileSync(file,Buffer.from(doc.output('arraybuffer')));}
-  let meta={hash,url:'/uploads/'+relative,filename,status:'pending',folder:'',updatedAt:Date.now()};
+  let meta={hash,pdfSha256:checksum(file),url:'/uploads/'+relative,filename,status:'pending',folder:'',updatedAt:Date.now()};
   try{
    if(!drive.status().configured)throw new Error('OneDrive ni povezan. PDF je shranjen lokalno in čaka na povezavo.');
    const destination=await drive.pdfDestination(type);meta.folder=destination.name;meta.folderId=destination.folderId;

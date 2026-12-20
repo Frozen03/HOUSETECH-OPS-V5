@@ -195,3 +195,20 @@ test('FIN-F1 rejects a broken QR and sanitizes a hostile download name', async (
   assert.equal(legalUi.displayReference({type:'invoice', status:'Izdano', no:'001/2026'}), 'SI00 1-2026');
   assert.equal(legalUi.displayReference({type:'invoice', status:'Izdano', no:'001/2026', paymentReference:'SI00 ABC'}), '');
 });
+
+test('LEG-06 preview, issued totals and PDF agree on half cents, credit sign and reverse tax', async()=>{
+  const calc=require('../web/finance-calc');
+  const base={type:'invoice',status:'Izdano',no:'001/2026',date:'2026-11-01',customer:customer(),settingsSnapshot:settings()};
+  const items=[{desc:'Delo',qty:1,price:1.005,vat:22}];
+  const totals=calc.issuedDocumentTotals(items);
+  assert.deepEqual(calc.documentTotals(items),totals);
+  assert.equal(totals.gross,1.23);
+  const invoice=await textOf(await documentPdf({...base,items,totals}));
+  assert.match(invoice,/1,23 €\s+SKUPAJ ZA PLAČILO/);
+  const credit=await textOf(await documentPdf({...base,type:'credit',no:'D001/2026',items,totals}));
+  assert.match(credit,/-1,23 €\s+SKUPAJ ZA PLAČILO/);
+  const reversed=[{desc:'Montaža',qty:1,price:100,vat:0,tax:{mode:'reverse',underlyingRate:22}}];
+  const reverse=await textOf(await documentPdf({...base,items:reversed,totals:calc.issuedDocumentTotals(reversed)}));
+  assert.match(reverse,/22,00 €\s+Informativni DDV\s+22/);
+  assert.match(reverse,/100,00 €\s+SKUPAJ ZA PLAČILO/);
+});

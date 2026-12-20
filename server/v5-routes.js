@@ -38,8 +38,8 @@ module.exports=function installV5(app,c){
  function previewDocument(body,items,profile){
   const source=body&&typeof body==='object'&&!Array.isArray(body)?body:{};
   const kind=['invoice','advance','credit_note','proforma'].includes(source.documentKind)?source.documentKind:'invoice';
-  const preview={documentKind:kind,items,taxProfile:profile||{}};
-  for(const key of ['date','jurisdiction','dueDate','paidDate','reference','paymentReference']){
+  const preview={documentKind:source.documentKind??kind,items:items.map(i=>({...i,vat:i.tax?.vat})),taxProfile:profile||{}};
+  for(const key of ['date','jurisdiction','taxJurisdiction','companyId','currency','language','dueDate','paidDate','reference','paymentReference','payMethod','paymentMethod','paymentType']){
     if(typeof source[key]==='string')preview[key]=source[key];
   }
   for(const key of ['context','customer','previewTotals','pdfTotals','totals']){

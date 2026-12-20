@@ -166,7 +166,7 @@ test('FIN-F3 the server links the advance to the offer and rejects a second dedu
   const kept=await putKeeping([savedAdvance]);
   assert.equal(kept.status,200,JSON.stringify(kept.data));
   const still=kept.data.find(doc=>doc.id==='adv');
-  assert.equal(still.paidDate,'2026-11-01');
+  assert.equal(still.paidDate,today(),'issued tax point stays immutable');
   assert.equal(still.sourceOfferId,'off');
   const again={...invoice,id:'inv2',no:''};
   const reused=await putKeeping([again]);

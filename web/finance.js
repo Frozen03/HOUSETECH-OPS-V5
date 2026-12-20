@@ -53,7 +53,7 @@
   function ensureNewAdvancePaidDate(doc){
     if(normalizeType(doc?.type)!=="advance") return doc;
     if(String(doc.paidDate||"").trim()) return doc;
-    return doc;
+    return {...doc,paidDate:today()};
   }
   const signForDoc = (d) => normalizeType(d?.type) === "credit" ? -1 : 1;
   const payableDoc = (d) => ["invoice","advance","credit"].includes(normalizeType(d?.type));
@@ -469,13 +469,13 @@
       issuePlace: $("#issuePlace").value || "", payMethod: "TRR", propertyAddress:$("#propertyAddress")?.value||"", paymentDays:$("#paymentDays")?.value||"", advancePercent:$("#advancePercent")?.value||formDoc.advancePercent||"",
       customer: customer.id ? { id:customer.id, name:customer.name, address:customer.address, post:customer.post, vatId:customer.vatId, vatStatus:customer.vatStatus,country:customer.country,vatPayer:!!customer.vatPayer, reverseCharge:!!customer.reverseCharge } : {},
       projectId: project?.id || "", project: project?.name || "",
-      referenceDocId: type==="credit"?($("#referenceDoc").value || ""):(formDoc.referenceDocId||""), sourceDocumentNo:formDoc.sourceDocumentNo||"", advanceAmount:formDoc.advanceAmount, advanceAmountMode:formDoc.advanceAmountMode, vatMode, ddvClause: resolveDdvClause(vatMode),
+      referenceDocId: type==="credit"?($("#referenceDoc").value || ""):(formDoc.referenceDocId||""), sourceDocumentNo:type==="credit"?(state.docs.find(x=>x.id===$("#referenceDoc").value)?.no||""):(formDoc.sourceDocumentNo||""), advanceAmount:formDoc.advanceAmount, advanceAmountMode:formDoc.advanceAmountMode, vatMode, ddvClause: resolveDdvClause(vatMode),
       notes: $("#notes").value || "", title:formDoc.title||"", subject:formDoc.subject||"", items: state.items.map(row=>({ ...row, net:recalcItem(row).net })),
       taxManualConfirmed:$('#builderTaxManual').checked,taxManualReason:$('#builderTaxReason').value,
       advanceDocIds:[...$('#builderAdvances').selectedOptions].map(o=>o.value),
       sourceKey:formDoc.sourceKey,sourceOfferId:formDoc.sourceOfferId||"",sourceOfferNo:formDoc.sourceOfferNo||"",sourcePziId:formDoc.sourcePziId,vatConfirmed:formDoc.vatConfirmed===true,advancesConfirmed:formDoc.advancesConfirmed===true,
       taxProfile:{supplyType:$('[name="builderSupplyType"]:checked')?.value||'',issuerStatus:$('#builderIssuer').value,recipientStatus:$('#builderRecipient').value,country:$('#builderCountry').value,construction76a:$('#builderReverse').checked,housingReducedConfirmed:$('#builderHousing').checked},
-      context:Object.assign({}, formDoc.context||{}, window.HTFinanceLegal?HTFinanceLegal.readHousing():{}),
+      context:window.HTFinanceLegal?HTFinanceLegal.readHousing():(formDoc.context||{}),
       createdAt:formDoc.createdAt??formDoc.ts??(editingDocId?(Date.parse(formDoc.date||'')||Date.now()):Date.now()),
       totals, sourceJobIds:formDoc.sourceJobIds||[], settingsSnapshot: state.settings, ts: formDoc.ts || Date.now(), updatedAt: Date.now()
     };
@@ -1455,16 +1455,16 @@ function downloadName(record){
       const qtyN=toNum(row.qty);
       const missing=row.price==null||row.price==='';
       const priceN=missing?null:Number(row.price);
-      const before=priceN==null||!Number.isFinite(priceN)?null:qtyN*priceN;
+      const before=priceN==null||!Number.isFinite(priceN)?null:HTFinanceCalc.lineNetCents({...row,discount:0})/100;
       const discount=before==null?0:before*toNum(row.discount)/100;
       return {row, before, discount, missing};
     });
     const sumBefore=linesState.reduce((sum,line)=>sum+(line.before||0),0);
-    const discountSum=linesState.reduce((sum,line)=>sum+(line.discount||0),0);
+    const discountSum=sumBefore-totals.net;
     const reverse=(payableTotals.reverseChargeVat||0)>0||d.vatMode==='reverse'||$('#builderReverse')?.checked;
     const titles={invoice:'RAČUN',offer:'PONUDBA',proforma:'PREDRAČUN',advance:'AVANSNI RAČUN',credit:'DOBROPIS',internal:'OBRAČUN'};
     const title=titles[normalizeType(d.type)]||'DOKUMENT';
-    const payable=reverse?payableTotals.net:payableTotals.gross;
+    const payable=payableTotals.gross;
     const article=sheetNode("article", "sheet");
     const header=sheetNode("header", "sheet-head");
     const company=sheetNode("div", "sheet-company");
@@ -1506,7 +1506,7 @@ function downloadName(record){
         const detail=typeof row.description==="string"?row.description:(row.detail||"");
         const missing=row.price==null||row.price==="";
         const priceN=missing?null:Number(row.price);
-        const before=priceN==null||!Number.isFinite(priceN)?null:toNum(row.qty)*priceN;
+        const before=priceN==null||!Number.isFinite(priceN)?null:HTFinanceCalc.lineNetCents({...row,discount:0})/100;
         const tr=sheetNode("tr", missing?"price-missing":"");
         const first=sheetNode("td");
         first.appendChild(sheetNode("span", "sheet-no", zap+"."));
@@ -1536,7 +1536,7 @@ function downloadName(record){
     if(reference) sheetPair(sum, "Sklic", reference);
     const legal=d.legalText||(reverse?(s.pdfVatReverse||""):(totals.vatBreakdown||[]).some(row=>Number(row.rate)&&Number(row.rate)<22)?(s.pdfVatReduced||""):(s.pdfVatStandard||""));
     if(legal) sum.appendChild(sheetNode("p", "sheet-note", legal));
-    if(reverse) sum.appendChild(sheetNode("p", "sheet-note", "Obrnjena davčna obveznost. DDV ni vključen v Skupaj za plačilo. Informativni DDV: "+money(totals.reverseChargeVat||0)+"."));
+    if(reverse) sum.appendChild(sheetNode("p", "sheet-note", "Obrnjena davčna obveznost. DDV ni vključen v Skupaj za plačilo. Informativni DDV: "+money(sign*(totals.reverseChargeVat||0))+"."));
     sum.appendChild(sheetNode("p", "sheet-note", "V primeru zamude plačila se zaračunajo zakonske zamudne obresti."));
     article.append(header, party, meta, table, sum);
     const sheet=article;

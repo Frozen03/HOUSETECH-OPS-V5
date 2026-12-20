@@ -53,8 +53,10 @@ test('official numbers are previewed without writing and assigned only when a dr
  assert.equal(issued.status, 200, JSON.stringify(issued.data));
  assert.equal(issued.data.find(d=>d.id==='d1').no, '001/2026');
  const prior=await put([stored().find(d=>d.id==='d1'), doc('old', {status:'Izdano', date:'2025-12-31', no:'IGNORE'})]);
- assert.equal(prior.status, 200, JSON.stringify(prior.data));
- assert.equal(prior.data.find(d=>d.id==='old').no, '001/2025');
+ assert.equal(prior.status, 400, JSON.stringify(prior.data));
+ assert.equal(prior.data.error,'LEGAL_BLOCKED');
+ assert.equal(stored().some(d=>d.id==='old'),false);
+ assert.equal((await (await fetch(base+'/finance/next-number?type=invoice&year=2025',{headers})).json()).no,'001/2025');
  const advance=await put([...stored(), doc('adv', {type:'advance', status:'Izdano', no:'NOT-A'})]);
  assert.equal(advance.status, 200, JSON.stringify(advance.data));
  assert.equal(advance.data.find(d=>d.id==='adv').no, 'A001/2026');
@@ -112,14 +114,21 @@ test('duplicate official numbers are rejected and OBR uses max plus one across g
 });
 
 test('a new calendar year restarts every document series at 001', {timeout:90000}, async t=>{
- const {put}=await boot(t);
+ const {put,base,headers}=await boot(t);
  const types=['invoice','advance','proforma','offer','credit','internal'];
  const prefix={invoice:'',advance:'A',proforma:'P',offer:'O',credit:'D',internal:'I'};
  let body=[];
  for(const year of [2026,2027]){
   for(const type of types){
    const id=type+'-'+year;
-   const res=await put([...body, doc(id,{type,status:'Izdano',date:year+'-02-02',no:'X'})]);
+   const projected=await (await fetch(base+'/finance/next-number?type='+type+'&year='+year,{headers})).json();
+   assert.equal(projected.no,prefix[type]+'001/'+year);
+   const res=await put([...body, doc(id,{type,status:'Izdano',date:year+'-02-02',no:'X',...(type==='credit'?{referenceDocId:'invoice-2026',items:[{...item(id),price:5}]}:{})})]);
+   if(year===2027&&!['internal','offer'].includes(type)){
+     assert.equal(res.status,400,JSON.stringify(res.data));
+     assert.equal(res.data.error,'LEGAL_BLOCKED');
+     continue;
+   }
    assert.equal(res.status,200,JSON.stringify(res.data));
    assert.equal(res.data.find(d=>d.id===id).no, prefix[type]+'001/'+year);
    body=res.data;

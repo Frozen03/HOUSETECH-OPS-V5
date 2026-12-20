@@ -93,12 +93,12 @@ function applyAdvances(doc,documents){
  if(raw.length!==new Set(raw).size)throw new Error('Isti avans je na računu naveden dvakrat.');
  const items=(doc.items||[]).filter(i=>!i.advanceDeduction),ids=raw;
  if(ids.length&&doc.type!=='invoice')throw new Error('Avanse je mogoče odšteti samo na končnem računu.');
- const available=new Map();for(const row of items){if(row.type==='section')continue;const rate=Number(row.vat)+':'+Number(row.tax?.underlyingRate??row.vat),net=Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100);available.set(rate,(available.get(rate)||0)+net);}
+ const available=new Map();for(const row of items){if(row.type==='section')continue;const rate=Number(row.vat)+':'+Number(row.tax?.underlyingRate??row.vat),net=(require('../web/finance-calc').lineNetCents(row)??NaN)/100;available.set(rate,(available.get(rate)||0)+net);}
  for(const id of ids){
   const advance=(documents||[]).find(d=>String(d.id)===id);
   if(!advance||advance.type!=='advance'||!['plačano','paid','poravnano'].includes(String(advance.status||'').toLowerCase())||advance.customer?.id!==doc.customer?.id||advance.projectId!==doc.projectId)throw new Error('Izbrani avans ni plačan ali ne pripada isti stranki in projektu.');
   if((documents||[]).some(d=>d.id!==doc.id&&d.type==='invoice'&&!/^storn/i.test(d.status||'')&&(d.advanceDocIds||[]).map(String).includes(id)))throw new Error('Avans je že vključen v drug račun ali osnutek.');
-  const groups=new Map();for(const row of advance.items||[]){if(row.type==='section'||row.advanceDeduction)continue;const rate=Number(row.vat)+':'+Number(row.tax?.underlyingRate??row.vat),net=Number(row.qty)*Number(row.price)*(1-Number(row.discount||0)/100);if(!Number.isFinite(net)||net<0)throw new Error('Avans ima neveljavne postavke.');groups.set(rate,(groups.get(rate)||0)+net);}
+  const groups=new Map();for(const row of advance.items||[]){if(row.type==='section'||row.advanceDeduction)continue;const rate=Number(row.vat)+':'+Number(row.tax?.underlyingRate??row.vat),net=(require('../web/finance-calc').lineNetCents(row)??NaN)/100;if(!Number.isFinite(net)||net<0)throw new Error('Avans ima neveljavne postavke.');groups.set(rate,(groups.get(rate)||0)+net);}
   for(const [rate,value]of groups){const [vat,underlyingRate]=rate.split(':').map(Number);const net=Math.round(value*100)/100;if(net>(available.get(rate)||0)+0.005)throw new Error('Avans presega osnovo računa pri isti stopnji DDV; potreben je pregled delne porabe avansa.');available.set(rate,(available.get(rate)||0)-net);
    items.push({id:crypto.randomUUID(),desc:'Odšteti plačani avans '+(advance.no||advance.id),description:'Odšteti plačani avans '+(advance.no||advance.id),qty:1,uom:'kpl',price:-net,discount:0,vat,advanceDeduction:true,sourceAdvanceDocId:id,sourceAdvanceDocNo:advance.no||'',sourceAdvancePaidDate:advance.paidDate||'',sourceOfferId:advance.sourceOfferId||'',sourceOfferNo:advance.sourceOfferNo||'',taxCategory:'advance',reverseCharge:vat===0&&underlyingRate>0,tax:{vat,underlyingRate,mode:vat===0&&underlyingRate>0?'reverse':'advance',reason:'Odšteti že plačani avans '+(advance.no||advance.id)+(advance.paidDate?' ('+advance.paidDate+')':'')}});
   }
@@ -106,7 +106,7 @@ function applyAdvances(doc,documents){
 }
 function taxClause(items){
  const reasons=[...new Set(items.map(i=>i.tax?.reason).filter(Boolean))],reverse=new Map();
- for(const i of items){const rate=Number(i.tax?.underlyingRate);if(Number(i.vat)===0&&rate>0){const net=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100)/100;reverse.set(rate,(reverse.get(rate)||0)+net);}}
+ for(const i of items){const rate=Number(i.tax?.underlyingRate);if(Number(i.vat)===0&&rate>0){const net=(require('../web/finance-calc').lineNetCents(i)??NaN)/100;reverse.set(rate,(reverse.get(rate)||0)+net);}}
  for(const [rate,base]of reverse)reasons.push(`Osnova DDV pri prejemniku (${rate} %): ${base.toFixed(2)} EUR. DDV pri prejemniku: ${(Math.round(base*rate)/100).toFixed(2)} EUR.`);
  return reasons.join('\n');
 }

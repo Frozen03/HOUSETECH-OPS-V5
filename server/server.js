@@ -3253,7 +3253,7 @@ const financePdfLib=require('./finance-pdf');const financePdf=financePdfLib.crea
 const upnQr=require('./upn-qr');
 const documentCheck=require('./legal/document-check');
 const legalSnapshot=require('./legal/snapshot');
-async function archiveFinancePdf(kind,record){if(record.importedOriginal)return null;try{return await financePdf.prepare(kind,record);}catch(e){record.pdfArchive={status:'error',error:e.message};return null;}}
+async function archiveFinancePdf(kind,record){if(record.importedOriginal)return null;try{return await financePdf.prepare(kind,record,{retry:true});}catch(e){if(record.pdfArchive?.pdfSha256)return null;record.pdfArchive={status:'error',error:e.message};return null;}}
 const saveFinSettings = () => writeJSON(FIN.settings, finSettings);
 const saveFinTransactions = () => {writeJSON(FIN.transactions, finTransactions);refreshFinanceSearch();};
 const saveFinReceived = () => {writeJSON(FIN.received, finReceived);refreshFinanceSearch();};
@@ -3396,6 +3396,18 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
   const incoming = normalizeFinanceDocs(req.body);
   if(new Set(incoming.map(d=>d.id)).size!==incoming.length)return res.status(400).json({error:'Podvojeni ID dokumenta.'});
   if(finDocs.some(old=>!incoming.some(d=>d.id===old.id)))return res.status(400).json({error:'Seznam dokumentov se je spremenil. Osveži Finance pred shranjevanjem.'});
+  const lockedFiscal=old=>old&&!finDocDraft(old)&&(['invoice','credit','advance'].includes(normalizeFinDocType(old.type))||documentCheck.isImmutableDocument(old));
+  // Resolve linked records from trusted stored fields, irrespective of request order.
+  for(const d of incoming){
+    const old=finDocs.find(x=>x.id===d.id);
+    if(!lockedFiscal(old)||old.importedOriginal)continue;
+    if(finDocDraft(d)||String(d.no??'')!==String(old.no??''))return res.status(400).json({error:finDocDraft(d)?'Izdanega dokumenta ni dovoljeno vrniti v osnutek.':'Številke izdanega dokumenta ni dovoljeno spreminjati.'});
+    const {status,paidDate}=d;
+    for(const key of Object.keys(d))delete d[key];
+    Object.assign(d,structuredClone(old));
+    if(['Izdano','Plačano','Stornirano','Zapadlo','Delno plačano','Arhivirano'].includes(status))d.status=status;
+    if(d.type!=='advance'&&require('./journal-date').validDate(paidDate))d.paidDate=paidDate;
+  }
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);
     const track=String(d.type||'');
@@ -3407,20 +3419,28 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
   const freshIssue=new Set(incoming.filter(d=>{if(d.external===true||finDocDraft(d))return false;const old=finDocs.find(x=>x.id===d.id);return !old||finDocDraft(old);}).map(d=>d.id));
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);d.pdfArchive=old?.pdfArchive;
-    if(old?.importedOriginal){const status=d.status,paidAt=d.paidAt;Object.assign(d,structuredClone(old));if(['Izdano','Plačano','Stornirano'].includes(status)){d.status=status;if(status==='Plačano'&&require('./journal-date').validDate(paidAt))d.paidAt=paidAt;}continue;}
+    if(lockedFiscal(old)&&!old.importedOriginal)continue;
+    if(old?.importedOriginal){const status=d.status,paidAt=d.paidAt;for(const key of Object.keys(d))delete d[key];Object.assign(d,structuredClone(old));if(['Izdano','Plačano','Stornirano'].includes(status)){d.status=status;if(status==='Plačano'&&require('./journal-date').validDate(paidAt))d.paidAt=paidAt;}continue;}
     if(d.importedOriginal&&!old?.importedOriginal)return res.status(400).json({error:'Uvožene dokumente potrdi v Uvoz / izvoz.'});
     if(old && old.status && String(old.status).toLowerCase()!=='osnutek'){
       if(String(d.status||'').toLowerCase()==='osnutek')return res.status(400).json({error:'Izdanega dokumenta ni dovoljeno vrniti v osnutek.'});
       if(d.external!==true&&old.external!==true&&String(d.no??'')!==String(old.no??''))return res.status(400).json({error:'Številke izdanega dokumenta ni dovoljeno spreminjati.'});
-      if(['invoice','credit','advance'].includes(normalizeFinDocType(old.type))){
-        const status=d.status,paidDate=d.paidDate;Object.assign(d,structuredClone(old),{status,paidDate:paidDate??old.paidDate});
-        d.items=old.items;d.totals=old.totals;d.settingsSnapshot=old.settingsSnapshot;d.priceSnapshot=old.priceSnapshot;d.sourceKey=old.sourceKey;d.advanceDocIds=old.advanceDocIds;d.taxManualReview=old.taxManualReview;d.taxProfile=old.taxProfile;d.ddvClause=old.ddvClause;
-      } else d.no=old.no;
-      if(documentCheck.isImmutableDocument(old)){
-        if(Object.hasOwn(old,'legalSnapshot'))d.legalSnapshot=old.legalSnapshot;
-        else delete d.legalSnapshot;
-      }
+      if(d.type!==old.type||!!d.external!==!!old.external)return res.status(400).json({error:'Vrste izdanega dokumenta ni dovoljeno spreminjati.'});
+      d.no=old.no;
+      if(d.type==='proforma'&&old.legalSnapshot&&!old.external){
+        d.legalSnapshot=old.legalSnapshot;
+        if(JSON.stringify(old)===JSON.stringify(d))continue;
+        try{d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);}catch(e){return res.status(400).json({error:e.message});}
+        const check=documentCheck.checkDocument(d,{purpose:'finance-issue'});
+        if(!check.canIssue)return res.status(400).json({error:'LEGAL_BLOCKED',documentCheck:check});
+        d.legalSnapshot=legalSnapshot.createDocumentSnapshot(d,check);
+        d.priceSnapshot=structuredClone(d.items);
+        delete d.pdfArchive;
+      }else delete d.legalSnapshot;
     } else if(String(d.status||'').toLowerCase()!=='osnutek'){
+      delete d.legalSnapshot;
+      delete d.pdfArchive;
+      if(!Array.isArray(d.items)||d.items.some(i=>!i||typeof i!=='object'))return res.status(400).json({error:'Neveljavne postavke dokumenta.'});
       const fieldErrors=require('../web/finance-calc').issueFieldErrors(d);
       if(fieldErrors.length)return res.status(400).json({error:fieldErrors[0]});
       const linkedAdvance=d.type==='advance'&&!!d.referenceDocId;
@@ -3449,13 +3469,32 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
         d.taxManualReview={at:Date.now(),by:req.user.email,reason:String(d.taxManualReason).trim(),items:tax.map(i=>({id:i.id,vat:i.tax.vat}))};
       }
       let advanced;try{advanced=require('./v5-core').applyAdvances({...d,items:tax.map(i=>({...i,vat:i.tax.vat}))},incoming);}catch(e){return res.status(400).json({error:e.message});}d.items=advanced.items;d.advanceDocIds=advanced.advanceDocIds;d.ddvClause=require('./v5-core').taxClause(d.items);d.taxReview=false;d.taxRulesVersion='SI-2026-reviewed-input-v1';
-      d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
+      try{d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);}catch(e){return res.status(400).json({error:e.message,message:e.message});}
+      d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
       if(d.external===true) continue;
       const year=finDocYear(d);if(!year)return res.status(400).json({error:'Neveljaven datum dokumenta.'});
       const type=normalizeFinDocType(d.type),prefix=FIN_DOC_SERIES[type]||'';
       const wasFresh=freshIssue.has(d.id);
       d.no=formatFinDocNo(type, maxSeriesSeq(incoming, prefix, year, freshIssue)+1, year);
       freshIssue.delete(d.id);
+      if(type==='internal'||type==='offer')continue;
+      if(type==='credit'){
+        const source=finDocs.find(x=>x.id===d.referenceDocId&&x.type==='invoice'&&x.no&&!/^(osnutek|storn|preklic)/i.test(x.status||''));
+        const original=legalSnapshot.verifySnapshot(source?.legalSnapshot);
+        const customerKey=c=>String(c?.id||c?.vatId||c?.name||'').trim();
+        if(!source||!original.valid||source.date>d.date||!customerKey(source.customer)||customerKey(source.customer)!==customerKey(d.customer)||
+           incoming.some(x=>x.id===source.id&&/^(storn|preklic)/i.test(x.status||''))||
+           d.totals.vatBreakdown.some(row=>{
+             const matches=r=>r.rate===row.rate&&r.reverseCharge===row.reverseCharge;
+             const available=source.totals?.vatBreakdown?.find(matches)?.net;
+             const used=incoming.filter(x=>x.id!==d.id&&x.type==='credit'&&x.referenceDocId===source.id&&!/^(osnutek|storn|preklic)/i.test(x.status||''))
+               .reduce((n,x)=>n+Math.round((x.totals?.vatBreakdown?.find(matches)?.net||0)*100),0);
+             return !Number.isFinite(available)||Math.round(row.net*100)+used>Math.round(available*100);
+           }))return res.status(400).json({error:'Dobropis zahteva preverjen izvirni račun iste stranke in ustrezno preostalo osnovo po stopnji DDV.'});
+        for(const key of ['originalInvoiceNumber','referencedInvoiceNumber','creditNoteFor','originalDocumentId'])delete d[key];
+        d.originalDocNumber=d.sourceDocumentNo=source.no;
+        d.context={...d.context,originalDocNumber:source.no,originalRuleVersion:source.legalSnapshot.packVersion};
+      }
       const legalBlock=documentCheck.financeIssueGate(d);
       if(legalBlock)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Dokumenta ni dovoljeno izdati.',documentCheck:legalBlock});
       if(wasFresh)d.legalSnapshot=legalSnapshot.createDocumentSnapshot(d, documentCheck.checkDocument(d,{purpose:'finance-issue'}));
@@ -3471,7 +3510,14 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
     issuedNumbers.add(key);
   }
   for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length){try{const advanced=require('./v5-core').applyAdvances(d,incoming);d.items=advanced.items;d.advanceDocIds=advanced.advanceDocIds;}catch(e){return res.status(400).json({error:e.message});}}
-  for(const d of incoming){const old=finDocs.find(x=>x.id===d.id),copy=x=>{const r={...x};delete r.pdfArchive;return JSON.stringify(r);};if(!old||copy(old)!==copy(d)||!d.pdfArchive)await archiveFinancePdf('document',d);}
+  for(const d of incoming){
+    const old=finDocs.find(x=>x.id===d.id);
+    if(lockedFiscal(old))continue;
+    if(!old||JSON.stringify(old)!==JSON.stringify(d)||!d.pdfArchive){
+      const pdf=await archiveFinancePdf('document',d);
+      if(!pdf&&d.legalSnapshot&&!d.importedOriginal)return res.status(400).json({error:'Izdaja ustavljena. Lokalnega PDF ni mogoče pripraviti.'});
+    }
+  }
   finDocs = incoming;
   syncFinanceCountersFromDocs();
   saveFinDocs();

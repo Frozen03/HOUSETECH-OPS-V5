@@ -73,50 +73,6 @@ const INTEREST_KEYS = [
   'interestOverride'
 ];
 const ISSUED_STATUSES = new Set(['osnutek', 'draft', 'predlog']);
-const FINANCE_HARD = new Set([
-  'unsupported-jurisdiction',
-  'customer-country',
-  'foreign-jurisdiction',
-  'reduced-5-locked',
-  'exempt-94-draft',
-  'reverse-charge-vat-id',
-  'reverse-charge-construction-unconfirmed',
-  'reverse-charge-issuer-status',
-  'reverse-charge-furs-status',
-  'reverse-charge-property',
-  'reverse-charge-supply-type',
-  'reverse-charge-supply-only',
-  'reverse-charge-advanced-programming',
-  'reverse-charge-context',
-  'reverse-charge-vat-billed',
-  'reverse-charge-issuer-vat-id',
-  'reduced-95-subcontractor',
-  'reduced-95-material-share',
-  'reduced-95-area',
-  'reduced-95-building',
-  'reduced-95-residence',
-  'reduced-95-not-investor',
-  'reduced-95-work-type',
-  'reduced-95-supply-only',
-  'reduced-95-private-new-build',
-  'reduced-95-context',
-  'invalid-payment-reference',
-  'totals-mismatch',
-  'late-interest-unlisted',
-  'late-interest-override',
-  'advance-amount-mismatch',
-  'advance-payment-after-issue',
-  'rate-regime-mismatch',
-  'non-eur-currency-unverified'
-]);
-const ENFORCE_EXTRA = new Set([
-  'credit-note-original',
-  'credit-note-reference',
-  'advance-payment-date',
-  'payment-reference-required',
-  'unapproved-rule',
-  'missing-approved-rule'
-]);
 const CODE_RULE = new Map([
   ['reduced-5-locked', 'SI-vat-5-locked-2026'],
   ['exempt-94-draft', 'SI-small-business-94-2026'],
@@ -151,6 +107,9 @@ const CODE_RULE = new Map([
   ['out-of-scope-unverified', 'SI-cross-border-draft-2026']
 ]);
 const BLOCKER_TEXT = new Map([
+  ['fiscal-verification-required','Izdaja je podprta za neposredno nakazilo na TRR. Za izbrano plačilo preveri davčno potrjevanje.'],
+  ['ambiguous-document','Vrsta ali postavke dokumenta se ne ujemajo s pregledom.'],
+  ['tax-profile-conflict','Podatki o dobavi ali DDV statusu se ne ujemajo s profilom.'],
   ['reverse-charge-construction-unconfirmed','Potrdi, da je programiranje del enotne gradbene storitve.'],
   ['reverse-charge-issuer-status','Preveri DDV status izdajatelja.'],
   ['invalid-date', 'Neveljaven datum.'],
@@ -381,7 +340,7 @@ function explicitPaymentReference(document) {
 }
 
 function paymentReferenceIssue(value) {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 26) return 'invalid-payment-reference';
+  if (typeof value !== 'string' || value.length === 0 || value.length > 27) return 'invalid-payment-reference';
   if (/[\u0000-\u001F\u007F\u0080-\u009F]/.test(value)) return 'invalid-payment-reference';
   if (/[<>"'`;\\{}$]/.test(value)) return 'invalid-payment-reference';
   if (/\s/.test(value)) {
@@ -395,7 +354,7 @@ function paymentReferenceIssue(value) {
   const body = compact.slice(4);
   if (model === '99') return body === '' ? null : 'invalid-payment-reference';
   if (model !== '00') return 'invalid-payment-reference';
-  if (body.length < 1 || body.length > 20) return 'invalid-payment-reference';
+  if (body.length < 1 || body.length > 22) return 'invalid-payment-reference';
   if (!/^\d+(?:-\d+){0,2}$/.test(body)) return 'invalid-payment-reference';
   const groups = body.split('-');
   if (groups.length < 1 || groups.length > 3) return 'invalid-payment-reference';
@@ -468,14 +427,9 @@ function lineRateBps(item, regime) {
 
 function lineNetCents(item) {
   if (hasOwn(item, 'netCents') && isSafeCents(own(item, 'netCents')) && !hasOwn(item, 'qty')) return own(item, 'netCents');
-  const qty = Number(own(item, 'qty'));
-  const price = Number(own(item, 'price'));
-  const discount = Number(hasOwn(item, 'discount') ? own(item, 'discount') : 0);
-  if (!Number.isFinite(qty) || !Number.isFinite(price) || !Number.isFinite(discount)) return null;
-  const net = Math.round(qty * price * (1 - discount / 100) * 100) / 100;
-  if (!Number.isFinite(net)) return null;
-  const cents = Math.round(net * 100);
-  return Number.isSafeInteger(cents) ? cents : null;
+  return require('../../web/finance-calc').lineNetCents({
+    qty:own(item,'qty'), price:own(item,'price'), discount:own(item,'discount')
+  });
 }
 
 function billedVatCents(item) {
@@ -485,7 +439,7 @@ function billedVatCents(item) {
 }
 
 function engineLines(document) {
-  const source = Array.isArray(own(document, 'lines')) ? own(document, 'lines') : null;
+  const source = !Array.isArray(own(document,'items')) && Array.isArray(own(document, 'lines')) ? own(document, 'lines') : null;
   const items = source || (Array.isArray(own(document, 'items')) ? own(document, 'items') : null);
   if (!items) {
     if (hasOwn(document, 'netCents') || hasOwn(document, 'regime')) {
@@ -537,6 +491,7 @@ function copyContext(document) {
   }
   const customer = own(document, 'customer');
   const profile = own(document, 'taxProfile');
+  if (hasOwn(profile, 'issuerStatus')) context.issuerStatus = own(profile, 'issuerStatus');
   if (!hasOwn(context, 'customerVatId')) {
     const vatId = trimmed(own(customer, 'vatId') || own(customer, 'vat') || own(document, 'customerVatId'));
     if (vatId) context.customerVatId = vatId.replace(/\s/g, '').toUpperCase();
@@ -551,7 +506,8 @@ function copyContext(document) {
     if (address) context.propertyAddress = address;
   }
   if (!hasOwn(context, 'supplyType')) {
-    const supply = own(document, 'supplyType') || own(profile, 'supplyType');
+    const raw = own(document, 'supplyType') || own(profile, 'supplyType');
+    const supply = raw === 'construction' ? 'install_with_material' : raw === 'goods' ? 'supply_only' : raw;
     if (typeof supply === 'string' && supply) context.supplyType = supply;
   }
   if (!hasOwn(context, 'paymentReceivedDate')) {
@@ -597,7 +553,7 @@ function lateInterestRule() {
     const entry = siPack[i];
     if (!entry || typeof entry !== 'object') continue;
     if (entry.id === 'SI-late-interest-2026') return entry;
-    if (entry.status === 'approved' && typeof entry.article === 'string' && entry.article.includes('ZPOMK-1')) return entry;
+    if (entry.status === 'approved' && typeof entry.article === 'string' && entry.article.includes('ZPOMZO-1')) return entry;
   }
   return null;
 }
@@ -658,6 +614,14 @@ function totalsMismatch(source, computed) {
   if (stated !== undefined && (stated === null || stated !== computed.informativeVatCents)) return true;
   const buckets = Array.isArray(own(source, 'buckets')) ? own(source, 'buckets')
     : Array.isArray(own(source, 'totalsByRate')) ? own(source, 'totalsByRate') : null;
+  if (!buckets && Array.isArray(own(source,'vatBreakdown'))) {
+    const groups = source.vatBreakdown.map(row => {
+      const rateBps=percentToBps(own(row,'rate'));
+      const regime=own(row,'reverseCharge')===true?'REVERSE_CHARGE_76A':regimeFromRate(rateBps);
+      return {...row,rateBps,regime};
+    });
+    return totalsMismatch({buckets:groups}, computed);
+  }
   if (!buckets) return false;
   if (buckets.length !== computed.buckets.length) return true;
   const expectedByKey = new Map();
@@ -766,6 +730,17 @@ function checkDocument(document, options) {
   if (!documentKind) pushCode(blockers, seen, 'unknown-document-kind');
 
   const context = copyContext(input);
+  const profile = own(input,'taxProfile');
+  const customer = own(input,'customer');
+  if (hasOwn(input,'type') && hasOwn(input,'documentKind') && kindOf({type:input.type}) !== documentKind ||
+      Array.isArray(input.items) && hasOwn(input,'lines')) pushCode(blockers,seen,'ambiguous-document');
+  if (['invoice','advance','credit_note'].includes(documentKind)) {
+    const methods = [own(input,'payMethod'),own(input,'paymentMethod'),own(input,'paymentType')];
+    if (methods.some(method => method != null && !['TRR','BANK','BANK_TRANSFER','SEPA','UPN'].includes(String(method).trim().toUpperCase())))
+      pushCode(blockers,seen,'fiscal-verification-required');
+  }
+  if ([own(profile,'country'),own(customer,'country'),own(context,'customerCountry')].some(country=>country && country!=='SI'))
+    pushCode(blockers,seen,'customer-country');
   if (documentKind === 'credit_note') {
     const number = referenceNumber(input, context);
     if (!number) pushCode(blockers, seen, 'credit-note-reference');
@@ -832,15 +807,22 @@ function checkDocument(document, options) {
   } : null;
 
   if (prepared.some(line => line.regime === 'REVERSE_CHARGE_76A')) {
+    if ((own(profile,'recipientStatus') && profile.recipientStatus !== 'regular-si') ||
+        (own(customer,'vatId') && trimmed(customer.vatId).replace(/\s/g,'').toUpperCase() !== context.customerVatId) ||
+        (own(profile,'supplyType') === 'goods')) pushCode(blockers,seen,'tax-profile-conflict');
     const issuer = issuerVatId(input);
     if (issuer !== null && !/^SI\d{8}$/.test(issuer)) pushCode(blockers, seen, 'reverse-charge-issuer-vat-id');
-    if (computed && computed.vatCents !== 0) pushCode(blockers, seen, 'reverse-charge-vat-billed');
+    if (computed && computed.buckets.some(row=>row.regime==='REVERSE_CHARGE_76A' && row.vatCents!==0)) pushCode(blockers, seen, 'reverse-charge-vat-billed');
     const statedVat = readCents(own(input, 'totals'), 'vatCents', 'vat');
     if (statedVat !== undefined && statedVat !== 0 && prepared.every(line => line.regime === 'REVERSE_CHARGE_76A')) {
       pushCode(blockers, seen, 'reverse-charge-vat-billed');
     }
   }
 
+  if (prepared.some(line => line.rateBps===950) && ['goods','service'].includes(own(profile,'supplyType')))
+    pushCode(blockers,seen,'tax-profile-conflict');
+  if (documentKind === 'advance' && input.paidDate && input.paidDate!==context.paymentReceivedDate)
+    pushCode(blockers,seen,'advance-payment-date');
   if (documentKind === 'advance' && isIsoDate(date) && isIsoDate(context.paymentReceivedDate) && context.paymentReceivedDate > date) {
     pushCode(blockers, seen, 'advance-payment-after-issue');
   }
@@ -886,6 +868,12 @@ function checkDocument(document, options) {
   blockers.forEach(item => {
     if (item.ruleId) clauseIds.add(item.ruleId);
   });
+  if (jurisdictionCode==='SI' && documentKind!=='proforma' && computed && ruleInForce('SI-invoice-fields-82-2026',date)) clauseIds.add('SI-invoice-fields-82-2026');
+  if (jurisdictionCode==='SI' && prepared.some(line=>line.regime==='REVERSE_CHARGE_76A'&&line.rateBps===950)) {
+    const limit=require('./decisions-si.json').socialAreaM2[context.buildingType];
+    const housingRule=limit&&context.areaM2<=limit?'SI-vat-reduced-95-social-2026':'SI-vat-reduced-95-private-2026';
+    if(ruleInForce(housingRule,date))clauseIds.add(housingRule);
+  }
   if (computed && ruleInForce('SI-rounding-139-2026', date)) clauseIds.add('SI-rounding-139-2026');
   if (documentKind === 'advance' && ruleInForce('SI-advance-33-2026', date)) clauseIds.add('SI-advance-33-2026');
   if (documentKind === 'credit_note' && ruleInForce('SI-credit-note-39-2026', date)) clauseIds.add('SI-credit-note-39-2026');
@@ -959,36 +947,9 @@ function assertDocumentCanIssue(document, options) {
 }
 
 function financeIssueGate(document) {
-  const enforce = isPlain(document) && own(document, 'enforceLegal') === true;
-  const check = checkDocument(document, {purpose: 'finance-issue'});
-  const extra = [];
-  const kind = kindOf(document);
-  const stated = explicitPaymentReference(document);
-  if (stated === undefined && (kind === 'invoice' || kind === 'advance')) {
-    const derived = derivedSi00(document);
-    if (derived && paymentReferenceIssue(derived)) extra.push(blocker('invalid-payment-reference'));
-  }
-  const blockers = check.blockers.filter(item => FINANCE_HARD.has(item.code) || (enforce && ENFORCE_EXTRA.has(item.code))).concat(extra);
-  if (blockers.length === 0) return null;
-  const gated = {
-    ok: false,
-    canIssue: false,
-    requiresReview: true,
-    jurisdiction: check.jurisdiction,
-    date: check.date,
-    documentKind: check.documentKind,
-    blockers,
-    warnings: check.warnings,
-    legalText: check.legalText,
-    legalClauses: check.legalClauses,
-    totalsByRate: check.totalsByRate,
-    totals: check.totals,
-    advisory: check.advisory
-  };
-  if (hasOwn(check, 'companyId')) gated.companyId = check.companyId;
-  if (hasOwn(check, 'currency')) gated.currency = check.currency;
-  if (hasOwn(check, 'language')) gated.language = check.language;
-  return deepFreeze(gated);
+  const kind=kindOf(document);
+  const check=checkDocument(document,{purpose:'finance-issue',requirePaymentReference:kind==='invoice'||kind==='advance'});
+  return check.canIssue===true ? null : check;
 }
 
 module.exports = {

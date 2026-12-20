@@ -1,7 +1,7 @@
 (function(root){
  const CHECKED=['invoice','proforma','advance','credit','credit_note'];
  function paymentReferenceIssue(value){
-  if(typeof value!=='string'||value.length===0||value.length>26) return 'invalid-payment-reference';
+  if(typeof value!=='string'||value.length===0||value.length>27) return 'invalid-payment-reference';
   if(/[\u0000-\u001F\u007F\u0080-\u009F]/.test(value)) return 'invalid-payment-reference';
   if(/[<>"'`;\\{}$]/.test(value)) return 'invalid-payment-reference';
   if(/\s/.test(value)){
@@ -15,7 +15,7 @@
   const body=compact.slice(4);
   if(model==='99') return body===''?null:'invalid-payment-reference';
   if(model!=='00') return 'invalid-payment-reference';
-  if(body.length<1||body.length>20) return 'invalid-payment-reference';
+  if(body.length<1||body.length>22) return 'invalid-payment-reference';
   if(!/^\d+(?:-\d+){0,2}$/.test(body)) return 'invalid-payment-reference';
   const groups=body.split('-');
   if(groups.length<1||groups.length>3) return 'invalid-payment-reference';
@@ -95,7 +95,14 @@
     date:source.date||'',
     dueDate:source.dueDate||'',
     paidDate:source.paidDate||'',
-    jurisdiction:country,
+    jurisdiction:source.jurisdiction??country,
+    taxJurisdiction:source.taxJurisdiction,
+    currency:source.currency,
+    language:source.language,
+    payMethod:source.payMethod||'TRR',
+    referenceDocId:source.referenceDocId,
+    advanceAmount:source.advanceAmount,
+    advanceAmountMode:source.advanceAmountMode,
     items:source.items||[],
     totals:totals||source.totals,
     pdfTotals:totals?{net:totals.net,vat:totals.vat,gross:totals.gross,informativeVat:totals.reverseChargeVat||0,reverseChargeVat:totals.reverseChargeVat||0}:undefined,
@@ -106,6 +113,7 @@
     originalDocNumber:context.originalDocNumber||'',
     settingsSnapshot:source.settingsSnapshot
   };
+  for(const key of Object.keys(body))if(body[key]===undefined)delete body[key];
   const reference=String(source.paymentReference||'').trim();
   if(reference) body.paymentReference=reference;
   return body;
@@ -205,7 +213,7 @@
   if(sub) context.isSubcontractor=sub.checked===true;
   const work=value('housingWork');
   if(work&&work.value) context.workType=work.value;
-  const share=Number(value('housingMaterial')&&value('housingMaterial').value);
+  const share=String(value('housingMaterial')?.value??'').trim()===''?NaN:Number(value('housingMaterial').value);
   if(Number.isFinite(share)) context.materialSharePct=share;
   return context;
  }

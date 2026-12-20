@@ -23,6 +23,21 @@
     const vat = net * previewToNum(row.vat) / 100;
     return { base, net, vat, gross:net+vat };
   }
+  // Calculate the line net in decimal arithmetic before rounding to cents.
+  function decimal(value){
+    const text=String(value??'').trim();
+    if(text.length>64||!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d{1,2})?$/i.test(text))return null;
+    const [digits,exp=0]=text.toLowerCase().split('e');
+    const scale=(digits.split('.')[1]||'').length-Number(exp);
+    return [BigInt(digits.replace('.',''))*10n**BigInt(Math.max(-scale,0)),10n**BigInt(Math.max(scale,0))];
+  }
+  function lineNetCents(item){
+    const q=decimal(item?.qty),p=decimal(item?.price),d=decimal(item?.discount||0);
+    if(!q||!p||!d)return null;
+    const numerator=q[0]*p[0]*(100n*d[1]-d[0]),denominator=q[1]*p[1]*d[1];
+    const cents=Number((numerator<0n?-1n:1n)*(((numerator<0n?-numerator:numerator)+denominator/2n)/denominator));
+    return Number.isSafeInteger(cents)?cents:null;
+  }
   function halfUp2(value){return Math.round(value*100)/100;}
   function rateBps(rate){
     if(rate===22) return 2200;
@@ -56,12 +71,13 @@
     const groups=new Map();
     for(const row of rows){
       const key=(row.reverse?'rc:':'vat:')+String(row.rate);
-      const group=groups.get(key)||{rate:row.rate, net:0, reverseCharge:row.reverse};
-      group.net+=row.net;
+      const group=groups.get(key)||{rate:row.rate, cents:0, reverseCharge:row.reverse};
+      group.cents+=Math.round(row.net*100);
+      if(!Number.isSafeInteger(group.cents))throw new Error('Znesek je izven dovoljenega območja.');
       groups.set(key, group);
     }
     const vatBreakdown=[...groups.values()].map(group=>{
-      const netCents=Math.round(halfUp2(group.net)*100);
+      const netCents=group.cents;
       const bps=rateBps(group.rate);
       const informativeCents=group.reverseCharge?vatCents(netCents, bps):0;
       const taxCents=group.reverseCharge?0:vatCents(netCents, bps);
@@ -76,7 +92,7 @@
   function billableItems(items){return (items||[]).filter(item=>item&&item.type!=='section');}
   function issuedDocumentTotals(items){
     return totalsFromNets(billableItems(items).map(item=>{
-      const net=Math.round(Number(item.qty)*Number(item.price)*(1-Number(item.discount||0)/100)*100)/100;
+      const net=(lineNetCents(item)??NaN)/100;
       if(lineRejected(net, item))throw new Error('Neveljavna postavka dokumenta.');
       return {...rateOf(item), net};
     }));
@@ -84,14 +100,14 @@
   function documentTotals(items){
     const rows=[];
     for(const item of billableItems(items)){
-      const net=Math.round(Number(item.qty)*Number(item.price)*(1-Number(item.discount||0)/100)*100)/100;
+      const net=(lineNetCents(item)??NaN)/100;
       if(lineRejected(net, item))continue;
       rows.push({...rateOf(item), net});
     }
     return totalsFromNets(rows);
   }
   function createDocumentTotals(rows){
-    return totalsFromNets((rows||[]).map(item=>({...rateOf(item), net:Math.round(Number(item.qty)*Number(item.price)*100)/100})));
+    return totalsFromNets((rows||[]).map(item=>({...rateOf(item), net:(lineNetCents({...item,discount:0})??NaN)/100})));
   }
   // Allocate paid advance against the source VAT bases; never invent a tax rate.
   function advanceItems(source, amount, mode='gross', previous=[]){
@@ -105,7 +121,7 @@
       if(reverse)tax.underlyingRate=rate;
       const key=[vat,rate,tax.mode].join(':');
       const g=groups.get(key)||{vat,rate,reverse,tax,net:0};
-      g.net+=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100);
+      g.net+=(lineNetCents(i)??NaN);
       groups.set(key,g);
     }
     const gs=[...groups.values()];
@@ -113,7 +129,7 @@
     for(const d of previous)for(const i of billableItems(d.items)){
       const {rate,reverse}=rateOf(i),g=gs.find(g=>g.rate===rate&&g.reverse===reverse&&g.vat===Number(i.vat)&&g.tax.mode===(i.tax?.mode||(reverse?'reverse':Number(i.vat)===0?(source.vatMode==='exempt'?'exempt':'zero'):'standard')));
       if(!g)throw new Error('Prejšnji avans ima drugačno davčno obravnavo.');
-      g.net-=Math.round(Number(i.qty)*Number(i.price)*(1-Number(i.discount||0)/100)*100);
+      g.net-=(lineNetCents(i)??NaN);
     }
     if(gs.some(g=>g.net<0))throw new Error('Prejšnji avansi presegajo podlago.');
     const gross=(g,n)=>n+Math.round(n*g.vat/100);
@@ -229,7 +245,7 @@
 
   // Same cents as an issued line. A rejected line (bad qty, price, or discount) contributes nothing.
   function documentLineNet(item){
-    const net=Math.round(Number(item&&item.qty)*Number(item&&item.price)*(1-Number((item&&item.discount)||0)/100)*100)/100;
+    const net=(lineNetCents(item)??NaN)/100;
     if(!item||!Number.isFinite(net)||Number(item.qty)<=0||(Number(item.price)<0&&!item.advanceDeduction)||Number(item.discount||0)<0||Number(item.discount||0)>100) return 0;
     return net;
   }
@@ -276,5 +292,5 @@
   function formatEur(value){return formatPlain(value)+' €';}
   function formatQty(value){return formatPlain(value);}
 
-  return {advanceItems, browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount, alternativeQuote, formatEur, formatQty, validAdvancePercent, advanceShare, dueDateFrom, issueFieldErrors, dedupeAdvanceLines, invoicePayable};
+  return {lineNetCents, advanceItems, browserLine, browserTotals, previewLine, issuedDocumentTotals, documentTotals, createDocumentTotals, createDocumentLineDiscount, alternativeQuote, formatEur, formatQty, validAdvancePercent, advanceShare, dueDateFrom, issueFieldErrors, dedupeAdvanceLines, invoicePayable};
 });

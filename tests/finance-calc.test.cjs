@@ -103,11 +103,11 @@ test('advanceDeduction keeps a negative net; other browser lines floor at zero',
   assert.deepEqual(calc.browserLine(line(1, 20, 22, 150, {advanceDeduction:true})), {net:-10, vat:-2.2, gross:-12.2});
   assert.deepEqual(calc.browserLine(line(1, 20, 22, 150)), {net:0, vat:0, gross:0});
   assert.deepEqual(calc.browserLine(line(1, -0.105, 22, 0, {advanceDeduction:true})), {net:-0.105, vat:-0.0231, gross:-0.1281});
-  assert.deepEqual(payable(calc.issuedDocumentTotals([line(1, -0.105, 22, 0, {advanceDeduction:true})])), {net:-0.1, vat:-0.02, gross:-0.12});
+  assert.deepEqual(payable(calc.issuedDocumentTotals([line(1, -0.105, 22, 0, {advanceDeduction:true})])), {net:-0.11, vat:-0.02, gross:-0.13});
   assert.throws(() => calc.issuedDocumentTotals([line(1, -40, 22)]), /Neveljavna postavka dokumenta\./);
 });
 
-test('0.105 EUR at 22% differs by path, and 1.005 rounds to 1 on the server', () => {
+test('0.105 EUR at 22% differs by path, and 1.005 rounds to 1.01 in issued totals', () => {
   const three = [line(1, 0.105, 22), line(1, 0.105, 22), line(1, 0.105, 22)];
   const raw = calc.browserTotals(three);
   assert.deepEqual(raw, {net:0.315, vat:0.0693, gross:0.3843});
@@ -125,8 +125,8 @@ test('0.105 EUR at 22% differs by path, and 1.005 rounds to 1 on the server', ()
   assert.equal(Math.round(1.005 * 100) / 100, 1);
   assert.equal(1.005 * 100, 100.49999999999999);
   assert.deepEqual(calc.browserLine(line(1, 1.005, 22)), {net:1.005, vat:0.2211, gross:1.2261});
-  assert.deepEqual(payable(calc.issuedDocumentTotals([line(1, 1.005, 22)])), {net:1, vat:0.22, gross:1.22});
-  assert.deepEqual(payable(calc.createDocumentTotals([line(1, 1.005, 22)])), {net:1, vat:0.22, gross:1.22});
+  assert.deepEqual(payable(calc.issuedDocumentTotals([line(1, 1.005, 22)])), {net:1.01, vat:0.22, gross:1.23});
+  assert.deepEqual(payable(calc.createDocumentTotals([line(1, 1.005, 22)])), {net:1.01, vat:0.22, gross:1.23});
   assert.deepEqual(payable(calc.issuedDocumentTotals([line(1, 0.005, 0)])), {net:0.01, vat:0, gross:0.01});
   assert.equal(10.005 * 100, 1000.5000000000001);
   assert.deepEqual(calc.browserLine(line(1, 10.005, 22)), {net:10.005, vat:2.2011000000000003, gross:12.206100000000001});
@@ -190,7 +190,7 @@ test('call sites keep the path that was there before the move', () => {
   const createBody = routes.slice(routes.indexOf('async function createDocument'), routes.indexOf("router.post('/pzi/:id/document'"));
   assert.match(finance, /function calcTotals\(items=state\.items\)/);
   assert.match(server, /String\(d\.status\|\|''\)\.toLowerCase\(\)!=='osnutek'/);
-  assert.match(server, /d\.items=old\.items;d\.totals=old\.totals/);
+  assert.match(server, /if\(!lockedFiscal\(old\)[\s\S]*Object\.assign\(d,structuredClone\(old\)\)/);
   if (!fs.existsSync(modulePath)) {
     assert.match(finance, /const base = toNum\(row\.qty\) \* toNum\(row\.price\)/);
     assert.match(preview, /const base = toNum\(row\.qty\) \* toNum\(row\.price\)/);
@@ -263,7 +263,13 @@ function preMoveFormulas() {
   `)();
 }
 
-test('live calculations match the pre-move formulas on a grid of inputs', () => {
+test('raw inputs keep legacy precision and monetary totals agree with a scaled integer reference', () => {
+  function centsTotal({qty,price,vat,discount}, ignoreDiscount=false) {
+    const product=Math.round(qty*10)*Math.round(price*1000)*(10000-(ignoreDiscount?0:Math.round(discount*100)));
+    const net=Math.sign(product)*Math.round(Math.abs(product)/1000000);
+    const tax=Math.sign(net)*Math.round(Math.abs(net)*Math.round(vat*10)/1000);
+    return {net:net/100,vat:tax/100,gross:(net+tax)/100};
+  }
   const reference = preMoveFormulas();
   const quantities = [0.5, 1, 2.5, 3];
   const prices = [0, 0.005, 0.105, 1.005, 10.005, 12.4, 50];
@@ -273,12 +279,12 @@ test('live calculations match the pre-move formulas on a grid of inputs', () => 
     const row = line(qty, price, vat, discount);
     assert.deepEqual(calc.browserLine(row), reference.browserLine(row));
     assert.deepEqual(calc.previewLine(row), reference.previewLine(row));
-    assert.deepEqual(payable(calc.issuedDocumentTotals([row])), reference.issuedDocumentTotals([row]));
-    assert.deepEqual(payable(calc.createDocumentTotals([row])), reference.createDocumentTotals([row]));
+    assert.deepEqual(payable(calc.issuedDocumentTotals([row])), centsTotal(row));
+    assert.deepEqual(payable(calc.createDocumentTotals([row])), centsTotal(row,true));
   }
   const advance = line(2, -0.105, 9.5, 0, {advanceDeduction:true});
   assert.deepEqual(calc.browserLine(advance), reference.browserLine(advance));
-  assert.deepEqual(payable(calc.issuedDocumentTotals([advance])), reference.issuedDocumentTotals([advance]));
+  assert.deepEqual(payable(calc.issuedDocumentTotals([advance])), centsTotal(advance));
   assert.deepEqual(calc.browserTotals([line(1, 0.105, 22), line(1, 8, 9.5, 10)]), reference.browserTotals([line(1, 0.105, 22), line(1, 8, 9.5, 10)]));
   assert.deepEqual(calc.browserLine(line(1, '1.234,5', 22)), reference.browserLine(line(1, '1.234,5', 22)));
   assert.deepEqual(calc.previewLine(line(1, '1.234,5', 22)), reference.previewLine(line(1, '1.234,5', 22)));

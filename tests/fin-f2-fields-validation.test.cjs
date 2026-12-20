@@ -91,7 +91,7 @@ test('FIN-F2 new UI feedback stays on textContent and a saved advance date is no
   const server=fs.readFileSync(path.join(root,'server/server.js'),'utf8');
   assert.match(server,/issueFieldErrors\(d\)/);
   assert.match(server,/app\.put\("\/finance\/docs"/);
-  assert.match(server,/paidDate:paidDate\?\?old\.paidDate/);
+  assert.match(server,/d\.type!=='advance'&&require\('\.\/journal-date'\)\.validDate\(paidDate\)/);
 });
 
 test('FIN-F2 the server issues a complete document and returns 400 until required fields, the due date and the advance are valid',{timeout:90000},async t=>{
@@ -164,6 +164,6 @@ test('FIN-F2 the server issues a complete document and returns 400 until require
     savedAdvance.paidDate='2026-11-01';
     const again=await putKeeping([savedAdvance]);
     assert.equal(again.status,200,JSON.stringify(again.data));
-    assert.equal(again.data.find(doc=>doc.id===id).paidDate,'2026-11-01');
+    assert.equal(again.data.find(doc=>doc.id===id).paidDate,today(),'issued tax point stays immutable');
   }
 });
