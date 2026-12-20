@@ -510,3 +510,18 @@ test('F6-06 • resume only outstanding edits, retain event actor, hide drafts f
  assert.deepEqual(feed.map(e=>e.status).sort(),['applied','applied','draft','review']);
  assert.ok(feed.every(e=>e.by===email('owner')&&e.at>0));
 });
+
+test('F8 • manual corrections preserve origin and revoke without rewriting history or legal settings',async t=>{
+ const owner=await session(t,'owner'),worker=await session(t,'worker'),url='/finance/ai/rules';
+ const data={confirmed:true,source:'Synthetic row 12',from:'Previous',to:'Current'};
+ assert.equal((await worker.post(url,{data})).status(),403);
+ for(const invalid of [{confirmed:false},{vat:0},{companyId:'other'},{type:'tax'}])assert.equal((await owner.post(url,{data:{...data,...invalid}})).status(),400);
+ assert.equal((await owner.post(url,{data})).status(),200);
+ const read=async()=>await (await owner.get(url)).json();
+ const row=(await read()).find(r=>r.from===data.from);
+ assert.equal(row.source,data.source);assert.equal(row.confirmedBy,email('owner'));
+ assert.equal((await owner.delete(url+'/'+row.id)).status(),200);
+ const revoked=(await read()).find(r=>r.id===row.id);
+ assert.equal(revoked.revokedBy,email('owner'));assert.ok(revoked.revokedAt);
+ assert.equal(revoked.to,data.to);
+});

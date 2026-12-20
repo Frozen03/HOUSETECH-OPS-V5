@@ -163,6 +163,7 @@ module.exports=function installV5(app,c){
  router.get('/learning/aliases',wrap(async(req,res)=>{res.json({rules:space.confirmedAliases});}));
  router.post('/learning/aliases',wrap(async(req,res)=>{
   const catalog=analysisScope().catalog;
+  if(c.settings?.()?.aiLearning==='off')throw Error('Učenje je izklopljeno.');
   const rule=learning.createRule(req.body,catalog,space.confirmedAliases,req.user.email);
   knowledge.assertOwner(catalog.find(item=>item.id===rule.catalogId));
   if(company)rule.companyId=company.companyId;

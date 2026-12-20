@@ -62,3 +62,20 @@ test('F7 bank requires the reviewed evidence and the same reviewer, ambiguous in
  const settlement=engine.settlementReview({issues:['Check amount']});
  assert.equal(settlement.issues[0].severity,'error');assert.equal(settlement.requiresReview,true);
 });
+test('F8 corrections are scoped, traceable and reversible without tax or payment overrides',()=>{
+ const learning=require('../server/confirmed-learning'),rules=[];
+ const input={from:'Old',to:'New',confirmed:true,source:'Line 2'};
+ for(const change of [{vat:0},{tax:{mode:'reverse'}},{type:'legal'},{paidDate:'2026-02-01'},{confirmed:false},{source:''}])
+  assert.throws(()=>learning.correction({...input,...change}));
+ const correction=learning.correction({...input,companyId:'ignored',price:1});
+ assert.equal(correction.price,undefined);
+ learning.record(rules,correction,'one','local',1);learning.record(rules,correction,'one','local',2);
+ assert.equal(rules.length,1);assert.equal(rules[0].companyId,'local');
+ learning.record(rules,{...correction,to:'Third'},'two','local',3);
+ assert.equal(rules[1].previousId,rules[0].id);assert.equal(rules[0].to,'New');
+ assert.equal(rules[0].revokedAt,3);assert.equal(rules[0].revokedBy,'two');
+ const revoked=learning.revoke(rules,rules[1].id,'owner',4);
+ assert.equal(revoked.source,'Line 2');assert.equal(revoked.revokedBy,'owner');
+ assert.equal(revoked.revokedAt,4);
+ assert.throws(()=>learning.createRule({...input,alias:'Probe',vat:0},[],[],'test'),/davčnih/);
+});

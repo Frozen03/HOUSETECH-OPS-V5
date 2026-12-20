@@ -3777,7 +3777,7 @@ app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUp
       parser="unavailable"; analysisError=e.message;
     }
     let data=extractInvoiceText(text);
-    const learned=aiRules.filter(r=>r.supplier&&r.supplier.toLowerCase()===String(data.supplier||'').toLowerCase());
+    const learned=activeCorrections().filter(r=>r.type==='supplier-mapping'&&r.supplier&&r.supplier.toLowerCase()===String(data.supplier||'').toLowerCase());
     for(const rule of learned){if(rule.category)data.category=rule.category;if(rule.projectId)data.projectId=rule.projectId;}
     const known=(finCustomers||[]).find(c=>data.vatId && String(c.vatId||"").replace(/\s/g,"").toUpperCase()===data.vatId);
     if(known) data.supplier=known.name||data.supplier;
@@ -4033,6 +4033,9 @@ const finImportUpload=uploadPolicy.createUploader((req, file, cb) => cb(null, fi
 const finCatalog=path.join(DATA_DIR,'finance_catalog.json'),finRules=path.join(DATA_DIR,'finance_ai_rules.json');
 let centralCatalog=readJSON(finCatalog,{version:2,items:[]}),aiRules=readJSON(finRules,[]);
 centralCatalog.items ||= []; finLearned.priceSources ||= []; finMaterialPrices.byId ||= {};
+const corrections=require('./confirmed-learning');
+for(const rule of aiRules)require('./knowledge-context').assertOwner(rule);
+const activeCorrections=()=>aiRules.filter(r=>!r.revokedAt);
 const saveCatalog=()=>{writeJSON(finCatalog,centralCatalog);refreshFinanceSearch();},saveAiRules=()=>writeJSON(finRules,aiRules);
 function parseMoneySI(v){return imports.money(v);}
 function catalogKey(x){return String(x.name||'').toLowerCase().normalize('NFKC').replace(/\b(sistema|sistem)\b/g,'').replace(/[^a-z0-9čšž]+/gi,' ').trim().split(' ').sort().join(' ');}
@@ -4137,7 +4140,11 @@ app.post('/finance/transactions/:id/link',authRequired,financeAccess,(req,res)=>
   t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;t.matchStatus='confirmed';t.matchEvidence=linkEvidence;d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;d.paymentMatch=linkEvidence;
   rememberRule({type:'invoice-link',from:t.payerPayee||t.description,to:d.no||d.id,supplier:t.payerPayee,documentId:d.id},req.user.email);saveFinTransactions();saveFinDocs();saveFinReceived();res.json({ok:true,evidence:linkEvidence});
 });
-function rememberRule(rule,email){if(finSettings.aiLearning==='off')return;const r={...rule,id:crypto.randomUUID(),confirmedAt:Date.now(),confirmedBy:email};const previous=aiRules.findIndex(x=>x.type===r.type&&x.from===r.from&&x.supplier===r.supplier);if(previous>=0)aiRules[previous]=r;else aiRules.push(r);saveAiRules();}
+function rememberRule(rule,email){
+ if(finSettings.aiLearning==='off')return;
+ corrections.record(aiRules,rule,email,companyScope.current?.companyId);
+ saveAiRules();
+}
 const catalogClean=require('./finance-catalog-clean');
 const cleanupFile=path.join(DATA_DIR,'finance_catalog_cleanup.json');
 let catalogCleanup=readJSON(cleanupFile,catalogClean.emptyStore());
@@ -4190,16 +4197,29 @@ app.post('/finance/catalog/cleanup/rollback',authRequired,financeAccess,(req,res
 app.get('/catalog',authRequired,(req,res)=>res.json(centralCatalog));
 app.get('/finance/payments',authRequired,financeAccess,(req,res)=>res.json(legacyPayments));
 app.get('/finance/catalog',authRequired,financeAccess,(req,res)=>res.json(centralCatalog));
-app.get('/finance/ai/rules',authRequired,financeAccess,(req,res)=>res.json(aiRules));
-app.post('/finance/ai/rules',authRequired,financeAccess,(req,res)=>{if(!req.body?.from||!req.body?.to)return res.status(400).json({error:'Pravilo potrebuje izvor in potrjen popravek.'});rememberRule({type:String(req.body.type||'correction'),from:String(req.body.from),to:String(req.body.to),category:String(req.body.category||''),projectId:String(req.body.projectId||''),supplier:String(req.body.supplier||'')},req.user.email);res.json({ok:true});});
-app.delete('/finance/ai/rules/:id',authRequired,financeAccess,(req,res)=>{aiRules=aiRules.filter(x=>x.id!==req.params.id);saveAiRules();res.json({ok:true});});
+app.get('/finance/ai/rules',authRequired,financeAccess,(req,res)=>res.set('Cache-Control','private, no-store').json(aiRules));
+app.post('/finance/ai/rules',authRequired,financeAccess,(req,res)=>{
+ try{
+  require('./knowledge-context').assertOwner(req.body);
+  if(finSettings.aiLearning==='off')throw Error('Učenje je izklopljeno.');
+  rememberRule(corrections.correction(req.body),req.user.email);
+  res.json({ok:true});
+ }catch(e){res.status(400).json(intelligenceReview.failure(e));}
+});
+app.delete('/finance/ai/rules/:id',authRequired,financeAccess,(req,res)=>{
+ try{
+  const revoked=corrections.revoke(aiRules,req.params.id,req.user.email);
+  const next=aiRules.map(x=>x.id===revoked.id?revoked:x);
+  writeJSON(finRules,next);aiRules=next;res.json({ok:true});
+ }catch(e){res.status(400).json(intelligenceReview.failure(e));}
+});
 function uniqueCatalogHistory(rows){
   const seen=new Set();return rows.filter(h=>{if(!h.documentNo&&!h.sourceFile)return true;const key=JSON.stringify([h.documentNo||'',h.sourceFile||'',h.date||'',h.name||'',h.price,h.discount,h.qty]);if(seen.has(key))return false;seen.add(key);return true;});
 }
 function normalizeCatalogItems(raw){
   const groups=new Map();
   for(const item of raw){if(!item.name.trim()||!Number.isFinite(item.price)||item.price<0||item.discount<0||item.discount>100||item.vat<0||item.vat>100)throw new Error('AI postavka ima neveljaven naziv/ceno/popust/DDV.');
-    const rule=aiRules.find(r=>['catalog-confirmation','correction'].includes(r.type)&&catalogKey({name:r.from})===catalogKey(item));
+    const rule=activeCorrections().find(r=>['catalog-confirmation','correction'].includes(r.type)&&catalogKey({name:r.from})===catalogKey(item));
     const x={...item,originalName:item.name,name:rule?.to||item.name,category:rule?.category||item.category,uom:item.uom.toLowerCase()};const k=catalogKey(x)+'|'+x.uom+'|'+x.kind;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);
   }
   return [...groups.values()].map(g=>{
@@ -4252,7 +4272,7 @@ if(!companyScope.current&&process.env.V5_IMPORT_REFERENCE_CATALOG==='true'&&fs.e
 function plannedTaskIds(){return fs.existsSync(P.workplans)?fs.readdirSync(P.workplans).filter(f=>/^plan-\d{4}-\d{2}\.json$/.test(f)).flatMap(f=>Object.values(readJSON(path.join(P.workplans,f),{days:{}}).days||{}).flat().filter(a=>a.status!=='Opravljeno').flatMap(a=>[a.taskId,...(a.todoIds||[])].filter(Boolean))):[];}
 const v5Knowledge=require('./v5-routes')(app,{
   dataDir:DATA_DIR,readJSON,writeJSON,auth:authRequired,finance:financeAccess,upload,storage:durable,drive:driveArchive,
-  catalog:()=>centralCatalog,projects:()=>projects,users:()=>users,settings:()=>finSettings,rules:()=>aiRules,
+  catalog:()=>centralCatalog,projects:()=>projects,users:()=>users,settings:()=>finSettings,rules:activeCorrections,
   holidays:()=>holidays,
   plannedTasks:plannedTaskIds,
   jobs:()=>jobs,todos:()=>todos,customers:()=>finCustomers,docs:()=>finDocs,settlements:()=>workSettlements,

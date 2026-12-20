@@ -1002,7 +1002,7 @@
       if(!alias||!catalogId||!confirm('Za prihodnje predloge podjetja povežem »'+alias+'« s postavko »'+row.desc+'«? Cena se bo vedno prebrala iz aktualnega cenika.'))return;
       try{
         const {rule}=await fetchJSON('/finance/v5/learning/aliases',{method:'POST',body:{
-          alias,catalogId,sourceKind:row.sourceKind,sourceUnit:row.sourceUnit,
+          alias,catalogId,sourceLine:row.sourceLine,sourceKind:row.sourceKind,sourceUnit:row.sourceUnit,
           confirmed:true,source:'Potrjena izbira v urejevalniku dokumenta'
         }});
         if(state.items.includes(row)&&row.catalogId===catalogId){
@@ -1313,15 +1313,15 @@ location.replace('./index.html');
   });
   let confirmedRules=[],rulesVisible=50;
   function renderRules(){
-    const q=($('#aiRulesSearch').value||'').trim().toLocaleLowerCase('sl'),rows=confirmedRules.filter(r=>[r.from,r.to,r.category,r.supplier,r.uom].join(' ').toLocaleLowerCase('sl').includes(q));
+    const q=($('#aiRulesSearch').value||'').trim().toLocaleLowerCase('sl'),rows=confirmedRules.slice().reverse().filter(r=>[r.from,r.to,r.category,r.supplier,r.uom].join(' ').toLocaleLowerCase('sl').includes(q));
     $('#aiRulesCount').textContent=String(confirmedRules.length);
-    $('#aiRulesList').innerHTML=rows.slice(0,rulesVisible).map(r=>`<div class="list-row"><div><b>${esc(r.from)} → ${esc(r.to)}</b><small>${esc(r.category||'')} ${esc(r.supplier||'')}${r.price!=null?' · '+money(r.price):''} ${esc(r.uom||'')}</small></div><button class="btn" data-rule-delete="${esc(r.id)}">Izbriši</button></div>`).join('')||'<p class="muted">Ni pravil.</p>';
+    $('#aiRulesList').innerHTML=rows.slice(0,rulesVisible).map(r=>`<div class="list-row"><div><b>${esc(r.from)} → ${esc(r.to)}</b><small>${esc(r.category||'')} ${esc(r.supplier||'')}${r.price!=null?' · '+money(r.price):''} ${esc(r.uom||'')}</small><small>${esc(r.source||r.type)} · ${esc(r.confirmedBy)} · ${esc(new Date(r.confirmedAt).toLocaleString('sl-SI'))}</small></div>${r.revokedAt?'Preklicano · '+esc(r.revokedBy)+' · '+esc(new Date(r.revokedAt).toLocaleString('sl-SI')):`<button class="btn" data-rule-delete="${esc(r.id)}">Prekliči</button>`}</div>`).join('')||'<p class="muted">Ni pravil.</p>';
     $('#aiRulesMore').classList.toggle('hidden',rows.length<=rulesVisible);
   }
   async function loadRules(){try{confirmedRules=await fetchJSON('/finance/ai/rules');renderRules();}catch(e){$('#aiRulesList').textContent=errorText(e);}}
   $('#aiRulesSearch').addEventListener('input',()=>{rulesVisible=50;renderRules();});
   $('#aiRulesMore').addEventListener('click',()=>{rulesVisible+=50;renderRules();});
-  $('#aiRulesList')?.addEventListener('click',async e=>{const b=e.target.closest('[data-rule-delete]');if(!b)return;try{await fetchJSON('/finance/ai/rules/'+encodeURIComponent(b.dataset.ruleDelete),{method:'DELETE'});await loadRules();}catch(err){toast(errorText(err),true);}});
+  $('#aiRulesList')?.addEventListener('click',async e=>{const b=e.target.closest('[data-rule-delete]');if(!b||!confirm('Prekličem pravilo za prihodnje predloge?'))return;try{await fetchJSON('/finance/ai/rules/'+encodeURIComponent(b.dataset.ruleDelete),{method:'DELETE'});await loadRules();}catch(err){toast(errorText(err),true);}});
   window.addEventListener('storage',e=>{if(e.key==='jwt'&&!e.newValue){accessToken='';financeToken='';showAuthGate();}});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyTheme();});window.addEventListener('storage',e=>{if(e.key==='theme')applyTheme();});
   document.addEventListener('click',async e=>{const b=e.target.closest('[data-link-tx]');if(!b)return;const t=state.transactions.find(x=>x.id===b.dataset.linkTx);if(!t)return;b.disabled=true;try{
