@@ -274,14 +274,13 @@ module.exports=function(app,c){
    const index=batch.rows.indexOf(source);
    batch.rows[index]={...source,...row,importDecision:decision.decision,documentId:decision.docId};
   }else if(batch.purpose==='received'){
-   const pending=[];for(const source of rows){const allowed={};for(const key of ['supplier','vatId','no','date','dueDate','amount','vatAmount','net','iban','reference','category','serviceDate','documentKind','currency'])if(edits[source.id]?.[key]!==undefined)allowed[key]=edits[source.id][key];
-    if(source.currency&&source.currency!=='EUR')throw Error('Tuja valuta zahteva ločeno obravnavo.');
-    const row={...source,...allowed};assertReview('received',row,validDate);if(!row.supplier||!row.no||!validDate(row.date)||(row.dueDate&&!validDate(row.dueDate))||['amount','net','vatAmount'].some(k=>row[k]==null||row[k]===''||!Number.isFinite(Number(row[k]))||Number(row[k])<0)||Math.abs(Number(row.net)+Number(row.vatAmount)-Number(row.amount))>0.02)throw new Error('Preveri dobavitelja, številko, datum ter zneske osnova + DDV = skupaj: '+source.sourceFile);
+   const pending=[];for(const source of rows){const allowed={};for(const key of ['supplier','vatId','no','date','dueDate','amount','vatAmount','net','iban','reference','category','serviceDate','documentKind','currency','fxRate','fxDate','fxSource'])if(edits[source.id]?.[key]!==undefined)allowed[key]=edits[source.id][key];
+    const row=require('./receipt-fx').receipt(source,allowed,req.user.email);assertReview('received',row,validDate);if(!row.supplier||!row.no||!validDate(row.date)||(row.dueDate&&!validDate(row.dueDate))||['amount','net','vatAmount'].some(k=>row[k]==null||row[k]===''||!Number.isFinite(Number(row[k]))||Number(row[k])<0)||Math.abs(Number(row.net)+Number(row.vatAmount)-Number(row.amount))>0.02)throw new Error('Preveri dobavitelja, številko, datum ter zneske osnova + DDV = skupaj: '+source.sourceFile);
     if([...c.received(),...pending].some(x=>x.importHash===source.importHash||invoiceKey(x)===invoiceKey(row))){skipped++;continue;}
     if(!source.remote?.itemId&&!source.uploadedOriginal)throw new Error('Manjka povezava do izvirnika. Ponovno analiziraj datoteko.');
     const {localFile,uploadedOriginal,selected,duplicate,note,...fields}=row;
     if(uploadedOriginal&&!fs.existsSync(sourcePath(uploadedOriginal)))throw new Error('Izvirnik ni več dosegljiv.');
-    pending.push({...fields,id:crypto.randomUUID(),amount:Number(row.amount),net:Number(row.net),vatAmount:Number(row.vatAmount),sourceFile:uploadedOriginal?'/finance/v5/imports/batches/'+batch.id+'/original/'+source.id:'',originalFile:source.sourceFile,status:'Za pregled',importedAt:Date.now(),importedBy:req.user.email});
+    pending.push({...fields,id:crypto.randomUUID(),amount:Number(row.amount),net:Number(row.net),vatAmount:Number(row.vatAmount),sourceFile:uploadedOriginal?'/finance/v5/imports/batches/'+batch.id+'/original/'+source.id:'',originalFile:source.sourceFile,status:row.fx?'Odprto':'Za pregled',importedAt:Date.now(),importedBy:req.user.email});
    }
    c.addReceived(pending);added=pending.length;
   }else{

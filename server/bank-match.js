@@ -17,19 +17,30 @@ function evidence(t,d,{money=Number,paid=0}={}){
  const partner=t.type==='out'?d.supplier:d.customer?.name;
  const account=canonical(t.iban),documentIban=canonical(t.type==='out'?(d.iban||d.supplierIban):(d.customer?.iban||d.customer?.accountIban));
  const ibanHit=!!account&&!!documentIban&&account===documentIban,ibanConflict=!!account&&!!documentIban&&account!==documentIban;
- const signals=[];if(exactAmount)signals.push('znesek');if(refHit)signals.push('sklic');if(noHit)signals.push('stevilka');if(ibanHit)signals.push('iban');
- return {id:d.id,label:no||'Brez številke',partner:String(partner||''),date:d.date||'',dueDate:d.dueDate||'',currency,remaining:Number.isFinite(remaining)?remaining/100:null,signals,exactAmount,refHit,noHit,ibanHit,ibanConflict,proven:exactAmount&&(refHit||noHit)&&!ibanConflict,amountCents:txCents,reference:String(t.reference||'')};
+ const foreign=!!d.fx&&t.type==='out'&&sameCurrency&&currency==='EUR';
+ const partnerHit=!!partner&&canonical(partner)!==''&&canonical(t.payerPayee)===canonical(partner);
+ const dateHit=!!d.date&&(t.date===d.date||t.date===d.dueDate);
+ const signals=[];
+ if(foreign&&partnerHit)signals.push('partner');
+ if(foreign&&dateHit)signals.push('datum');
+ if(exactAmount)signals.push('znesek');if(refHit)signals.push('sklic');if(noHit)signals.push('stevilka');if(ibanHit)signals.push('iban');
+ return {...(foreign?{fx:d.fx,partnerHit,dateHit,deltaEUR:(txCents-remaining)/100}:{}),id:d.id,label:no||'Brez številke',partner:String(partner||''),date:d.date||'',dueDate:d.dueDate||'',currency,remaining:Number.isFinite(remaining)?remaining/100:null,signals,exactAmount,refHit,noHit,ibanHit,ibanConflict,proven:!d.fx&&exactAmount&&(refHit||noHit)&&!ibanConflict,amountCents:txCents,reference:String(t.reference||'')};
+}
+function bothForeign(a,b){
+ if(!a.fx||!b.fx)return 0;
+ const score=c=>8*Number(c.refHit||c.noHit)+4*Number(c.partnerHit||c.ibanHit)+2*Number(c.dateHit)+Number(c.exactAmount);
+ return score(b)-score(a)||Math.abs(a.deltaEUR)-Math.abs(b.deltaEUR);
 }
 function ranked(t,documents,options={}){
- return documents.filter(d=>eligible(d,t.type,options.typeOf)).map(d=>evidence(t,d,{money:options.money,paid:options.paid?.(d)||0})).filter(c=>c.remaining>0).sort((a,b)=>Number(b.proven)-Number(a.proven)||Number(b.exactAmount)-Number(a.exactAmount)||b.signals.length-a.signals.length||a.label.localeCompare(b.label,'sl'));
+ return documents.filter(d=>eligible(d,t.type,options.typeOf)).map(d=>evidence(t,d,{money:options.money,paid:options.paid?.(d)||0})).filter(c=>c.remaining>0).sort((a,b)=>bothForeign(a,b)||Number(b.proven)-Number(a.proven)||Number(b.exactAmount)-Number(a.exactAmount)||b.signals.length-a.signals.length||a.label.localeCompare(b.label,'sl'));
 }
 function match(t,documents,options){
  if(!t||!(Number(t.amount)>0)||!['in','out'].includes(t.type))return {status:'none',match:null,candidates:[],evidence:null};
- const candidates=ranked(t,documents,options).filter(c=>c.exactAmount||c.refHit||c.noHit||c.ibanHit);
+ const candidates=ranked(t,documents,options).filter(c=>c.exactAmount||c.refHit||c.noHit||c.ibanHit||c.partnerHit||c.dateHit);
  const proven=candidates.filter(c=>c.proven);
  // Ambiguous reference or invoice-number matches stay manual even when one has a known partner conflict.
  const plausible=candidates.filter(c=>c.exactAmount&&(c.refHit||c.noHit));
- if(proven.length===1&&plausible.length===1){const p=proven[0];return {status:'auto',match:p,candidates,evidence:{signals:p.signals,documentId:p.id,documentNo:p.label,amountCents:p.amountCents,reference:p.reference}};}
+ if(proven.length===1&&plausible.length===1&&!candidates.some(c=>c.fx&&(c.refHit||c.noHit))){const p=proven[0];return {status:'auto',match:p,candidates,evidence:{signals:p.signals,documentId:p.id,documentNo:p.label,amountCents:p.amountCents,reference:p.reference}};}
  return {status:candidates.length?'review':'none',match:null,candidates,evidence:null};
 }
 module.exports={eligible,evidence,ranked,match};

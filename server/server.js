@@ -3755,7 +3755,8 @@ app.post('/finance/pdf/archive-existing',authRequired,financeAccess,async(req,re
  saveFinDocs();writeJSON(settlementFile,workSettlements);res.json({archived,remaining:rows.length-archived,unprocessed:rows.length-batch.length,processedIds:batch.map(({kind,record})=>kind+':'+record.id),errors});
 });
 app.get("/finance/transactions", authRequired, financeAccess, (req,res)=> res.json(finTransactions || []));
-app.put("/finance/transactions", authRequired, financeAccess, (req,res)=>{ if(!Array.isArray(req.body)||req.body.some(t=>!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||!require('./journal-date').validDate(t.date)||t.accountId&&!finAccounts.some(a=>a.id===t.accountId&&a.currency===(t.currency||'EUR'))))return res.status(400).json({error:'Preveri znesek, datum in poslovni račun transakcije.'});finTransactions=req.body; saveFinTransactions(); res.json(finTransactions); });
+app.put("/finance/transactions", authRequired, financeAccess, (req,res)=>{ if(!Array.isArray(req.body)||req.body.some(t=>!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||!require('./journal-date').validDate(t.date)||t.accountId&&!finAccounts.some(a=>a.id===t.accountId&&a.currency===(t.currency||'EUR'))))return res.status(400).json({error:'Preveri znesek, datum in poslovni račun transakcije.'});if(!require('./receipt-fx').protectedRows(finTransactions,req.body))return res.status(409).json({error:'Povezanega valutnega plačila ni mogoče prepisati.'});
+  finTransactions=req.body; saveFinTransactions(); res.json(finTransactions); });
 const finReceivedUploadDir = path.join(DATA_DIR, "uploads", "finance-received");
 fs.mkdirSync(finReceivedUploadDir, { recursive:true });
 const finReceivedUpload = uploadPolicy.createUploader((req, file, cb) => cb(null, finReceivedUploadDir),{fileSize:require('./bounded-zip').LIMITS.entry});
@@ -3802,6 +3803,7 @@ app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUp
 app.get("/finance/received", authRequired, financeAccess, (req,res)=> res.json(finReceived || []));
 app.patch('/finance/received/:id/payment',authRequired,financeAccess,(req,res)=>{
   const row=finReceived.find(r=>String(r.id)===req.params.id);if(!row)return res.status(404).json({error:'Račun ne obstaja.'});
+  if(row.fx)return res.status(409).json({error:'Valutni račun poveži z odlivom v Banki.'});
   if(/stornirano|cancelled/i.test(String(row.status)))return res.status(409).json({error:'Storniranega računa ni mogoče označiti kot plačanega.'});
   if(/plačano|paid|poravnano/i.test(String(row.status)))return res.status(409).json({error:'Račun je že plačan. Osveži seznam.'});
   const date=req.body?.paidDate,today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana'}).format(new Date());
@@ -3810,6 +3812,8 @@ app.patch('/finance/received/:id/payment',authRequired,financeAccess,(req,res)=>
 });
 app.put("/finance/received", authRequired, financeAccess, (req,res)=>{
   if(!Array.isArray(req.body))return res.status(400).json({error:'Pričakovan seznam računov.'});
+  if(req.body.some(r=>r?.currency&&r.currency!=='EUR'))return res.status(400).json({error:'Tujo valuto potrdi v Uvoz / izvoz.'});
+  if(!require('./receipt-fx').protectedRows(finReceived,req.body))return res.status(409).json({error:'Izvirnik in preračun sta zaklenjena. Plačilo potrdi v Banki.'});
   for(const r of req.body){const old=finReceived.find(x=>x.id===r.id);if(r.supplier&&(r.category||r.projectId))rememberRule({type:'supplier-mapping',from:r.supplier,to:r.category||r.projectId,supplier:r.supplier,category:r.category||'',projectId:r.projectId||''},req.user.email);const original=old?.no||r.recognizedInvoiceNo;if(original&&original!==r.no)rememberRule({type:'invoice-correction',from:original,to:r.no,supplier:r.supplier},req.user.email);}
   finReceived=req.body;saveFinReceived();res.json(finReceived);
 });
@@ -4154,7 +4158,20 @@ app.post('/finance/transactions/:id/link',authRequired,financeAccess,(req,res)=>
   if(!bankMatch.eligible(d,t.type,x=>normalizeFinDocType(x.type)))return res.status(400).json({error:'Dokument ni odprt za povezavo.'});
   const evidence=matchEvidence(t,d);
   if(evidence.ibanConflict&&req.body?.confirmDifferentPartner!==true)return res.status(400).json({error:'IBAN partnerja se razlikuje. Preveri ročno in potrdi.'});
-  if(!evidence.exactAmount)return res.status(400).json({error:'Znesek transakcije se ne ujema z odprtim zneskom dokumenta.'});
+  let fxPayment;
+  if(d.fx){
+    try{fxPayment=require('./receipt-fx').payment(d,t,req.body,req.user.email);}
+    catch(e){return res.status(400).json({error:e.message});}
+  }
+  if(!fxPayment&&!evidence.exactAmount)return res.status(400).json({error:'Znesek transakcije se ne ujema z odprtim zneskom dokumenta.'});
+  if(fxPayment){
+    const linkEvidence={signals:['potrditev',...evidence.signals],documentId:d.id,documentNo:evidence.label,amountCents:evidence.amountCents,reference:evidence.reference,fxPayment};
+    const transactions=finTransactions.map(x=>x===t?{...t,linkedReceivedId:d.id,matchStatus:'confirmed',matchEvidence:linkEvidence}:x);
+    const received=finReceived.map(x=>x===d?{...d,status:'Plačano',paidDate:t.date,paidAt:t.date,bankTransactionId:t.id,paymentMatch:linkEvidence,fxPayment}:x);
+    importTx.commit(DATA_DIR,new Map([[FIN.transactions,transactions],[FIN.received,received]]),durable.recordGroup);
+    finTransactions=transactions;finReceived=received;refreshFinanceSearch();
+    return res.json({ok:true,evidence:linkEvidence});
+  }
   const linkEvidence={signals:['potrditev',...evidence.signals],documentId:d.id,documentNo:evidence.label,amountCents:evidence.amountCents,reference:evidence.reference};
   t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;t.matchStatus='confirmed';t.matchEvidence=linkEvidence;d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;d.paymentMatch=linkEvidence;
   rememberRule({type:'invoice-link',from:t.payerPayee||t.description,to:d.no||d.id,supplier:t.payerPayee,documentId:d.id},req.user.email);saveFinTransactions();saveFinDocs();saveFinReceived();res.json({ok:true,evidence:linkEvidence});

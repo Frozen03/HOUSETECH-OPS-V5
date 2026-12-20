@@ -57,3 +57,11 @@ V `web/Finance.html` in `web/finance.js` izbira po imenu in enoti nadomesti prep
 `server/transfer-workbook.js`, `v5-documents.js`, `v5-inbound-routes.js`, `server.js` in `import-original.js` povežejo izvoz Excel s pregledom strank, materiala in cenika ter s hrambo izvirnika CSV/XLS/XLSX. `web/Finance.html` in `web/inbound.js` dodata izbiro materiala in izvoze ob obstoječih CSV ter izvozih dokumentov. Pregled poteka po posameznih zapisih. Pri ZIP je izvirnik posamezna razpakirana datoteka. Zaloga je v izvozu informativna, uvoz je ne prepiše. Excel je omejen na 5000 vrstic.
 
 `node --test tests/{f-import,import-review-draft,catalog-review-core,customer-register,inbound-planning,issued-document-import,fin-x02-transfer}.test.cjs` 31/31. `scripts/audit-sandbox.cjs` FIN-X02 in F6-01/04/05/06 5/5. Preverjeni so pravice, zaporedna potrditev dveh postavk, ohranitev šifre, prenos izvirnika in obnova iz shranjenih bajtov.
+
+## FIN-X03 · Tuja valuta
+
+`server/receipt-fx.js`, `bank-match.js`, `server.js`, `import-review-draft.js`, `review-core.js`, `v5-inbound-routes.js` in `web/finance-fx.js` ločijo izvirne zneske, potrjen zgodovinski tečaj, knjigovodsko vrednost, dejansko plačilo in provizijo. `web/Finance.html`, `inbound.js` in `finance.js` pokažejo izračun, dokaze ujemanja in ročno potrditev celotnega odliva v EUR. Pozitivna razlika pomeni višje plačilo brez provizije. Podprta je provizija v istem odlivu. Delna plačila in samodejni prevzem tečaja niso vključeni.
+
+Način kotacije v enotah valute za 1 EUR je preverjen pri [Banki Slovenije](https://www.bsi.si/sl/statistika/devizni-tecaji) in [ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html). Datum in vir potrdi uporabnik. Testni tečaj 1,125 ni trditev o tečaju na dan primera. Izračun je namenjen uskladitvi plačila, davčna presoja ostane ločena.
+
+`node --test tests/{fin-x03-fx,fin-f5-bank,f-import,import-review-draft,f-intelligence,review-core,bank-*}.test.cjs` 33/33. `scripts/audit-sandbox.cjs` FIN-X03, FIN-F5 in F6-04 3/3. Za 10,35 USD dobimo 9,20 EUR, odliv 9,29 EUR in razliko 0,09 EUR oziroma 0,05 EUR pri vključeni proviziji 0,04 EUR.

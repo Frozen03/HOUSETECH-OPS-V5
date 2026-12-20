@@ -808,3 +808,35 @@ test('FIN-X02 • two material confirmations, one retained original and role-lim
    if(kind==='materials')assert.equal(rows.find(r=>r.Naziv==='Vodilo X02').Zaloga,0);
  }
 });
+
+test('FIN-X03 • confirm 10.35 USD as 9.20 EUR and settle 9.29 EUR in the bank',async t=>{
+ const owner=await session(t,'owner');
+ const before=await (await owner.get('/finance/transactions')).json();
+ const payment={id:'fx-payment',type:'out',amount:9.29,date:'2026-03-01',currency:'EUR',payerPayee:'FX test',reference:'FX350',description:'FX350'};
+ assert.equal((await owner.put('/finance/transactions',{data:[...before,payment]})).status(),200);
+ const xml='<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"><ID>FX350</ID><IssueDate>2026-03-01</IssueDate><DocumentCurrencyCode>USD</DocumentCurrencyCode>'+
+  '<AccountingSupplierParty><Party><PartyName><Name>FX test</Name></PartyName></Party></AccountingSupplierParty>'+
+  '<LegalMonetaryTotal><TaxExclusiveAmount>10.35</TaxExclusiveAmount><TaxInclusiveAmount>10.35</TaxInclusiveAmount></LegalMonetaryTotal><TaxTotal><TaxAmount>0</TaxAmount></TaxTotal></Invoice>';
+ const page=await newPage(t);await login(page,'owner');await finance(page);await page.click('button[data-view=imports]');
+ await page.selectOption('#localImportPurpose','received');
+ await page.setInputFiles('#localImportFile',{name:'prejeti.xml',mimeType:'application/xml',buffer:Buffer.from(xml)});
+ await page.click('#localImportStart');await page.click('#inboundSelect');await page.click('#inboundApply');
+ const fill=(k,v)=>page.fill('[data-review-key="'+k+'"]',v);
+ await fill('fxRate','1,125');await fill('fxDate','2026-02-27');await fill('fxSource','Testni vir');
+ assert.match(await page.textContent('[data-fx-preview]'),/9,20 EUR/);
+ await page.click('[data-review-confirm]');await page.locator('#inboundProgress').filter({hasText:'Uvoženih: 1'}).waitFor();
+ const received=async()=> (await (await owner.get('/finance/received')).json()).find(x=>x.no==='FX350');
+ const doc=await received();assert.equal(doc.amount,9.2);assert.equal(doc.fx.amount,10.35);
+ const endpoint='/finance/transactions/fx-payment/link';
+ assert.equal((await owner.post(endpoint,{data:{documentId:doc.id}})).status(),400);
+ await page.click('button[data-view=bank]');await page.click('[data-link-tx="fx-payment"]');
+ await page.selectOption('#linkDocument',doc.id);await page.fill('#fxFee','0,04');
+ assert.match(await page.textContent('#fxDelta'),/0,05/);
+ page.once('dialog',dialog=>dialog.accept());
+ const response=page.waitForResponse(r=>r.url().endsWith(endpoint));
+ await page.click('#entitySave');assert.equal((await response).status(),200);
+ const settled=await received();assert.equal(settled.fxPayment.paidEUR,9.25);assert.equal(settled.amount,9.2);
+ await page.click('button[data-view=received]');await page.locator('#receivedBody').filter({hasText:'Tečajna razlika'}).waitFor();
+ assert.equal((await owner.put('/finance/received',{data:[]})).status(),409);
+ assert.equal((await owner.put('/finance/transactions',{data:before})).status(),409);
+});
