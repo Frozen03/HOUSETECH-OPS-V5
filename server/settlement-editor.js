@@ -86,6 +86,7 @@ function materialRow(row, index) {
 function paymentRow(row, index, label) {
   return {
     id: String(row.id || label + '-' + (index + 1)),
+    personEmail: String(row.personEmail || row.email || ''),
     person: String(row.person || row.oseba || ''),
     description: String(row.description || row.opis || ''),
     amount: money(row.amount ?? row.value ?? row.znesek, label)

@@ -44,11 +44,22 @@
     box.dataset.sourceJobId=row?.sourceJobId||'';box._source={...row};
     box.appendChild(el('strong', title));
     cells.forEach(cell=>box.appendChild(cell));
+    if((group==='hours'||group==='materials')&&row.billable&&row.id){
+      const select=el('input');select.type='checkbox';select.dataset.invoiceRow=row.id;
+      box.appendChild(field('Na račun',select));
+    }
+    const who=el('details');
+    who.appendChild(el('summary','Za izpis posameznika'));
+    who.appendChild(field('E-pošta osebe',control('input',row.personEmail||row.email,group,'personEmail','email')));
+    box.appendChild(who);
     return box;
   }
   function render(host, doc){
     if(!host) return;
     const source=doc&&typeof doc==='object'?doc:{};
+    const selected=host._record?.id===source.id||host._keepOutput
+      ?[...host.querySelectorAll('#obracunProfile,#obracunGroup,[data-row=profile],[data-external]')].map(n=>n.type==='checkbox'?n.checked:n.value):[];
+    host._keepOutput=false;
     host.replaceChildren();
     const mode=MODES.find(([id])=>id===source.mode);
     if(mode)host.appendChild(el('h3',mode[1]));
@@ -86,6 +97,14 @@
       external.appendChild(wrap);
     });
     host.appendChild(field('Zunanji profil', external));
+    host.querySelectorAll('#obracunProfile,#obracunGroup,[data-row=profile],[data-external]').forEach((n,i)=>{
+      if(selected[i]!=null)n[n.type==='checkbox'?'checked':'value']=selected[i];
+    });
+    if(api?.canSeeNotes?.()===false){
+      profile.querySelector('[value=ceo]').disabled=true;
+      if(!profile.value||profile.value==='ceo')profile.value='accounting';
+      external.querySelector('[data-external=showNotes]').closest('label').hidden=true;
+    }
     host.appendChild(el('h3', 'Ure'));
     (source.hours||[]).forEach(row=>host.appendChild(rowBox('hours', 'Vrstica ur', [
       field('Oseba', control('input', row.person, 'hours', 'person')),
@@ -141,7 +160,7 @@
     const notes=document.createElement('textarea');
     notes.dataset.field='notes';
     notes.value=source.notes||'';
-    host.appendChild(field('Opombe', notes));
+    if(api?.canSeeNotes?.()!==false)host.appendChild(field('Opombe', notes));
     const totals=preview(source);
     const summary=el('p', 'Nabavni znesek '+totals.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+totals.saleTotal.toFixed(2)+' € · Marža '+totals.margin.toFixed(2)+' €');
     summary.id='obracunTotals';
@@ -150,7 +169,7 @@
     host.oninput=()=>{clearPreview();const parsed=read(host);if(parsed.ok){const t=preview(parsed.value);const extras=parsed.value.additions.reduce((sum,r)=>sum+(r.kind==='odbitek'?-1:1)*r.amount,0)+parsed.value.fixedPayments.reduce((sum,r)=>sum+r.amount,0);summary.textContent='Nabavni znesek '+t.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+t.saleTotal.toFixed(2)+' € · Dodatki / fiksna plačila '+extras.toFixed(2)+' €';}};
     if(source.status==='Izdano'||source.status==='Arhivirano'||source.issued||source.archived){
       host.appendChild(el('p', 'Izdan ali arhiviran obračun je nespremenljiv.'));
-      host.querySelectorAll('input,select,textarea').forEach(node=>{node.disabled=true;});
+      host.querySelectorAll('input,select,textarea').forEach(node=>{if(!node.dataset.invoiceRow && !node.matches?.('#obracunProfile,#obracunGroup,[data-external],[data-row=profile]'))node.disabled=true;});
     }
   }
   function names(value){
@@ -163,6 +182,7 @@
       const grouped=(group, fields)=>[...host.querySelectorAll('[data-row-group="'+group+'"]')].map(box=>{
         const row={...box._source,id:box.dataset.rowId||'', sourceJobId:box.dataset.sourceJobId||''};
         box.querySelectorAll('[data-row="'+group+'"]').forEach(node=>{row[node.dataset.field]=node.type==='checkbox'?node.checked:node.value;});
+        if(row.person!==box._source.person&&row.personEmail===box._source.personEmail)row.personEmail='';
         fields.forEach(name=>{if(!(name in row)) row[name]='';});
         return row;
       });
@@ -206,9 +226,9 @@
     if(changed&&kind!=='preview')throw Error('Pred prenosom shrani spremembe obračuna.');
     if(kind==='preview')clearPreview();
     const request=previewRequest;
-    const person=body?.querySelector('[data-field="personEmail"]');
+    const person=body?.querySelector('[data-row="profile"][data-field="personEmail"]');
     if(profile&&profile.value==='individual'&&person&&person.value) params.set('personEmail', person.value);
-    body?.querySelectorAll('[data-external]').forEach(node=>{if(node.checked) params.set(node.dataset.external,'1');});
+    body?.querySelectorAll('[data-external]').forEach(node=>{params.set(node.dataset.external,node.checked?'1':'0');});
     const query=params.toString()?'?'+params.toString():'';
     const path=changed?'preview':encodeURIComponent(current.id)+'/'+kind;
     const headers=api.headers?api.headers():{};
@@ -257,13 +277,25 @@
         const parsed=read(document.getElementById('obracunEditorBody'));
         if(!current?.id){if(error) error.textContent='Najprej shrani obračun.'; return;}
         if(!parsed.ok){if(error) error.textContent=parsed.error; return;}
-        const itemIds=[...parsed.value.hours, ...parsed.value.materials].filter(row=>row.billable).map(row=>row.id).filter(Boolean);
+        const host=document.getElementById('obracunEditorBody');
+        if(JSON.stringify(parsed.value)!==host._savedValue){error.textContent='Pred pripravo računa shrani spremembe.';return;}
+        const selected=[...host.querySelectorAll('[data-invoice-row]:checked')];
+        if(!selected.length){error.textContent='Pri želenih zaračunljivih postavkah označi »Na račun«.';return;}
+        if(invoice.disabled)return;
+        invoice.disabled=true;
         try{
-          const doc=await api.fetchJSON('/finance/settlement-editor/'+encodeURIComponent(current.id)+'/create-invoice',{method:'POST',body:{itemIds}});
-          if(error) error.textContent='';
-          status('Račun '+ (doc.no||'osnutek') +' je ustvarjen iz izbranih postavk.');
-          api.toast('Račun je ustvarjen.');
-        }catch(failure){if(error) error.textContent=failure.message||'Računa ni mogoče ustvariti.';}
+          const itemIds=selected.map(box=>box.dataset.invoiceRow);
+          const doc=await api.fetchJSON('/finance/settlement-editor/'+encodeURIComponent(current.id)+'/create-invoice',{
+            method:'POST',body:{itemIds,revision:current.updatedAt??current.createdAt}
+          });
+          api.invoiceCreated(doc);
+          if(api.document()?.obracun!==current)return;
+          if(error)error.textContent='';
+          selected.forEach(box=>box.checked=false);
+          status('Osnutek je v Računih. Pred izdajo preveri stranko in DDV.');
+          api.toast('Osnutek računa je pripravljen.');
+        }catch(failure){if(error)error.textContent=failure.message||'Računa ni mogoče pripraviti.';}
+        finally{invoice.disabled=false;}
       });
     }
     if(!button||button.dataset.bound==='1') return;
@@ -279,6 +311,7 @@
       try{
         const saved=current?.id?await api.fetchJSON('/finance/settlement-editor/'+encodeURIComponent(current.id),{method:'PUT',body:parsed.value}):await api.fetchJSON('/finance/settlement-editor',{method:'POST',body:parsed.value});
         if(error) error.textContent='';
+        host._keepOutput=true;
         api.assign(saved);
         api.toast('Obračun shranjen.');
       }catch(failure){if(error) error.textContent=failure.message||'Shranjevanje ni uspelo.';}

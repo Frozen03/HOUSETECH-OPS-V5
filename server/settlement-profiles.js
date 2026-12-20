@@ -42,8 +42,8 @@ function matches(row, target) {
   const rowEmail = String(row.personEmail || row.email || '').trim().toLowerCase();
   const rowName = String(row.person || row.name || '').trim();
   const rowId = String(row.personId || '').trim();
-  if (email && rowEmail) return rowEmail === email;
-  if (id && rowId && rowId === id) return true;
+  if (email) return !!rowEmail && rowEmail === email;
+  if (id) return !!rowId && rowId === id;
   if (name && rowName && rowName === name) return true;
   return false;
 }
@@ -74,7 +74,7 @@ function groupsOf(view, groupBy) {
   };
   for (const row of view.hours || []) {
     const group = touch(dimension(row, groupBy));
-    group.hours = round(group.hours + Number(row.hours || 0));
+    if(/^(h|ur|ura|ure)$/i.test(row.uom||'h'))group.hours = round(group.hours + Number(row.hours || 0));
     group.sale = round(group.sale + Number(row.saleTotal || 0));
   }
   for (const row of view.materials || []) {
@@ -113,6 +113,7 @@ function project(record, options) {
     materials: profile !== 'external' || external.showMaterials,
     peopleNames: profile !== 'external' || external.showPeopleNames
   };
+  if(groupBy==='person'&&!visibility.peopleNames)fail('Za razvrščanje po osebi omogoči prikaz imen.');
   if (profile === 'individual') {
     const target = source.person || {};
     if (!String(target.email || target.name || target.id || '').trim()) fail('Izberi osebo.');
@@ -121,7 +122,7 @@ function project(record, options) {
     view.materials = view.materials.filter(keep);
     view.additions = view.additions.filter(keep);
     view.fixedPayments = view.fixedPayments.filter(keep);
-    view.people = (view.people || []).filter(row => keep(row) || keep({person: row.name, personEmail: row.id}));
+    view.people = [];
   }
   if (!visibility.hours) view.hours = [];
   if (!visibility.materials) view.materials = [];
@@ -143,6 +144,20 @@ function project(record, options) {
       delete row.purchaseUnit; delete row.purchaseTotal; delete row.purchasePrice; delete row.nabavnaCena;
     }
   }
+  if(profile==='external'||profile==='individual'){
+    // Only public fields of the requested rows may cross this boundary.
+    const fields=['date','description','project','site','hours','qty','uom'];
+    if(visibility.peopleNames)fields.push('person');
+    if(profile==='individual')fields.push('personEmail');
+    if(visibility.prices)fields.push('saleUnit','saleTotal','amount','kind');
+    const allowed=new Set(fields);
+    for(const part of ['hours','materials','additions','fixedPayments']){
+      view[part]=view[part].map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>allowed.has(key))));
+    }
+    const publicKeys=new Set(['mode','number','periodFrom','periodTo','hours','materials','additions','fixedPayments','notes']);
+    for(const key of Object.keys(view))if(!publicKeys.has(key))delete view[key];
+    view.title='Obračun';
+  }
   view.totals = recompute(view);
   if (!visibility.cost) {
     delete view.totals.hoursPurchase;
@@ -150,12 +165,14 @@ function project(record, options) {
     delete view.totals.purchaseTotal;
   }
   if (!visibility.spread) delete view.totals.margin;
-  if (profile === 'external') {
-    delete view.createdBy;
-    delete view.updatedBy;
-    delete view.lockedBy;
-  }
   view.groups = groupsOf(view, groupBy);
+  if(!visibility.prices){
+    view.totals={};
+    view.groups=view.groups.map(({key,hours})=>({key,hours}));
+  }else if(profile==='external'){
+    delete view.totals.additions;delete view.totals.fixedPayments;
+    view.groups=view.groups.map(({key,hours,sale,total})=>({key,hours,sale,total}));
+  }else view.totals.total=round(view.totals.saleTotal+view.totals.additions+view.totals.fixedPayments);
   view.profile = profile;
   view.groupBy = groupBy;
   view.visibility = visibility;
@@ -169,9 +186,11 @@ function invoiceFrom(record, itemIds) {
   const requested = Array.isArray(itemIds) ? itemIds.map(id => String(id)) : null;
   let chosen = [];
   if (requested) {
+    if(new Set(requested).size!==requested.length)fail('Ista postavka je izbrana večkrat.');
     if (!requested.length) fail('Izberi vsaj eno zaračunljivo postavko.');
     chosen = requested.map(id => {
       const row = rows.find(item => item.id === id);
+      if(rows.filter(item=>item.id===id).length>1)fail('Oznaka postavke ni enolična.');
       if (!row) fail('Izbrana postavka ne obstaja.');
       if (row.billable !== true) fail('Izbrana postavka ni zaračunljiva.');
       return row;
@@ -180,16 +199,21 @@ function invoiceFrom(record, itemIds) {
     chosen = rows.filter(row => row.billable === true && row.selected === true);
     if (!chosen.length) fail('Izberi vsaj eno zaračunljivo postavko.');
   }
+  for(const row of chosen){
+    const quantity=row.kind==='hours'?row.hours:row.qty;
+    if(!String(row.description||'').trim()||!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(row.saleUnit)||row.saleUnit<0)
+      fail('Dopolni opis, količino in prodajno ceno izbrane postavke.');
+  }
   const items = chosen.map(row => ({
     id: row.id,
     desc: String(row.description || ''),
     qty: row.kind === 'hours' ? Number(row.hours) : Number(row.qty),
-    uom: row.kind === 'hours' ? 'h' : (row.uom || 'kos'),
+    uom: row.uom || (row.kind === 'hours' ? 'h' : 'kos'),
     price: Number(row.saleUnit),
-    vat: 0,
+    vat: null,
     billable: true
   }));
-  const net = round(items.reduce((sum, item) => sum + item.qty * item.price, 0));
-  return {type: 'invoice', status: 'Osnutek', items, totals: {net, vat: 0, gross: net}, notes: ''};
+  const net = round(items.reduce((sum, item) => sum + round(item.qty * item.price), 0));
+  return {type:'invoice',status:'Osnutek',items,totals:{net,vat:null,gross:null},vatConfirmed:false,notes:''};
 }
 module.exports = {project, invoiceFrom, normalizeProfile, normalizeGroup, recompute};

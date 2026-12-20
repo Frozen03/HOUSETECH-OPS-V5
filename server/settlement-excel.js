@@ -46,39 +46,36 @@ function workbook(record, company) {
   if (show('spread')) lines.push(['Marža', stats.margin]);
   if (show('additions')) lines.push(['Dodatki in odbitki', stats.additions]);
   if (show('fixed')) lines.push(['Fiksna plačila', stats.fixed]);
-  lines.push(['Skupaj', stats.grand]);
+  if(show('prices'))lines.push(['Skupaj', stats.grand]);
   for (const [label, value] of lines) {
     const row = textRow(summary, [label, value]);
     row.getCell(2).numFmt = money;
   }
   if (show('notes')) textRow(summary, ['Opombe', record.notes || '']);
-  const people = peopleRows(record);
-  const byPerson = sheet('Po osebah', ['Oseba', 'Ure', 'Prodajna postavka', 'Prodaja dela', 'Skupaj']);
-  people.forEach(row => {
-    const added = textRow(byPerson, [row.name, row.hours, row.rate, row.sale, row.total]);
-    for (let column = 2; column <= 5; column += 1) added.getCell(column).numFmt = money;
-  });
-  const personTotal = textRow(byPerson, ['Skupaj', round(people.reduce((sum, row) => sum + row.hours, 0)), '', round(people.reduce((sum, row) => sum + row.sale, 0)), round(people.reduce((sum, row) => sum + row.total, 0))]);
-  [2, 4, 5].forEach(column => personTotal.getCell(column).numFmt = money);
+  const prices=show('prices'),names=show('peopleNames');
+  if(names){
+    const people=peopleRows(record);
+    const byPerson=sheet('Po osebah',['Oseba','Ure',...(prices?['Prodajna postavka','Prodaja dela','Skupaj']:[])]);
+    for(const row of [...people,{name:'Skupaj',hours:stats.hours,rate:'',sale:stats.sale,total:stats.grand}]){
+      const added=textRow(byPerson,[row.name,row.hours,...(prices?[row.rate??'',row.sale,row.total]:[])]);
+      for(let column=2;column<=added.cellCount;column++)added.getCell(column).numFmt=money;
+    }
+  }
   if (show('hours')) {
-    const work = sheet('Popis dela', ['Datum', 'Oseba', 'Projekt / objekt', 'Opis dela', 'Količina', ...(show('cost') ? ['Nabavna cena', 'Nabava'] : []), ...(show('prices') ? ['Prodajna cena', 'Prodaja'] : [])]);
-    (record.hours || []).forEach(row => {
-      const values = [row.date, row.person, [row.project, row.site].filter(Boolean).join(' / '), row.description, row.hours];
-      if (show('cost')) values.push(row.purchaseUnit, row.purchaseTotal);
-      if (show('prices')) values.push(row.saleUnit, row.saleTotal);
-      const added = textRow(work, values);
-      const line = added.number;
-      let column = 6;
-      if (show('cost')) {
-        added.getCell(column + 1).value = {formula: 'ROUND(' + 'E' + line + '*F' + line + ',2)', result: Number(row.purchaseTotal || 0)};
-        column += 2;
+    const columns=['Datum',...(names?['Oseba']:[]),'Projekt / objekt','Opis dela','Količina'];
+    const work=sheet('Popis dela',[...columns,...(show('cost')?['Nabavna cena','Nabava']:[]),...(prices?['Prodajna cena','Prodaja']:[])]);
+    (record.hours||[]).forEach(row=>{
+      const values=[row.date,...(names?[row.person]:[]),[row.project,row.site].filter(Boolean).join(' / '),row.description,row.hours];
+      if(show('cost'))values.push(row.purchaseUnit,row.purchaseTotal);
+      if(prices)values.push(row.saleUnit,row.saleTotal);
+      const added=textRow(work,values);
+      const quantity=added.getCell(columns.length);
+      quantity.numFmt='#,##0.00## "' + String(row.uom||'h').replace(/["\r\n]/g,'').slice(0,24) + '"';
+      for(let column=columns.length+1;column<=values.length;column+=2){
+        const rate=added.getCell(column),total=added.getCell(column+1);
+        total.value={formula:'ROUND('+quantity.address+'*'+rate.address+',2)',result:total.value};
+        rate.numFmt='#,##0.00##';total.numFmt=money;
       }
-      if (show('prices')) {
-        const priceColumn = show('cost') ? 'H' : 'F';
-        added.getCell(column + 1).value = {formula: 'ROUND(' + 'E' + line + '*' + priceColumn + line + ',2)', result: Number(row.saleTotal || 0)};
-      }
-      for (let index = 6; index <= values.length; index += 1) added.getCell(index).numFmt = index%2?'#,##0.00':'#,##0.00##';
-      added.getCell(5).numFmt='#,##0.00## "' + String(row.uom||'h').replace(/["\r\n]/g,'').slice(0,24) + '"';
     });
   }
   if (show('materials')) {
@@ -99,21 +96,24 @@ function workbook(record, company) {
       for (let index = 2; index <= values.length; index += 1) if (index !== 3) added.getCell(index).numFmt = index%2?money:'#,##0.00##';
     });
   }
-  const extras = sheet('Fiksna', ['Oseba', 'Vrsta', 'Opis', 'Znesek']);
-  (record.additions || []).forEach(row => {
-    const signed = row.kind === 'odbitek' ? -Number(row.amount) : Number(row.amount);
-    const added = textRow(extras, [row.person, row.kind === 'odbitek' ? 'Odbitek' : 'Dodatek', row.description, signed]);
-    added.getCell(4).numFmt = money;
-  });
-  (record.fixedPayments || []).forEach(row => {
-    const added = textRow(extras, [row.person, 'Fiksno plačilo', row.description, row.amount]);
-    added.getCell(4).numFmt = money;
-  });
+  if(show('additions')||show('fixed')){
+    const extras = sheet('Fiksna', ['Oseba', 'Vrsta', 'Opis', 'Znesek']);
+    (record.additions || []).forEach(row => {
+      const signed = row.kind === 'odbitek' ? -Number(row.amount) : Number(row.amount);
+      const added = textRow(extras, [row.person, row.kind === 'odbitek' ? 'Odbitek' : 'Dodatek', row.description, signed]);
+      added.getCell(4).numFmt = money;
+    });
+    (record.fixedPayments || []).forEach(row => {
+      const added = textRow(extras, [row.person, 'Fiksno plačilo', row.description, row.amount]);
+      added.getCell(4).numFmt = money;
+    });
+  }
   if ((record.groups || []).length) {
-    const grouped = sheet('Grupiranje', ['Skupina', 'Ure', 'Prodaja', 'Dodatki', 'Fiksno', 'Skupaj']);
+    const showExtras=show('additions')||show('fixed');
+    const grouped=sheet('Grupiranje',['Skupina','Ure',...(prices?['Prodaja',...(showExtras?['Dodatki','Fiksno']:[]),'Skupaj']:[])]);
     record.groups.forEach(row => {
-      const added = textRow(grouped, [row.key, row.hours, row.sale, row.additions, row.fixed, row.total]);
-      for (let column = 2; column <= 6; column += 1) added.getCell(column).numFmt = money;
+      const added = textRow(grouped, [row.key,row.hours,...(prices?[row.sale,...(showExtras?[row.additions,row.fixed]:[]),row.total]:[])]);
+      for (let column = 2; column <= added.cellCount; column += 1) added.getCell(column).numFmt = money;
     });
   }
   return wb;

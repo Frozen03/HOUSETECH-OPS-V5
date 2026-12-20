@@ -1099,3 +1099,41 @@ test('OBR-03 • transient PDF shows edits without writing, saved PDF and Excel 
  const stored=await (await owner.get('/finance/settlement-editor/'+doc.id)).json();
  assert.equal(stored.hours[0].description,'Kontrolni priklop');
 });
+
+test('OBR-04 • accounting keeps private notes untouched and an explicit subset becomes one invoice draft',async t=>{
+ const owner=await session(t,'owner'),accountant=await session(t,'accountant');
+ const root='/finance/settlement-editor';
+ const data={mode:'project',periodFrom:'2026-03-01',periodTo:'2026-03-31',notes:'Interna opomba za upravo',
+   hours:['Delo A','Delo B','Delo C'].map((description,i)=>({id:'obr-item-'+i,description,hours:2,purchaseUnit:8,saleUnit:24,billable:i!==2}))};
+ const created=await owner.post(root,{data});
+ assert.equal(created.status(),201);
+ const doc=await created.json(),url=root+'/'+doc.id;
+ const limited=await (await accountant.get(url)).json();
+ assert.equal(limited.notes,'');
+ const saved=await accountant.put(url,{data:{...limited,notes:'Zamenjaj'}});
+ assert.equal(saved.status(),200);
+ assert.equal((await saved.json()).notes,'');
+ assert.equal((await (await owner.get(url)).json()).notes,data.notes);
+ const privateView=await (await accountant.get(url+'/view?profile=external&showNotes=1')).json();
+ assert.equal(privateView.notes,'');
+ const page=await newPage(t);await login(page,'owner');await finance(page);
+ await selectTab(page,'settlement');await page.click('[data-open-settlement="'+doc.id+'"]');
+ const boxes=page.locator('[data-invoice-row]');
+ await boxes.first().waitFor();
+ assert.equal(await boxes.count(),2);
+ await page.click('#obracunEditorInvoice');
+ assert.match(await page.locator('#obracunEditorError').innerText(),/Na račun/);
+ await boxes.nth(1).check();
+ const waiting=page.waitForResponse(r=>r.url().endsWith('/create-invoice'));
+ await page.click('#obracunEditorInvoice');
+ const result=await waiting;
+ assert.equal(result.status(),201,await result.text());
+ const invoice=await result.json();
+ assert.equal(invoice.status,'Osnutek');assert.equal(invoice.no,'');
+ assert.deepEqual(invoice.items.map(i=>i.desc),['Delo B']);
+ assert.equal(invoice.totals.net,48);
+ assert.equal((await owner.post(url+'/create-invoice',{data:{itemIds:['obr-item-1']}})).status(),409);
+ assert.equal((await owner.post(url+'/create-invoice',{data:{itemIds:['obr-item-2']}})).status(),400);
+ await selectTab(page,'invoice');
+ assert.ok(await page.locator('[data-edit="'+invoice.id+'"]').isVisible());
+});

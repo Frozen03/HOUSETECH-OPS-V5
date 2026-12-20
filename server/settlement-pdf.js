@@ -28,7 +28,7 @@ function closingSummary(record, stats) {
   const parts = [];
   if (visible(record, 'cost')) parts.push('Nabavni znesek ' + money(stats.purchase));
   if (visible(record, 'prices')) parts.push('Prodajni znesek ' + money(stats.sale));
-  parts.push('Skupaj ' + money(stats.grand));
+  if(visible(record,'prices'))parts.push('Skupaj ' + money(stats.grand));
   if (visible(record, 'spread')) parts.push('Marža ' + money(stats.margin));
   return parts.join(' · ');
 }
@@ -120,7 +120,7 @@ function draw(record, company, reserve) {
   const cards = [['Ure', qty(stats.hours)]];
   if (visible(record, 'cost')) cards.push(['Nabavni znesek', money(stats.purchase)]);
   if (visible(record, 'prices')) cards.push(['Prodajni znesek', money(stats.sale)]);
-  cards.push(['Skupaj', money(stats.grand)]);
+  if(visible(record,'prices'))cards.push(['Skupaj', money(stats.grand)]);
   cards.forEach(([label, value], index) => {
     const cardWidth=(width-24-(cards.length-1)*4)/cards.length;
     const x = 12 + index * (cardWidth+4);
@@ -160,25 +160,31 @@ function draw(record, company, reserve) {
     });
     y = doc.lastAutoTable.finalY + 8;
   }
+  const prices=visible(record,'prices'),names=visible(record,'peopleNames'),cost=visible(record,'cost');
   const people = peopleRows(record);
-  if (people.length) {
-    const body = people.map(row => [row.name, qty(row.hours), row.rate==null?'—':money(row.rate), money(row.sale), money(row.total)]);
-    body.push(['Skupaj', qty(round(people.reduce((sum, row) => sum + row.hours, 0))), '', money(round(people.reduce((sum, row) => sum + row.sale, 0))), money(round(people.reduce((sum, row) => sum + row.total, 0)))]);
-    table('Povzetek po osebah', ['Oseba', 'Ure', 'Prodajna postavka', 'Prodaja dela', 'Skupaj'], body, {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}});
+  const alignNumbers=(head,start)=>Object.fromEntries(head.slice(start).map((_,i)=>[i+start,{halign:'right'}]));
+  if (names&&people.length) {
+    const head=['Oseba','Ure',...(prices?['Prodajna postavka','Prodaja dela','Skupaj']:[])];
+    const body=people.map(r=>[r.name,qty(r.hours),...(prices?[r.rate==null?'—':money(r.rate),money(r.sale),money(r.total)]:[])]);
+    body.push(['Skupaj',qty(stats.hours),...(prices?['',money(stats.sale),money(stats.grand)]:[])]);
+    table('Povzetek po osebah',head,body,alignNumbers(head,1));
   }
-  if ((record.groups || []).length) table('Grupiranje', ['Skupina', 'Ure', 'Prodaja', 'Dodatki', 'Fiksno', 'Skupaj'], record.groups.map(row => [row.key, qty(row.hours), money(row.sale), money(row.additions), money(row.fixed), money(row.total)]), {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}, 5: {halign: 'right'}});
+  if ((record.groups || []).length){
+    const showExtras=visible(record,'additions')||visible(record,'fixed');
+    const head=['Skupina','Ure',...(prices?['Prodaja',...(showExtras?['Dodatki','Fiksno']:[]),'Skupaj']:[])];
+    table('Grupiranje',head,record.groups.map(r=>[r.key,qty(r.hours),...(prices?[money(r.sale),...(showExtras?[money(r.additions),money(r.fixed)]:[]),money(r.total)]:[])]),alignNumbers(head,1));
+  }
   if (visible(record, 'hours')) {
-    const head = ['Datum', 'Oseba', 'Projekt / objekt', 'Opis dela', 'Količina'];
-    const purchase = visible(record, 'cost');
-    const prices = visible(record, 'prices');
-    if (purchase) head.push('Nabavna cena', 'Nabava');
+    const head = ['Datum', ...(names?['Oseba']:[]), 'Projekt / objekt', 'Opis dela', 'Količina'];
+    const n=head.length;
+    if (cost) head.push('Nabavna cena', 'Nabava');
     if (prices) head.push('Prodajna cena', 'Prodaja');
     table('Popis opravljenega dela', head, (record.hours || []).map(row => {
-      const cells = [row.date, row.person, [row.project, row.site].filter(Boolean).join(' / '), row.description, qty(row.hours)+' '+(row.uom||'h')];
-      if (purchase) cells.push(unitMoney(row.purchaseUnit), money(row.purchaseTotal));
-      if (prices) cells.push(unitMoney(row.saleUnit), money(row.saleTotal));
+      const cells = [row.date,...(names?[row.person]:[]),[row.project,row.site].filter(Boolean).join(' / '),row.description,qty(row.hours)+' '+(row.uom||'h')];
+      if(cost)cells.push(unitMoney(row.purchaseUnit),money(row.purchaseTotal));
+      if(prices)cells.push(unitMoney(row.saleUnit),money(row.saleTotal));
       return cells;
-    }), {0:{cellWidth:23},1:{cellWidth:26},2:{cellWidth:39},4:{cellWidth:24,halign:'right'},...Object.fromEntries(head.slice(5).map((_,i)=>[i+5,{cellWidth:27,halign:'right'}]))});
+    }), {0:{cellWidth:23},...(names?{1:{cellWidth:26}}:{}),[n-3]:{cellWidth:39},[n-1]:{cellWidth:24,halign:'right'},...Object.fromEntries(head.slice(n).map((_,i)=>[i+n,{cellWidth:27,halign:'right'}]))});
   }
   if (visible(record, 'materials') && (record.materials || []).length) {
     const head = ['Material', 'Količina', 'Enota'];
