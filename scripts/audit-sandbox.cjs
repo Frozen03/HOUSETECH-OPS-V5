@@ -397,3 +397,29 @@ test('KB-03 • choosing a correction needs confirmation, uses the current catal
   assert.equal(revoked.status(),200);
   assert.equal((await plan(api,text)).rows[0].price,null);
 });
+
+test('F3 • review, save, reopen and reject a proposed customer without publishing it',async t=>{
+  const page=await newPage(t);await login(page,'owner');await finance(page);
+  await page.locator('button[data-view=imports]').click();
+  await page.selectOption('#localImportPurpose','customers');
+  await page.setInputFiles('#localImportFile',{name:'probe.csv',mimeType:'text/csv',buffer:Buffer.from('Name,Email\nSynthetic,probe@example.invalid\n')});
+  await page.click('#localImportStart');
+  await page.check('[data-import-row] [data-select]');
+  const id=await page.inputValue('#inboundBatch');
+  await page.click('#inboundApply');
+  assert.match(await page.locator('dialog[open] [data-source-value]').first().innerText(),/Synthetic/);
+  await page.fill('[data-review-key=name]','Corrected');
+  await page.click('[data-review-save]');
+  await page.waitForFunction(()=>document.querySelector('[data-import-row] [data-field=name]')?.value==='Corrected');
+  await finance(page);await page.locator('button[data-view=imports]').click();
+  await page.selectOption('#inboundBatch',id);
+  assert.equal(await page.inputValue('[data-import-row] [data-field=name]'),'Corrected');
+  page.once('dialog',d=>d.accept());
+  await page.click('#inboundReject');
+  await page.waitForSelector('[data-import-row] [data-select]:disabled');
+  assert.equal(await page.inputValue('[data-import-row] [data-field=name]'),'Synthetic');
+  const api=await session(t,'owner');
+  const snapshot=await (await api.get('/finance/v5/imports/batches/'+id)).json();
+  assert.ok(snapshot.rows[0].rejected);assert.equal(snapshot.analysis.stage,'closed');
+  assert.equal((await api.post('/finance/v5/imports/apply',{data:{confirmed:true,batchId:id,selectedIds:[snapshot.rows[0].id]}})).status(),400);
+});
