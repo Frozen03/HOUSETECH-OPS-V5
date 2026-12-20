@@ -79,3 +79,32 @@ test('KB-01 keeps installation and mounting from adding equipment',()=>{
   assert.equal(kb.classifyPhase(''), null);
   assert.equal(kb.normalizeUnit(undefined), null);
 });
+
+test('KB-01 no rating is silently substituted by a wider alias or a partial name',()=>{
+  for (const [left,right] of [
+    ['LED trak 24 V IP67','LED trak 24V IP65'], ['EV 3,7 kW','EV 7.4 kW'], ['UTP Cat6','FTP Cat6']
+  ]) {
+    assert.equal(kb.checkCompatibility(left,right).compatible,false);
+    assert.equal(kb.checkCompatibility(right,left).compatible,false);
+  }
+  for(const name of ['Ajax NVR 80','Ajax BulletCam','LED trak 24V','Cat6','EV 1-fazna']) {
+    assert.equal(kb.checkCompatibility(name,name).compatible,null,name);
+  }
+  assert.equal(kb.checkCompatibility('Ajax Hub 2','LED trak 24 V IP65').compatible,null);
+  assert.equal(kb.checkCompatibility('led trak 24V IP67','LED trak 24 V IP67').compatible,true);
+});
+
+test('KB-01 field notes distinguish quantities, services and equipment without inserting items',()=>{
+  for (const text of ['20x žaluzije priprava inštalacije','Priprava za kamero','Predpriprava za polnilnico']) {
+    const result=kb.getDependencyWarnings(text);
+    assert.equal(result.phase,'installation');
+    assert.equal(result.warnings.length,1,text);
+    assert.deepEqual(result.additions,[]);
+  }
+  assert.equal(kb.classifyPhase('Montažni material'),null);
+  assert.equal(kb.classifyPhase('Montaža in dobava opreme'),'mounting');
+  assert.equal(kb.getDependencyWarnings('Priprava cevi').warnings.length,0);
+  for (const lengthM of [null,0,-1,'',Infinity]) assert.equal(kb.getDependencyWarnings({text:'LED-trak',lengthM}).warnings.length,1);
+  assert.equal(kb.getDependencyWarnings({text:'LED trak',lengthM:5.5}).warnings.length,0);
+  assert.equal(kb.normalizeUnit('metrov'),'m');
+});

@@ -1,5 +1,9 @@
 # HOUSETECH OPS / CloudOPS — intelligence continuation on beta_1.0
 
+## 2026-12-20 · Strokovna baza na beta_vAi
+
+- [x] [KB-01](KB.md) dopolnjene tehnične razlike, izrazi in preverjanje odvisnosti. Lokalni sandbox in ciljni testi uspešni.
+
 ## 2026-12-20 · STAB02 in LEG na beta_vAi
 
 Nadaljevanje od `aee6585` je po izbiri lastnika na veji `beta_vAi`. [Obnova in povrnitev](STAB02.md) ter [pregled LEG-01 do LEG-10](LEG-AUD.md) vključujeta rezultate testov, omejitve in odprte postopke pred produkcijo. Spodnji zapis opisuje predhodno izhodišče.

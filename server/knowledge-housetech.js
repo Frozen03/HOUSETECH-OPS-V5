@@ -35,7 +35,36 @@ function validate(data) {
     if (!model.id || ids.has(model.id)) throw new Error('Podvojen ali prazen model.');
     ids.add(model.id);
   }
-  for (const rule of data.incompatibilities || []) for (const id of [...(rule.left || []), ...(rule.right || [])]) if (!ids.has(id)) throw new Error('Nezdružljivost kaže na neznan model ' + id);
+  const ruleIds = new Set(), pairs = new Set();
+  for (const rule of [...data.incompatibilities, ...data.compatiblePairs, ...data.dependencies]) {
+    if (!rule.id || ruleIds.has(rule.id)) throw new Error('Podvojeno ali prazno pravilo.');
+    ruleIds.add(rule.id);
+    for (const key of ['left','right','requireAny','requireAlso','unless','neverAdd','modelTopics']) {
+      for (const id of rule[key] || []) if (!ids.has(id)) throw new Error('Pravilo kaže na neznan model ' + id);
+    }
+    for (const left of rule.left || []) for (const right of rule.right || []) {
+      const pair = [left,right].sort().join('|');
+      if (left === right || pairs.has(pair)) throw new Error('Podvojen ali protisloven par ' + pair);
+      pairs.add(pair);
+    }
+  }
+  modelIndex(data);
+}
+// A general product family is not evidence for a particular model or rating.
+function modelKey(value) {
+  return fold(value).replace(/(\d),(?=\d)/g, '$1.').replace(/(\d)\s+(?=(?:mp|mm|kw|v)\b)/g,'$1').replace(/\s+/g,' ');
+}
+function modelIndex(data) {
+  const index = new Map();
+  for (const family of data.families) for (const model of family.models) {
+    const record = freeze({...model, family: family.id, distinguish: family.distinguish || []});
+    for (const term of [model.id, model.name, ...(model.aliases || [])]) {
+      const key = modelKey(term);
+      if (!key || (index.has(key) && index.get(key).id !== model.id)) throw new Error('Dvoumna oznaka modela ' + key);
+      index.set(key, record);
+    }
+  }
+  return index;
 }
 function load(file = FILE) {
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -44,8 +73,7 @@ function load(file = FILE) {
   return freeze(parsed);
 }
 const knowledge = load();
-const models = [];
-for (const family of knowledge.families) for (const model of family.models) models.push({...model, family: family.id, distinguish: family.distinguish || []});
+const models = modelIndex(knowledge);
 
 function normalizeUnit(value) {
   const key = fold(value).replace(/²/g, '2').replace(/\s+/g, ' ');
@@ -61,34 +89,20 @@ function expandSynonyms(value) {
   const group = knowledge.synonyms.find(item => item.terms.some(term => fold(term).replace(/[^a-z0-9]+/g, '') === key) || fold(item.canonical).replace(/[^a-z0-9]+/g, '') === key);
   return group ? [...new Set([group.canonical, ...group.terms.map(term => fold(term).replace(/[^a-z0-9]+/g, ''))])] : [key];
 }
+const words = value => ' ' + fold(value).replace(/[^a-z0-9]+/g,' ').trim() + ' ';
 function classifyPhase(value) {
-  const text = fold(value);
-  if (!text) return null;
-  const ranked = [...knowledge.phases].sort((a, b) => Math.max(...b.terms.map(term => term.length)) - Math.max(...a.terms.map(term => term.length)));
-  const hits = ranked.filter(phase => phase.terms.some(term => text.includes(fold(term))));
-  if (!hits.length) return null;
-  const priority = ['commissioning', 'supply', 'installation', 'mounting'];
-  hits.sort((a, b) => priority.indexOf(a.id) - priority.indexOf(b.id));
-  return hits[0].id;
+  const text = words(value);
+  // Whole terms keep "servis", "montažni material" and embedded acronyms apart.
+  const hits = knowledge.phases.filter(phase => phase.terms.some(term => text.includes(words(term))));
+  return ['commissioning','installation','mounting','supply'].find(id => hits.some(hit => hit.id === id)) || null;
 }
 function resolveModel(value) {
-  if (!value || (typeof value !== 'string' && typeof value !== 'object')) return null;
-  if (typeof value === 'object') return value.id ? models.find(model => model.id === value.id) || null : null;
-  const key = fold(value);
-  if (!key) return null;
-  let best = null;
-  let bestLength = -1;
-  for (const model of models) {
-    const names = [model.id, model.name, ...(model.aliases || [])];
-    for (const name of names) {
-      const folded = fold(name);
-      if (!folded) continue;
-      if (folded === key || key.includes(folded)) {
-        if (folded.length > bestLength) { best = model; bestLength = folded.length; }
-      }
-    }
+  if (typeof value === 'string') return models.get(modelKey(value)) || null;
+  if (value && typeof value === 'object' && typeof value.id === 'string') {
+    const model = models.get(value.id);
+    if (model?.id === value.id) return model;
   }
-  return best;
+  return null;
 }
 function checkCompatibility(left, right) {
   try {
@@ -96,15 +110,15 @@ function checkCompatibility(left, right) {
     const b = resolveModel(right);
     if (!a || !b) return {ok: false, compatible: null, reason: 'Neznan model.'};
     if (a.id === b.id) return {ok: true, compatible: true, reason: ''};
-    for (const rule of knowledge.incompatibilities) {
+    for (const rule of [...knowledge.incompatibilities, ...knowledge.compatiblePairs]) {
       const pair = (rule.left.includes(a.id) && rule.right.includes(b.id)) || (rule.left.includes(b.id) && rule.right.includes(a.id));
-      if (pair) return {ok: true, compatible: false, reason: rule.reason, rule: rule.id};
+      if (pair) return {ok: true, compatible: knowledge.compatiblePairs.includes(rule), reason: rule.reason || '', rule: rule.id};
     }
     if (a.family === b.family) {
-      const diffs = (a.distinguish || []).filter(field => String(a.attrs?.[field]) !== String(b.attrs?.[field]));
+      const diffs = (a.distinguish || []).filter(field => a.attrs?.[field] != null && b.attrs?.[field] != null && a.attrs[field] !== b.attrs[field]);
       if (diffs.length) return {ok: true, compatible: false, reason: 'Podobna modela nista zamenljiva (' + diffs.join(', ') + ').', rule: 'family'};
     }
-    return {ok: true, compatible: true, reason: ''};
+    return {ok: false, compatible: null, reason: 'Za ta par ni potrjenega pravila.'};
   } catch {
     return {ok: false, compatible: null, reason: 'Neveljaven vhod.'};
   }
@@ -115,17 +129,18 @@ function selectedIds(context) {
 }
 function getDependencyWarnings(input) {
   const context = typeof input === 'string' ? {text: input} : (input && typeof input === 'object' ? input : {});
-  const text = fold(context.text || '');
+  const text = words(context.text || '');
   const phase = context.phase || classifyPhase(text);
   const ids = new Set(selectedIds(context));
   const warnings = [];
   for (const rule of knowledge.dependencies) {
     if (rule.phase && rule.phase !== phase) continue;
-    if (rule.topics && !rule.topics.some(topic => text.includes(fold(topic)))) continue;
+    if (rule.topics && !rule.topics.some(topic => text.includes(topic === 'ev' ? words(topic) : ' ' + fold(topic))) &&
+        !rule.modelTopics?.some(id => ids.has(id))) continue;
     if (rule.requireAny && !rule.requireAny.some(id => ids.has(id))) continue;
     if (rule.requireAlso && !rule.requireAlso.some(id => ids.has(id))) continue;
     if (rule.unless && rule.unless.some(id => ids.has(id))) continue;
-    if (rule.requiresField && context[rule.requiresField]) continue;
+    if (rule.requiresField && Number.isFinite(context[rule.requiresField]) && context[rule.requiresField] > 0) continue;
     warnings.push({id: rule.id, warning: rule.warning});
   }
   return {phase, warnings, additions: [], autoAdd: false};
