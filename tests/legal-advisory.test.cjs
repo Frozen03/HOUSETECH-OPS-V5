@@ -491,6 +491,11 @@ test('analysis routes attach read-only legalAdvisory without dropping existing f
     assert.match(interpreted.data.legalAdvisory.source, /https:\/\/pisrs\.si\//);
     assert.equal(interpreted.data.legalAdvisory.ruleVersion, 'SI-2026');
 
+    const plan = await call('/document-plan',{type:'proforma',text:'2 kos montaža vtičnic',date:DATE});
+    assert.equal(plan.status,200);
+    assert.ok(plan.data.legalAdvisory.citations[0].excerpt.includes('22 %'));
+    const unknown = await call('/document-plan',{type:'offer',text:'1 kabel',jurisdiction:'???',date:DATE});
+    assert.equal(unknown.data.legalAdvisory.requiresReview,true);
     const imported = await call('/documents/import', {});
     assert.equal(imported.status, 200, JSON.stringify(imported.data));
     assert.deepEqual(imported.data.items, []);
@@ -531,4 +536,15 @@ test('analysis routes attach read-only legalAdvisory without dropping existing f
     process.env.NODE_ENV = previous;
     fs.rmSync(dir, {recursive: true, force: true});
   }
+});
+
+test('LEG-05 bundled text is searchable, cited and cannot turn an uncertain import into an approval',()=>{
+  const results=advisory.searchOfficialSources({query:'delovne dni oziroma delovne ure',date:DATE});
+  assert.equal(results[0].ruleId,'SI-absence-2026');
+  assert.match(results[0].sourceUrl,/zavarovanec\.zzzs\.si/);
+  assert.equal(results[0].requiresReview,true);
+  const review=reviewWithLegal('received',receivedRow({currency:'USD'}),validDate);
+  assert.equal(review.requiresReview,true);
+  assert.ok(review.uncertainty);
+  assert.match(reviewWithLegal('received',receivedRow(),validDate).excerpt,/»davčno osnovo«/);
 });

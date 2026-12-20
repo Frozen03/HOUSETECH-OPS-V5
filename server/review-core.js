@@ -34,16 +34,17 @@ function review(kind,row,validDate){
  return issues;
 }
 function assertReview(kind,row,validDate){const issues=review(kind,row,validDate);if(issues.length)throw new Error(issues.map(i=>i.field+': '+i.message).join(' '));}
-const CONTEXT_FIELDS=['paymentReceivedDate','originalDocNumber','originalRuleVersion','customerVatId','fursStatus','propertyAddress','supplyType','customerCountry','isInvestor','isSubcontractor','permanentResidence','buildingType','areaM2','workType','materialSharePct'];
+const CONTEXT_FIELDS=['partOfConstruction','issuerStatus','paymentReceivedDate','originalDocNumber','originalRuleVersion','customerVatId','fursStatus','propertyAddress','supplyType','customerCountry','isInvestor','isSubcontractor','permanentResidence','buildingType','areaM2','workType','materialSharePct'];
 function ownRow(row,key){return row!==null&&typeof row==='object'&&Object.prototype.hasOwnProperty.call(row,key)?row[key]:undefined;}
 function legalOptionsFor(row,legalOptions){
  const extra=legalOptions!==null&&typeof legalOptions==='object'&&!Array.isArray(legalOptions)?legalOptions:{};
  const options={};
- ['jurisdiction','date','context','sourcesDir','sourcePath','netCents','rateBps'].forEach(key=>{
+ ['jurisdiction','taxJurisdiction','currency','language','date','context','sourcesDir','sourcePath','netCents','rateBps'].forEach(key=>{
   if(Object.prototype.hasOwnProperty.call(extra,key))options[key]=extra[key];
  });
  if(!Object.prototype.hasOwnProperty.call(options,'date')){const date=ownRow(row,'date');if(typeof date==='string')options.date=date;}
- if(!Object.prototype.hasOwnProperty.call(options,'jurisdiction')){const jurisdiction=ownRow(row,'jurisdiction');options.jurisdiction=typeof jurisdiction==='string'?jurisdiction:'SI';}
+ if(!Object.prototype.hasOwnProperty.call(options,'jurisdiction')){const jurisdiction=ownRow(row,'jurisdiction')??ownRow(row,'country');options.jurisdiction=jurisdiction===undefined?'SI':jurisdiction;}
+ for(const key of ['taxJurisdiction','currency','language'])if(!Object.hasOwn(options,key)&&ownRow(row,key)!==undefined)options[key]=row[key];
  if(!Object.prototype.hasOwnProperty.call(options,'context')){
   const context={};let any=false;
   if(row!==null&&typeof row==='object'){

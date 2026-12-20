@@ -118,9 +118,11 @@
     if(pzi&&!pziId)return api.toast('Izberi PZI.',true);
     if(!pzi&&!text.trim())return api.toast(source==='photo'?'Najprej preberi fotografijo in preveri besedilo.':'Vnesi spisek del.',true);
     planRunning=true;$('builderPlanBuild').disabled=true;$('builderPlanProgress').textContent='Pripravljam načrtovane postavke …';
-    try{const result=await api.fetchJSON('/finance/v5/document-plan',{method:'POST',body:{type,...pzi?{pziId}:{text}}});
+    try{const result=await api.fetchJSON('/finance/v5/document-plan',{method:'POST',body:{type,date:$('docDate')?.value,...pzi?{pziId}:{text}}});
      if(revision!==generation||mode()!=='auto'||source!==$('builderPlanSource').value||(pzi?pziId!==$('builderPlanPzi').value:text!==$(textField).value))return;
      api.apply({preparationQuestions:result.questions||[],items:result.items.map(i=>i.type==='section'?{...i,desc:i.description,name:i.description}:{...i,desc:i.description,refKind:i.kind==='MATERIAL'?'material':'service',refId:i.refId||i.catalogId||'',discount:0,vat:null}),...result.projectId?{projectId:result.projectId}:{}});$('builderPlanProgress').textContent=(result.questions||[]).join(' ')||'Načrtovane postavke so pripravljene za pregled.';
+     const advice=result.legalAdvisory;
+     if(advice)$('builderPlanProgress').textContent+=' '+[advice.uncertainty,advice.excerpt,advice.source].filter(Boolean).join(' ');
     }catch(e){$('builderPlanProgress').textContent=e.message;api.toast(e.message,true);}finally{planRunning=false;$('builderPlanBuild').disabled=false;}
    };
    document.querySelectorAll('[name="documentMode"]').forEach(r=>r.onchange=()=>{api.setMode(mode());});

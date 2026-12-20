@@ -148,6 +148,19 @@
   }else if(result.legalText){
     addLine(host, 'p', result.legalText, 'legal-clause');
   }
+  const advice=result.advisory;
+  if(advice?.uncertainty)addLine(host,'p',advice.uncertainty,'legal-label');
+  for(const citation of advice?.citations||[]){
+    const detail=addLine(host,'details','','legal-clause');
+    addLine(detail,'summary',citation.article);
+    addLine(detail,'p',citation.excerpt);
+    if(/^https:\/\//.test(citation.sourceUrl)){
+      const link=addLine(detail,'a','Odpri uradni vir');
+      link.href=citation.sourceUrl;
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+    }
+  }
   const rates=Array.isArray(result.totalsByRate)?result.totalsByRate:[];
   if(rates.length){
     addLine(host, 'p', 'Zneski po stopnjah', 'legal-label');

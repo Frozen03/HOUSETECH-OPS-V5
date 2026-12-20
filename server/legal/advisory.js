@@ -353,7 +353,11 @@ function loadLocalExcerpts(root) {
   return excerpts;
 }
 
+// The bundled files change only through a versioned deployment. Explicit
+// source directories are never cached or read from request parameters.
+const localIndex = loadLocalExcerpts(openSources().root);
 function collectExcerpts(sourcesDir, sourcePath) {
+  if (sourcesDir === undefined && sourcePath === undefined) return {ok:true, excerpts:localIndex};
   const opened = openSources(sourcesDir);
   if (!opened.ok) return opened;
   const excerpts = loadLocalExcerpts(opened.root);
@@ -422,10 +426,10 @@ function inForce(rule, date) {
   return true;
 }
 
-function matchesQuery(rule, query) {
+function matchesQuery(rule, query, excerpts) {
   if (!query) return true;
   const folded = fold(query);
-  const blob = fold([rule.id, rule.topic, rule.article, rule.summary, rule.clauseText].join('\n'));
+  const blob = fold([rule.id, rule.topic, rule.article, rule.summary, rule.clauseText, excerpts.get(rule.id)].join('\n'));
   if (blob.includes(folded)) return true;
   if ((folded === 'credit-note' || folded === 'credit_note') && rule.topic === 'credit-note') return true;
   if (folded === '76.a' || folded === '76a') return blob.includes('76.a') || blob.includes('76a');
@@ -493,7 +497,7 @@ function searchOfficialSources(input) {
   for (let i = 0; i < rules.length; i++) {
     const rule = rules[i];
     if (topicSet && !topicSet.has(rule.topic)) continue;
-    if (!matchesQuery(rule, text)) continue;
+    if (!matchesQuery(rule, text, collected.excerpts)) continue;
     matches.push(rule);
   }
   if (matches.length === 0) return deepFreeze([]);
@@ -657,7 +661,8 @@ function legalContext(kind, options) {
   } else {
     primary = singleResolved(resolved);
   }
-  const canIssue = issuanceAllowed(kind, resolved, evaluated);
+  const evidenceMissing = !!primary && own(settings, 'sourcesDir') === undefined && !collected.excerpts.has(primary.id);
+  const canIssue = issuanceAllowed(kind, resolved, evaluated) && !evidenceMissing;
   const citations = [];
   const sources = [];
   function pushRule(rule) {
@@ -687,7 +692,7 @@ function legalContext(kind, options) {
       ruleVersion: RULE_VERSION
     });
   }
-  const uncertainty = explainFailure(kind, resolved, evaluated, primary);
+  const uncertainty = evidenceMissing && primary.status === 'approved' ? PATH_MISSING : explainFailure(kind, resolved, evaluated, primary);
   const lead = citations[0];
   return closedContext(uncertainty, {
     source: lead ? lead.source : null,

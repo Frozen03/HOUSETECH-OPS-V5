@@ -16,9 +16,10 @@ module.exports=function installV5(app,c){
  const save=()=>c.writeJSON(file,space),wrap=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){res.status(400).json({error:e.message});}};
  function legalCallOptions(body,profile){
   const options={jurisdiction:'SI'};
+  for(const key of ['taxJurisdiction','currency','language','context'])if(Object.hasOwn(body||{},key))options[key]=body[key];
   const country=profile&&typeof profile.country==='string'?profile.country:(body&&typeof body.country==='string'?body.country:'');
-  if(/^[A-Z]{2}$/.test(country))options.jurisdiction=country;
-  if(body&&typeof body.jurisdiction==='string'&&/^[A-Z]{2}$/.test(body.jurisdiction))options.jurisdiction=body.jurisdiction;
+  if(country)options.jurisdiction=country;
+  if(Object.hasOwn(body||{},'jurisdiction'))options.jurisdiction=country&&country!==body.jurisdiction?'XX':body.jurisdiction;
   if(body&&typeof body.date==='string')options.date=body.date;
   return options;
  }
@@ -142,7 +143,7 @@ module.exports=function installV5(app,c){
    const proposed=intelligence.analyze('document-plan',{text},{catalog:context().catalog,materials:c.materials(),confirmedRules:space.confirmedAliases});const plan=proposed.result;items=plan.items;planQuestions=plan.questions;analysis=proposed.analysis;
   }
   if(!items.length)throw new Error('V izbranem popisu ni postavk.');
-  res.json({type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,...(analysis?{analysis}:{}),questions:[...new Set([...planQuestions,...(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null))?['Dopolni manjkajoče načrtovane količine in cene.']:[])])]});
+  res.json({legalAdvisory:safeLegal('proforma',req.body,req.body.taxProfile),type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,...(analysis?{analysis}:{}),questions:[...new Set([...planQuestions,...(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null))?['Dopolni manjkajoče načrtovane količine in cene.']:[])])]});
  }));
  router.post('/document-prepare',c.upload.array('files',5),(req,res)=>{
   for(const f of req.files||[])try{fs.unlinkSync(f.path);}catch{}

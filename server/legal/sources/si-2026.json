@@ -1,0 +1,18 @@
+[
+  {"ruleId":"SI-vat-rates-2026","excerpt":"»po splošni stopnji 22%« · Povzetek 41. člena za običajno dobavo v Sloveniji je 22 %."},
+  {"ruleId":"SI-vat-reduced-95-social-2026","excerpt":"»seštevek površine bivalnih prostorov« · Pri presoji 9,5 % preveri uporabno površino in pogoje 54. člena."},
+  {"ruleId":"SI-vat-reduced-95-private-2026","excerpt":"»presega 50% celotne vrednosti opravljene storitve brez DDV« · Povzetek za 9,5 % pri obnovi zasebnega stanovanja izven socialne politike."},
+  {"ruleId":"SI-vat-5-locked-2026","excerpt":"»iz Priloge IV« · Za elektroinštalacije ostaja 5 % zaklenjenih."},
+  {"ruleId":"SI-reverse-charge-76a-2026","excerpt":"»gradbena dela« · Pri 76.a členu preveri povezavo z nepremičnino ter status obeh strank."},
+  {"ruleId":"SI-rounding-139-2026","excerpt":"»obdavčene z enako stopnjo DDV« · Aplikacija združi osnove pred izračunom DDV."},
+  {"ruleId":"SI-invoice-fields-82-2026","excerpt":"»davčno osnovo« · Povzetek 82. člena vključuje razčlenitev po stopnjah in podlago za oprostitev."},
+  {"ruleId":"SI-advance-33-2026","excerpt":"»na dan prejema plačila« · Pri predplačilu preveri še posebna pravila 33.a člena."},
+  {"ruleId":"SI-credit-note-39-2026","excerpt":"»pisno obvesti kupca« · Dobropis zahteva pregled izvirne dobave in pogojev 39. člena."},
+  {"ruleId":"SI-small-business-94-2026","excerpt":"»letnega prometa na ozemlju Slovenije« · Pred uporabo oprostitve po 94. členu preveri obdobje in status zavezanca."},
+  {"ruleId":"SI-retention-86-2026","excerpt":"Povzetek 86. člena · Pri hrambi loči račune za nepremičnine od drugih računov."},
+  {"ruleId":"SI-fiscal-2026","excerpt":"»plačila s plačilno ali kreditno kartico« · Preveri način plačila in obveznost potrjevanja."},
+  {"ruleId":"SI-interest-basis-2026","excerpt":"Povzetek ZPOMZO-1 · Preveri objavo letne mere za ustrezno polletje."},
+  {"ruleId":"SI-pay-slip-2026","excerpt":"»do konca plačilnega dne izdati pisni obračun« · Preveri vse postavke pisnega obračuna."},
+  {"ruleId":"SI-rek-o-2026","excerpt":"»na dan izplačila dohodkov« · Preveri oddajo obrazca REK-O."},
+  {"ruleId":"SI-absence-2026","excerpt":"»za delovne dni oziroma delovne ure« · Pri bolniški preveri urnik, razlog in breme nadomestila."}
+]

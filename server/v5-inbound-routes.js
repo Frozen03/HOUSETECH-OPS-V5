@@ -7,7 +7,7 @@ async function fileDigest(file){
 }
 const invoiceKey=row=>[row.vatId?String(row.vatId).replace(/\s/g,'').replace(/^si/i,'').toLowerCase():String(row.supplier||'').replace(/[^a-z0-9čšž]/gi,'').toLowerCase(),String(row.no||'').replace(/\s/g,'').toLowerCase(),row.date].join('|');
 const folderPurpose=require('./folder-purpose');
-const {assertReview}=require('./review-core');
+const {assertReview,reviewWithLegal}=require('./review-core');
 const intelligence=require('./intelligence-core');
 const {cleanDraft}=require('./import-review-draft');
 const zip=require('./bounded-zip'),issued=require('./issued-document-import'),sales=require('./issued-sales-learning');
@@ -18,7 +18,7 @@ module.exports=function(app,c){
  c.drive?.setConnectedFolders?.(()=>space.folders,save);
  // Preserve all existing originals; no deletion or migration on service startup.
  function cleanupStaged(files){for(const f of files){const target=path.resolve(f);if(!target.startsWith(path.resolve(dir)+path.sep)||!/^[-a-f0-9]{36}\.(pdf|xlsx|xls|csv)$/i.test(path.basename(target)))continue;try{if(fs.lstatSync(target).isFile()&&!space.batches.some(b=>b.rows.some(r=>!r.applied&&r.localFile===target)))fs.unlinkSync(target);}catch{}}}
- const publicBatch=(b,email)=>({id:b.id,purpose:b.purpose,relatedBatchIds:b.purpose==='issued-documents'?(b.relatedBatchIds||[]):[],createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>({...r,hasOriginal:Boolean(uploadedOriginal)})),draft:(b.drafts||[]).find(d=>d.by===email)||null});
+ const publicBatch=(b,email)=>({id:b.id,purpose:b.purpose,relatedBatchIds:b.purpose==='issued-documents'?(b.relatedBatchIds||[]):[],createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>({...r,hasOriginal:Boolean(uploadedOriginal),...(b.purpose==='received'?{legalReview:reviewWithLegal('received',r,validDate)}:{})})),draft:(b.drafts||[]).find(d=>d.by===email)||null});
  const localDir=path.join(c.dataDir,'inbound-originals');fs.mkdirSync(localDir,{recursive:true});
  const sourcePath=id=>{if(typeof id!=='string'||!/^[-a-f0-9]{36}\.pdf$/.test(id))throw new Error('Neveljavna povezava do izvirnika.');return path.join(localDir,id);};
  const localUpload=require('multer')({dest:os.tmpdir(),limits:{fileSize:zip.LIMITS.archive,files:1,fields:4,fieldSize:1000,parts:5}}).single('file');
