@@ -14,6 +14,7 @@ async function analyze(file,fallback){
  }
  if(ext==='.pdf'){const parsed=require('./bank-dh-pdf').parse(await require('./pdf-layout').read(file));return bank.collect(parsed.transactions,parsed.accounts,file.originalname,fallback);}
  if(!require('./upload-policy.cjs').checkUpload(file).ok)throw new Error('Vsebina datoteke ne ustreza formatu izpiska.');
+ if(ext==='.xlsx')await require('./import-files').workbook(file);
  const imports=require('./import-core'),transactions=ext==='.csv'?imports.csvTransactions(fs.readFileSync(file.path,'utf8')):imports.spreadsheetTransactions(file);
  return bank.collect(transactions,[],file.originalname,fallback);
 }

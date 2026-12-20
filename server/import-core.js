@@ -64,7 +64,11 @@ function csvTransactions(text) {
     try{return normalizeTx(x);}catch(e){throw new Error(`Vrstica ${i+2}: ${e.message}`);}
   }).filter(Boolean);
 }
-function workbook(file) { return XLSX.readFile(file.path,{cellDates:true}); }
+function workbook(file) {
+ const book=XLSX.readFile(file.path,{cellDates:true,sheetRows:20001});
+ for(const name of book.SheetNames)require('./import-files').checkRange(book.Sheets[name]);
+ return book;
+}
 function spreadsheetTransactions(file) {
   const w=workbook(file),result=[];
   for(const name of w.SheetNames){const rows=XLSX.utils.sheet_to_json(w.Sheets[name],{header:1,defval:'',raw:true});if(!rows.length)continue;
@@ -78,7 +82,7 @@ async function documentText(f){
   const ext=path.extname(f.originalname).toLowerCase();
   if(ext==='.pdf')return require('./pdf-layout').text(f);
   if(ext==='.csv')return fs.readFileSync(f.path,'utf8');
-  if(ext==='.xls'||ext==='.xlsx'){const w=workbook(f);return w.SheetNames.map(n=>n+'\n'+XLSX.utils.sheet_to_csv(w.Sheets[n])).join('\n');}
+  if(ext==='.xls'||ext==='.xlsx'){if(ext==='.xlsx')await require('./import-files').workbook(f);const w=workbook(f);return w.SheetNames.map(n=>n+'\n'+XLSX.utils.sheet_to_csv(w.Sheets[n])).join('\n');}
   throw new Error('Nepodprt format dokumenta.');
 }
 function objectSchema(fields){const properties={};for(const [k,type]of Object.entries(fields))properties[k]=Array.isArray(type)?{type:'string',enum:type}:{type};return {type:'object',properties,required:Object.keys(properties),additionalProperties:false};}

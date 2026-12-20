@@ -6,6 +6,7 @@ async function fileDigest(file){
  return hash.digest('hex');
 }
 const invoiceKey=row=>[row.vatId?String(row.vatId).replace(/\s/g,'').replace(/^si/i,'').toLowerCase():String(row.supplier||'').replace(/[^a-z0-9čšž]/gi,'').toLowerCase(),String(row.no||'').replace(/\s/g,'').toLowerCase(),row.date].join('|');
+const importFiles=require('./import-files');
 const folderPurpose=require('./folder-purpose');
 const {assertReview,reviewWithLegal}=require('./review-core');
 const intelligence=require('./intelligence-core');
@@ -25,7 +26,7 @@ module.exports=function(app,c){
  function cleanupStaged(files){for(const f of files){const target=path.resolve(f);if(!target.startsWith(path.resolve(dir)+path.sep)||!/^[-a-f0-9]{36}\.(pdf|xlsx|xls|csv)$/i.test(path.basename(target)))continue;try{if(fs.lstatSync(target).isFile()&&!space.batches.some(b=>b.rows.some(r=>!r.applied&&r.localFile===target)))fs.unlinkSync(target);}catch{}}}
  const publicBatch=(b,email)=>({id:b.id,analysis:intelligence.importReview(b),purpose:b.purpose,relatedBatchIds:b.purpose==='issued-documents'?(b.relatedBatchIds||[]):[],createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>({...r,reviewIssues:require('./review-core').review(b.purpose,r,validDate),hasOriginal:Boolean(uploadedOriginal),...(b.purpose==='received'?{legalReview:reviewWithLegal('received',r,validDate)}:{})})),draft:(b.drafts||[]).find(d=>d.by===email)||null});
  const localDir=path.join(c.dataDir,'inbound-originals');fs.mkdirSync(localDir,{recursive:true});
- const sourcePath=id=>{if(typeof id!=='string'||!/^[-a-f0-9]{36}\.pdf$/.test(id))throw new Error('Neveljavna povezava do izvirnika.');return path.join(localDir,id);};
+ const sourcePath=id=>{if(typeof id!=='string'||!/^[-a-f0-9]{36}\.(pdf|xml)$/.test(id))throw new Error('Neveljavna povezava do izvirnika.');return path.join(localDir,id);};
  const localUpload=require('multer')({dest:os.tmpdir(),limits:{fileSize:zip.LIMITS.archive,files:1,fields:4,fieldSize:1000,parts:5}}).single('file');
  let localBusy=false;
 
@@ -42,7 +43,7 @@ module.exports=function(app,c){
   if(!row?.uploadedOriginal||sales.purchaseBatch(batch))return res.sendStatus(404);
   const local=sourcePath(row.uploadedOriginal),published=path.join(c.dataDir,'uploads','finance-received',row.uploadedOriginal);
   const target=[local,published].find(f=>fs.existsSync(f)&&fs.lstatSync(f).isFile());if(!target)return res.sendStatus(404);
-  res.set('Cache-Control','no-store').type('application/pdf').attachment(path.basename(row.sourceFile||'racun.pdf')).sendFile(target);
+  res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff').type(target.endsWith('.xml')?'application/xml':'application/pdf').attachment(path.basename(row.sourceFile||'racun.pdf')).sendFile(target);
  }));
  router.post('/folders',wrap(async(req,res)=>{
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
@@ -75,7 +76,7 @@ module.exports=function(app,c){
  async function stage(files,purpose,useAI,email){
   const retained=[];
   async function retain(f){
-   const id=crypto.randomUUID()+'.pdf',target=sourcePath(id);
+   const id=crypto.randomUUID()+path.extname(f.originalname).toLowerCase(),target=sourcePath(id);
    try{
     await fs.promises.copyFile(f.path,target,fs.constants.COPYFILE_EXCL);
     retained.push(target);
@@ -142,11 +143,16 @@ module.exports=function(app,c){
    if(!upload)throw new Error('Izberi datoteko.');
    if(localBusy)throw new Error('Drug uvoz še poteka. Poskusi čez trenutek.');localBusy=true;ownsBusy=true;
    const purpose=String(req.body.purpose||'');if(!['received','catalog','issued-documents','customers'].includes(purpose))throw new Error('Izberi namen uvoza.');
-   const allowed=['received','issued-documents'].includes(purpose)?['.pdf']:purpose==='customers'?['.xlsx','.xls','.csv']:['.pdf','.csv'];
+   const allowed=importFiles.allowed[purpose];
    const ext=path.extname(upload.originalname).toLowerCase();
    if(ext==='.zip'){temp=fs.mkdtempSync(path.join(os.tmpdir(),'ht-import-'));files=await zip.unpack(upload,temp,allowed);}
    else{if(!allowed.includes(ext)||upload.size>zip.LIMITS.entry)throw new Error('Nepodprta ali prevelika datoteka (največ 8 MB).');files=[upload];}
-   for(const f of files){const original=String(f.originalname);if(path.extname(original).toLowerCase()==='.pdf'){const fd=fs.openSync(f.path,'r');try{const head=Buffer.alloc(5);fs.readSync(fd,head,0,5,0);if(head.toString()!=='%PDF-')throw new Error('Datoteka ni PDF: '+original);}finally{fs.closeSync(fd);}}else if(!require('./upload-policy.cjs').checkUpload(f).ok)throw new Error('Neveljaven tip: '+original);f.localUpload=true;}
+   let total=0;
+   for(const f of files){
+    total+=await importFiles.inspect(f,purpose);
+    if(total>zip.LIMITS.total)throw new Error('Razpakirane datoteke presegajo 24 MB.');
+    f.localUpload=true;f.workbookChecked=true;
+   }
    const result=await stage(files,purpose,false,req.user.email);res.json(result);
   }finally{/* Retained original PDFs are never removed by import cleanup. Only temporary upload files are cleaned. */if(temp)fs.rmSync(temp,{recursive:true,force:true});if(upload)try{fs.unlinkSync(upload.path);}catch{}if(ownsBusy)localBusy=false;}
  }));

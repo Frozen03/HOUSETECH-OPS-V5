@@ -47,7 +47,7 @@ async function directory(fd,allowed){
   if(ln!==nl||data+packed>start||!(await read(lo+30,ln)).equals(raw)||(!(flags&8)&&(local.readUInt32LE(14)!==crc||local.readUInt32LE(18)!==packed||local.readUInt32LE(22)!==bytes)))fail('neskladna velikost ali ime zapisa.');
   if(ranges.some(([a,z])=>lo<z&&data+packed>a))fail('prekrivanje zapisov.');ranges.push([lo,data+packed]);
   if(name.endsWith('/')){if(bytes||packed||method!==0)fail('neveljaven imenik.');continue;}
-  const ext=path.extname(name).toLowerCase();
+  const ext=path.basename(name)==='.rels'?'.rels':path.extname(name).toLowerCase();
   if(!allowed.includes(ext))fail('nepodprt tip: '+name);
   if(!bytes||!packed||(method===0&&bytes!==packed)||bytes>LIMITS.entry||total+bytes>LIMITS.total||bytes>Math.max(1,packed)*LIMITS.ratio)fail('presežena razpakirana velikost.');
   total+=bytes;entries.push({name,ext,method,crc,packed,bytes,data});

@@ -4,9 +4,12 @@ function kind(name){return /monta|vezav|vrtan|izved|merit|program|priklop|nastav
 async function extract(file){
  const ext=path.extname(file.originalname||file.path).toLowerCase(),rows=[];
  if(['.xlsx','.xls','.csv'].includes(ext)){
-  const wb=XLSX.readFile(file.path,{cellDates:true});
+  if(ext==='.xlsx'&&!file.workbookChecked)await require('./import-files').workbook(file);
+  const wb=XLSX.readFile(file.path,{cellDates:true,sheetRows:20001});
+
   for(const sheetName of wb.SheetNames){
    if(/strank/i.test(sheetName))continue;
+   require("./import-files").checkRange(wb.Sheets[sheetName]);
    const matrix=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{header:1,defval:''});let cols;
    for(let i=0;i<matrix.length;i++){
     const row=matrix[i],h=row.map(core.norm);
