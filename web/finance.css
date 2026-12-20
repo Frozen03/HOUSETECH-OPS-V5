@@ -220,9 +220,9 @@ body.finance-pro.auto-theme:not(.dark-mode) :is(.panel,.kpi,.gate-card,.modal-ca
 #view-planning small,#view-payroll td small{display:block;color:var(--muted);margin-top:.3rem}#view-planning .filters{gap:1rem;margin-top:1rem;align-items:end}#view-planning .field{display:flex;flex-direction:column;gap:.4rem}#v5Locations [data-find-address]{margin-top:.4rem}#payrollBody select{min-width:105px}#payrollBody td:first-child{min-width:150px;overflow-wrap:anywhere}#payrollBody td:nth-child(6){min-width:125px}#payrollBody td:nth-child(7){min-width:155px}
 
 .document-step>.field{max-width:440px}.document-step h2{margin-top:.4rem}
-.document-modes{border:0;padding:0;margin:1rem 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;min-width:0}
+.document-modes{border:0;padding:0;margin:1rem 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;min-width:0}
 .document-modes legend{font-weight:600;margin-bottom:.7rem}.document-modes label{display:flex;align-items:flex-start;gap:.65rem;border:1px solid var(--border);padding:1rem;border-radius:12px;cursor:pointer;min-width:0}
-.document-modes label:has(input:checked){border-color:var(--primary,#2563eb);box-shadow:inset 0 0 0 1px var(--primary,#2563eb)}.document-modes input{width:auto;flex:0 0 auto;margin-top:.2rem}.document-modes small{display:block;color:var(--muted);margin-top:.4rem;line-height:1.45}
+.document-modes label:has(input:checked){border-color:var(--primary,#2563eb);box-shadow:inset 0 0 0 1px var(--primary,#2563eb)}.document-modes input[type="radio"]{appearance:auto;-webkit-appearance:radio;width:14px;height:14px;min-width:14px;min-height:14px;flex:0 0 14px;padding:0;margin:.2rem 0 0;border:0;border-radius:50%;background:none;box-shadow:none;accent-color:var(--primary,#2563eb)}.document-modes input[type="radio"]:focus-visible{outline:2px solid var(--primary,#2563eb);outline-offset:3px}.document-modes small{display:block;color:var(--muted);margin-top:.4rem;line-height:1.45}
 .document-extra{margin:1rem 0}.document-extra summary{cursor:pointer;font-weight:600;margin-bottom:.7rem}#builderAI .field{margin-bottom:1rem}#builderAIQuestions{white-space:pre-line}#builderSourceDocument>.field{max-width:520px;margin:1rem 0}#builderStep2 .builder-layout{margin-top:1rem}
 #builderEditor,#builderEditor>*{min-width:0;max-width:100%}#builderPlanPreparation .field{margin-bottom:1rem}#builderPlanPreparation textarea{max-width:100%}
 #builderEditor{grid-template-columns:minmax(0,1fr)}
@@ -268,6 +268,12 @@ body.dark-mode .sheet{background:var(--card);color:var(--text)}
 .sheet-section td{background:var(--panel);font-weight:800}
 .sheet-subtotal td{color:var(--muted);font-size:.82rem}
 .sheet-note{margin:.45rem 0 0;font-size:.82rem}
+.sheet-swaps{margin-top:.4rem}
+.sheet-swap-title{margin:.85rem 0 .3rem;font-size:.95rem;font-weight:800}
+.sheet-swap{width:100%;border-collapse:collapse;margin:0 0 .7rem}
+.sheet-swap th,.sheet-swap td{border-bottom:1px solid var(--border);padding:.28rem .3rem;font-size:.78rem;vertical-align:top;overflow-wrap:anywhere}
+.sheet-swap th.num,.sheet-swap td.num{text-align:right}
+.sheet-swap td.num{white-space:nowrap}
 .sheet-qr{width:72px;height:72px;border:1px dashed #64748b;display:flex;align-items:center;justify-content:center;font-size:.72rem;color:#64748b}
 .price-missing td{background:transparent;color:var(--text)}
 .nav-more{margin-top:.4rem}
@@ -497,3 +503,139 @@ body.dark-mode .sidebar .nav-btn.active,body.dark-mode .sidebar .nav-sub-btn.act
 /* Hide the sidebar scrollbar while preserving native scrolling. */
 .sidebar { scrollbar-width: none; -ms-overflow-style: none; }
 .sidebar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Full-screen-size preview fallback for drafts and blocked popups. */
+#pdfPreviewDialog{box-sizing:border-box;width:96vw;max-width:96vw;max-height:96dvh;margin:auto;overflow:auto}
+#pdfPreviewDialog .pdf-frame{display:block;width:100%;height:84dvh;min-height:240px;border:0}
+
+/* Hover explanations for confirmation and VAT controls. */
+.tip-host{position:relative}
+.tip-badge{display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;min-height:1.15rem;margin-left:.35rem;padding:0;border-radius:999px;border:1px solid #94a3b8;background:#f8fafc;color:#334155;font-size:.72rem;font-weight:800;line-height:1;cursor:help;vertical-align:middle}
+.tip-host:focus-within .tip-badge{outline:2px solid var(--primary);outline-offset:2px}
+.tip-popover{position:fixed;z-index:4000;inset:auto;margin:0;max-width:min(22rem,calc(100vw - 16px));padding:.7rem .8rem;border:1px solid #cbd5e1;border-radius:.75rem;background:#fff;color:#171512;box-shadow:0 12px 32px rgba(15,23,42,.16);font-size:.84rem;font-weight:500;line-height:1.45}
+.tip-popover[hidden]{display:none}
+body.dark-mode .tip-badge{background:#1f2937;color:#e5e7eb;border-color:#4b5563}
+body.dark-mode .tip-popover{background:#111827;color:#e5e7eb;border-color:#4b5563;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+
+.legal-check{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:.75rem;padding:.85rem 1rem;margin:.7rem 0}
+.legal-check.blocked{border-color:var(--danger)}
+.legal-check h3{margin:0 0 .35rem;font-size:1rem}
+.legal-check ul{margin:.15rem 0 .55rem;padding-left:1.15rem}
+.legal-check .legal-label{margin:.35rem 0 .1rem;font-size:.78rem;font-weight:800;color:var(--muted)}
+.legal-check .legal-clause{color:var(--text);font-size:.84rem;white-space:pre-wrap}
+.housing-facts{border:1px solid var(--border);border-radius:.75rem;padding:.7rem .8rem;margin:.6rem 0;display:grid;gap:.45rem}
+body.dark-mode .legal-check,body.dark-mode .housing-facts{background:#111827;color:#e5e7eb;border-color:#374151}
+body.dark-mode .legal-check .legal-clause,body.dark-mode .legal-check h3{color:#e5e7eb}
+
+/* Equal-sized received-document actions and a full-width document list. */
+.received-actions,.doc-actions{white-space:normal;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:.45rem}
+.received-actions .btn,.received-actions .icon-btn{min-height:42px}
+.received-delete{color:var(--danger);background:transparent}
+.received-delete:hover{border-color:var(--danger)}
+@media(max-width:1100px){
+ .app-shell,.app-shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr);width:100%;max-width:100%}
+ .main,.sidebar,.view,.panel{min-width:0;max-width:100%;box-sizing:border-box}
+}
+@media(max-width:760px){
+ #view-docs,#savedDocumentsPanel,#importArchive,#savedDocumentsPanel .docs-toolbar,#savedDocumentsPanel .docs-search{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+ #savedDocumentsPanel .docs-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem}
+ #savedDocumentsPanel .docs-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:.4rem}
+ #savedDocumentsPanel .docs-filters select{width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
+ #docFilterCustomer,#docFilterProject{grid-column:1/-1}
+ #savedDocumentsPanel .table-wrap{overflow:visible;max-height:none;width:100%}
+ #savedDocumentsPanel .data-table,#savedDocumentsPanel tbody{display:block;width:100%;min-width:0}
+ #savedDocumentsPanel thead{display:none}
+ #savedDocumentsPanel tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:.45rem .65rem;padding:1rem .75rem;margin:.5rem 0;border:1px solid var(--border);border-radius:12px;width:100%;box-sizing:border-box}
+ #savedDocumentsPanel tbody td{display:block;width:auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:break-word;word-break:normal;padding:0;border:0;text-align:left}
+ #docsBody td:nth-child(3){grid-row:1;grid-column:1}#docsBody td:nth-child(7){grid-row:1;grid-column:2;text-align:right;white-space:nowrap}
+ #docsBody td:nth-child(4){grid-row:2;grid-column:1/-1}#docsBody td:nth-child(5){grid-row:3;grid-column:1/-1;color:var(--muted)}
+ #docsBody td:nth-child(1){grid-row:4;grid-column:1}#docsBody td:nth-child(6){grid-row:4;grid-column:2;text-align:right}
+ #docsBody td:nth-child(2){grid-row:5;grid-column:1/-1;text-align:left}
+ #docsBody td:nth-child(8){grid-row:6;grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.45rem;justify-content:flex-start;border-top:1px solid var(--border);padding-top:.6rem}
+ #docsBody td[colspan]{grid-row:1;grid-column:1/-1}
+ #docsBody td:nth-child(8) button{width:auto;min-width:40px;min-height:44px;flex:0 1 auto;white-space:normal;overflow-wrap:normal}
+ #docsBody td small{display:block;white-space:normal}
+}
+
+/* Settings and payroll archives: consistent cards with adaptive form grids. */
+.settings-layout{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:1rem}
+.settings-section{min-width:0;border:1px solid var(--border);border-radius:14px;padding:1rem;background:var(--panel)}
+.settings-section+.settings-section{margin-top:.65rem}
+.settings-layout>.settings-section+.settings-section{margin-top:0}
+.settings-section h3{margin:0 0 .85rem;font-size:1rem;font-weight:750}
+.settings-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem;align-items:start}
+.settings-fields .field{min-width:0;margin:0}
+.settings-fields .field.wide{grid-column:1/-1}
+.settings-fields input,.settings-fields select,.settings-fields textarea{min-width:0;width:100%;max-width:100%}
+.settings-fields input[type=checkbox]{width:1.2rem;height:1.2rem;min-height:1.2rem}
+#view-settings .panel-head{padding-bottom:.8rem;border-bottom:1px solid var(--border)}
+.payroll-settings-layout{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:1rem;align-items:start}
+.payroll-settings-main,.payroll-people{min-width:0}
+.payroll-people{position:sticky;top:1rem}
+.payroll-people h2{margin-bottom:1rem}
+.payroll-people input{width:100%;margin-bottom:.75rem}
+#mpPeople{display:grid;gap:.45rem;max-height:65vh;overflow:auto}
+.payroll-person{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name arrow" "role arrow";align-items:center;text-align:left;gap:.22rem .5rem;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:.7rem;cursor:pointer;min-width:0}
+.payroll-person b{grid-area:name;overflow-wrap:anywhere}.payroll-person small{grid-area:role;color:var(--muted)}.payroll-person i{grid-area:arrow;color:var(--muted)}
+.payroll-person.selected{border-color:var(--primary);box-shadow:inset 3px 0 0 var(--primary)}
+.payroll-entry{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.65fr) auto;gap:.35rem;margin:.5rem 0}
+.payroll-entry input{min-width:0;width:100%}
+.payroll-archive-toolbar{display:flex;align-items:flex-end;flex-wrap:wrap;gap:1rem;margin:1rem 0;padding:1rem;background:var(--panel);border:1px solid var(--border);border-radius:12px}
+.payroll-archive-toolbar form{display:flex;align-items:flex-end;flex-wrap:wrap;gap:.75rem;flex:1;min-width:0}
+.payroll-archive-toolbar .field{min-width:0;margin:0;max-width:100%}
+.payroll-document{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:.8rem;padding:.9rem;border:1px solid var(--border);border-radius:11px;margin:.5rem 0}
+.payroll-document>i{font-size:1.35rem;text-align:center;color:var(--primary)}
+.payroll-document small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.bank-account-row{flex-wrap:wrap;gap:.75rem}
+.bank-archived{padding:1rem;margin:1rem 0;border:1px solid var(--border);border-radius:12px}
+.bank-archived summary{cursor:pointer;font-weight:700}
+.sale-review-links{margin-bottom:1rem}.sale-review-links button{margin:.25rem .25rem .25rem 0}
+@media(max-width:1100px){.settings-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.payroll-settings-layout{grid-template-columns:minmax(0,1fr)}.payroll-people{position:static}#mpPeople{max-height:220px}.settings-fields{grid-template-columns:minmax(0,1fr)}.settings-section{padding:.8rem}.payroll-archive-toolbar,.payroll-archive-toolbar form{display:grid;grid-template-columns:minmax(0,1fr);width:100%}.payroll-document{grid-template-columns:30px minmax(0,1fr)}.payroll-document .btn{grid-column:2;justify-self:start}}
+
+/* Unified settlement and payroll settings */
+.settlement-description textarea{width:100%;min-width:12rem;resize:vertical;min-height:3.5rem;color:inherit;background:var(--field-bg,transparent);border:1px solid var(--border,rgba(150,160,180,.25));border-radius:8px;padding:.5rem}
+.settlement-monthly-row{display:grid;grid-template-columns:minmax(8rem,1fr) minmax(8rem,1fr) minmax(10rem,2fr) minmax(6rem,.6fr) auto;gap:.5rem;margin:.5rem 0}
+.payroll-override{border:1px solid var(--border,rgba(150,160,180,.2));border-radius:10px;padding:.75rem}
+.payroll-override>label:first-child{display:flex;gap:.5rem;align-items:center;font-size:.85rem}
+#settleResultActions{justify-content:flex-end;margin-top:.75rem}
+#pdRoot{margin-top:1rem}
+#pdFields[hidden],#pdRoot[hidden],.payroll-override [hidden],#mpEmployeeOvertime[hidden]{display:none!important}
+#pdResult{margin-top:1rem}
+@media(max-width:680px){.settlement-monthly-row{grid-template-columns:1fr 1fr}.settlement-monthly-row input[data-adjust-field="description"]{grid-column:1/-1}.settlement-description textarea{min-width:9rem}}
+
+/* Finance-wide search popup and local transaction filters */
+.finance-search-shell{position:relative;min-width:0}
+.finance-search-shell .finance-search{display:block}
+#financeSearchResults{position:absolute;z-index:100;right:0;top:calc(100% + .4rem);width:min(440px,calc(100vw - 32px));max-height:min(65vh,550px);overflow:auto;background:var(--panel,#17202d);color:var(--text,#e8edf7);border:1px solid var(--border,#384559);border-radius:12px;box-shadow:0 12px 30px #0005;padding:.5rem}
+#financeSearchResults[hidden]{display:none!important}
+.finance-search-summary,.finance-search-group{padding:.45rem .65rem;font-size:.8rem;color:var(--muted,#a9b5c8)}
+.finance-search-group{font-weight:700;border-top:1px solid var(--border,#384559);margin-top:.25rem}
+.finance-search-result{display:flex;flex-direction:column;align-items:flex-start;text-align:left;width:100%;padding:.55rem .65rem;border:0;border-radius:7px;background:transparent;color:inherit;gap:.2rem;cursor:pointer}
+.finance-search-result:hover,.finance-search-result:focus-visible{background:rgba(37,99,235,.21);outline:1px solid #2563eb}
+.finance-search-result small{white-space:normal;color:var(--muted,#a9b5c8)}
+.finance-search-highlight{outline:2px solid #4789fa;outline-offset:-2px;background:#2563eb20}
+.bank-known-balance{display:grid;gap:.15rem}.bank-filter-bar{margin:.75rem 0}.bank-filter-bar input{flex:1;min-width:160px}.bank-filter-bar select{width:auto}.bank-filter-bar span{white-space:nowrap}
+#mpMonthPreparation{margin-top:1rem}#mmFields[hidden]{display:none!important}
+#pziRows input{min-width:70px}#pziRows input[data-field="description"]{min-width:210px}
+@media(max-width:600px){.finance-search-shell{flex:1;min-width:0}.finance-search-shell .finance-search,.finance-search-shell input{min-width:0;width:100%}#financeSearchResults{left:0;right:auto;max-width:calc(100vw - 40px)}.bank-filter-bar select,.bank-filter-bar input{width:100%;flex:auto}}
+
+/* PDF export selection, independent of financial totals. */
+#internalSettlementMount {margin-top: 14px}
+#internalSettlementMount:empty{display:none}
+#internalSettlementMount #settleSourcePanel{padding:0;}
+.settle-pdf-options{min-width:0;margin:16px 0;padding:16px;border:1px solid var(--border);border-radius:12px}
+.settle-pdf-options legend{font-weight:700;padding:0 6px}
+.settle-pdf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.settle-pdf-grid label{display:flex;align-items:center;gap:8px;line-height:1.35}
+.settle-pdf-grid input[type="checkbox"]{width:18px;height:18px;flex-shrink:0;margin:0}
+.settle-pdf-options p{margin:12px 0 0}
+
+.document-items-table .kb-evidence{margin:.25rem 0 0;font-size:.78rem;line-height:1.45;overflow-wrap:anywhere;white-space:normal;text-align:left}
+.document-items-table .kb-evidence summary{cursor:pointer;opacity:.85}
+.document-items-table .kb-evidence[open]{padding:.4rem .55rem;border-inline-start:2px solid currentColor}
+.document-items-table .kb-evidence div{margin-top:.35rem}
+.document-items-table .kb-evidence ul{margin:.2rem 0 0;padding-inline-start:1.3rem}
+
+#advanceBreakdown>div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:4px 0}
+#advanceBreakdown .sheet-total{border-top:1px solid currentColor;font-weight:700}

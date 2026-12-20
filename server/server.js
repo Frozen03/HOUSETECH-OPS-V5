@@ -21,7 +21,7 @@ const testRole=require('./test-role');
 const teamPolicy=require('./team-access');
 const teamPlan=require('./team-plan');
 const {journalDay,workTimestamp,validDate}=require('./journal-date');
-const { contractor, noLeave, prepareJournalMaterials,materialPermissions } = require('./worker-policy');
+const { contractor, noLeave, prepareJournalMaterials,materialPermissions,inventoryPermission } = require('./worker-policy');
 const durable = require('./v5-storage');
 const thumbnails = require('./thumbnails');
 const app = express();
@@ -32,6 +32,8 @@ app.use(durable.middleware);
 // ---- config ----
 const PORT = process.env.PORT || 8787;
 const PRODUCTION=process.env.NODE_ENV==='production';
+const companyScope=require('./legal/company');
+const tokenScope=companyScope.current?{audience:'company:'+companyScope.current.companyId}:{};
 const JWT_SECRET = process.env.JWT_SECRET || "dev-secret";
 const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
 const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
@@ -65,11 +67,11 @@ app.use((req,res,next)=>{
     const hdr=req.headers.authorization||'';
     const token=hdr.startsWith('Bearer ')?hdr.slice(7):cookieToken(req,'housetech_session');
     if(!token) return next();
-    const payload=jwt.verify(token,JWT_SECRET,{algorithms:['HS256']});
+    const payload=jwt.verify(token,JWT_SECRET,{...tokenScope,algorithms:['HS256']});
     const current=users[payload.sub];
     if(!current||current.disabled||(payload.scope&&payload.scope!=='access')||(payload.ver||0)!==(current.authVersion||0)) return next();
     const user={email:payload.sub,roles:testRole.effective(current,payload.testRole)};
-    if(isTvOnly(user)&&!tvRequestAllowed(req)) return res.status(403).json({error:'TV_READ_ONLY'});
+    if(isTvOnly(user)&&!tvRequestAllowed(req)) return denyTv(req,res);
     next();
   }catch{next();}
 });
@@ -86,6 +88,7 @@ app.use('/workplan/month',(req,res,next)=>{const start=req.query.start||req.body
 const DATA_DIR = process.env.DATA_DIR || path.resolve(__dirname, "./data");
 const WEB_DIR  = process.env.WEB_DIR  || path.resolve(__dirname, "../web");
 
+companyScope.checkDirectory(DATA_DIR);
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(path.join(DATA_DIR, "uploads"), { recursive: true });
 // Sandbox is decided only from the environment and the data-store marker.
@@ -117,7 +120,11 @@ fs.mkdirSync(P.workplans,   { recursive: true });
 fs.mkdirSync(P.projUploads, { recursive: true });
 
 function readJSON(file, fallback) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } }
+const importTx=require('./import-transaction');
+if(durable.status().backend==='local-json')importTx.recover(DATA_DIR);
+let inboundWrites=null;
 function writeJSON(file, data) {
+  if(inboundWrites){inboundWrites.set(file,data);return;}
   durable.record(file,data);
   const temporary=file+'.'+crypto.randomBytes(6).toString('hex')+'.tmp';
   try{fs.writeFileSync(temporary,JSON.stringify(data,null,2));fs.renameSync(temporary,file);}finally{if(fs.existsSync(temporary))fs.unlinkSync(temporary);}
@@ -156,7 +163,7 @@ if (!GOOGLE_CLIENT_ID) console.warn("âš ď¸Ź GOOGLE_CLIENT_ID manjka â€�
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
 // ---- JWT/helperji ----
-function signJWT(email, roles) { return jwt.sign({ sub: email, roles: roles || [],scope:'access',ver:users[email]?.authVersion||0 }, JWT_SECRET, { expiresIn: "12h",algorithm:'HS256' }); }
+function signJWT(email, roles) { return jwt.sign({ sub: email, roles: roles || [],scope:'access',ver:users[email]?.authVersion||0 }, JWT_SECRET, { ...tokenScope, expiresIn: "12h",algorithm:'HS256' }); }
 function cookieToken(req,name){const part=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));return part?decodeURIComponent(part.slice(name.length+1)):null;}
 function setSessionCookie(res,token){res.cookie('housetech_session',token,{httpOnly:true,secure:PRODUCTION,sameSite:'lax',maxAge:12*60*60*1000,path:'/'});}
 require('./sandbox-auth.cjs').mount(app,{
@@ -165,20 +172,45 @@ require('./sandbox-auth.cjs').mount(app,{
   issue(res,email){
     const user=users[email];
     const token=signJWT(email, user.roles||[]);
+    res.clearCookie('housetech_finance',{path:'/'});
     setSessionCookie(res, token);
-    return {access_token:token, user:{email, name:user.name||email, roles:user.roles||[]}};
+    return {access_token:token, user:{email, name:user.name||email, roles:user.roles||[], tvOnly:isTvOnly(user)}};
   },
   describe:()=>({commit:sandboxGuard.commitSha(), sandbox:true, storage:durable.status().backend, markerCreatedAt:sandboxGuard.createdAt(sandboxDecision.marker)})
 });
 function isTvOnly(user){
   if(!Array.isArray(user?.roles)) return false;
   const roles=user.roles.filter(role=>typeof role==='string'&&role.trim());
-  return roles.length===1&&roles[0].trim().toLowerCase()==='tv zaslon';
+  return roles.length>0&&roles.every(role=>['tv','tv zaslon'].includes(role.trim().toLowerCase()));
 }
-const TV_ROUTES=new Set(['GET /auth/session','POST /auth/logout','GET /workplan/month','GET /projects','GET /users','GET /teams']);
+const TV_ROUTES=new Set(['GET /auth/session','POST /auth/logout','GET /tv/access','GET /tv/todos','GET /workplan/month','GET /projects','GET /users','GET /teams']);
+const TV_KIOSK_FILE=/^\/[^/]+\.(?:js|css|svg|ico|png|jpg|jpeg|webp|woff2?)$/;
+const SANDBOX_TV_ROUTES=new Set(['GET /sandbox/login','GET /sandbox/login.js','GET /sandbox/switch','POST /sandbox/login','POST /sandbox/switch','GET /sandbox/version']);
+function tvRoutePath(req){
+  const raw=String(req.originalUrl||req.url||'').split('?')[0];
+  let decoded=raw;
+  try{decoded=decodeURIComponent(raw);}catch{return raw||'/';}
+  let normalized=path.posix.normalize(decoded.replace(/\\/g,'/'));
+  if(!normalized.startsWith('/')) normalized='/'+normalized;
+  return normalized.replace(/^\/{2,}/,'/');
+}
+function tvKioskAsset(routePath){
+  if(routePath==='/'||routePath==='/index.html'||routePath==='/health') return true;
+  if(/\.html$/i.test(routePath)) return false;
+  if(routePath==='/favicon.ico'||routePath==='/day-theme.css'||routePath==='/day-theme.js') return true;
+  if(routePath.startsWith('/vendor/')||routePath.startsWith('/img/')) return true;
+  return TV_KIOSK_FILE.test(routePath);
+}
 function tvRequestAllowed(req){
-  const path=String(req.originalUrl||req.url||'').split('?')[0];
-  return TV_ROUTES.has(req.method+' '+path);
+  const routePath=tvRoutePath(req);
+  if(TV_ROUTES.has(req.method+' '+routePath)) return true;
+  if((req.method==='GET'||req.method==='HEAD')&&tvKioskAsset(routePath)) return true;
+  return SANDBOX===true&&SANDBOX_TV_ROUTES.has(req.method+' '+routePath);
+}
+function denyTv(req,res){
+  const routePath=tvRoutePath(req);
+  if(req.method==='GET'&&String(req.headers.accept||'').includes('text/html')&&/\.html$/i.test(routePath)) return res.redirect(302,'/');
+  return res.status(403).json({error:'TV_READ_ONLY'});
 }
 const TV_PLAN_FIELDS=['id','projectId','objectId','teamId','people','note','time','timeFrom','timeTo','status','statuses','doneBy','category','hours'];
 function tvPlanItem(item){
@@ -209,13 +241,13 @@ function authRequired(req, res, next) {
     const hdr = req.headers.authorization || "";
     const token = hdr.startsWith("Bearer ") ? hdr.slice(7) : cookieToken(req,'housetech_session');
     if (!token) return res.status(401).json({ error: "AUTH_REQUIRED" });
-    const payload = jwt.verify(token, JWT_SECRET,{algorithms:['HS256']});
+    const payload = jwt.verify(token, JWT_SECRET,{...tokenScope,algorithms:['HS256']});
     const current=users[payload.sub];
     if(!current||current.disabled|| (payload.scope&&payload.scope!=='access') || (payload.ver||0)!==(current.authVersion||0))return res.status(401).json({error:'AUTH_REQUIRED'});
     req.user = { email: payload.sub, roles: testRole.effective(current,payload.testRole) };
     req.testRole=testRole.enabled()?(payload.testRole||null):null;
     req.accessToken=token;res.set('Cache-Control','no-store');
-    if(isTvOnly(req.user)&&!tvRequestAllowed(req)) return res.status(403).json({error:'TV_READ_ONLY'});
+    if(isTvOnly(req.user)&&!tvRequestAllowed(req)) return denyTv(req,res);
     next();
   } catch {
     return res.status(401).json({ error: "AUTH_REQUIRED" });
@@ -552,13 +584,13 @@ function verifyTotp(secretB32, token, windowSteps=1){
   return false;
 }
 function signFinanceToken(email){
-  return jwt.sign({ sub: email, scope: "finance",ver:users[email]?.authVersion||0 }, JWT_SECRET, { expiresIn: "30m",algorithm:'HS256' });
+  return jwt.sign({ sub: email, scope: "finance",ver:users[email]?.authVersion||0 }, JWT_SECRET, { ...tokenScope, expiresIn: "30m",algorithm:'HS256' });
 }
 function finance2faRequired(req,res,next){
   try{
     const fin = req.headers["x-finance-token"]||cookieToken(req,'housetech_finance');
     if(!fin) return res.status(401).json({ error: "Finance 2FA ni potrjen (manjka X-Finance-Token)" });
-    const p = jwt.verify(String(fin), JWT_SECRET);
+    const p = jwt.verify(String(fin), JWT_SECRET,{...tokenScope,algorithms:['HS256']});
     if(p.scope !== "finance") return res.status(401).json({ error: "Neveljaven finance token" });
     if(p.sub !== req.user.email) return res.status(401).json({ error: "Finance token ni za tega uporabnika" });
     if((p.ver||0)!==(users[p.sub]?.authVersion||0))return res.status(401).json({error:'FINANCE_2FA_REQUIRED'});
@@ -573,9 +605,9 @@ app.get("/auth/2fa/status", authRequired, (req,res)=>{
   const enabled = FINANCE_REQUIRE_2FA;
   let verified = false;
   try{
-    const fin = req.headers["x-finance-token"];
+    const fin = req.headers["x-finance-token"]||cookieToken(req,'housetech_finance');
     if(fin){
-      const p = jwt.verify(String(fin), JWT_SECRET);
+      const p = jwt.verify(String(fin), JWT_SECRET,{...tokenScope,algorithms:['HS256']});
       verified = (p.scope==="finance" && p.sub===req.user.email&&(p.ver||0)===(u.authVersion||0));
     }
   }catch{}
@@ -633,8 +665,9 @@ app.post("/auth/google/verify", async (req, res) => {
     if(!u.googleSubject){u.googleSubject=payload.sub;saveUsers();}
 
     const token = signJWT(email, u.roles || []);
+    res.clearCookie('housetech_finance',{path:'/'});
     setSessionCookie(res,token);
-    res.json({ access_token: token, user: { email, name: u.name || email, roles: u.roles || [] } });
+    res.json({ access_token: token, user: { email, name: u.name || email, roles: u.roles || [], tvOnly: isTvOnly(u) } });
   } catch (e) {
     console.error("Google verify error:", e.message);
     res.status(401).json({ error: "NeuspeĹˇna verifikacija" });
@@ -648,12 +681,13 @@ app.get('/auth/config',(req,res)=>{
   res.json({googleClientId:GOOGLE_CLIENT_ID});
 });
 app.get('/health',(_req,res)=>res.json({ok:true}));
-function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0,canPreviewJournalAlerts:testRole.allowed(users[req.user.email])};}
+function canApproveLeaves(user){const roles=user?.roles||[];return roles.includes('Owner')||roles.includes('CEO')||(roles.includes('vodja')&&teamAccess.led(user).length>0&&users[user.email]?.leaveApproval===true);}
+function sessionUser(req){return {email:req.user.email,name:users[req.user.email].name||req.user.email,roles:req.user.roles,testRole:req.testRole,canTestRoles:testRole.allowed(users[req.user.email]),canLeadTeam:teamAccess.led(req.user).length>0,canApproveLeaves:canApproveLeaves(req.user),canPreviewJournalAlerts:testRole.allowed(users[req.user.email]),tvOnly:isTvOnly(req.user)};}
 app.get('/auth/session',authRequired,(req,res)=>{
-  setSessionCookie(res,req.accessToken);
+  if(!cookieToken(req,'housetech_session'))setSessionCookie(res,req.accessToken);
   if(isTvOnly(req.user)){
     const stored=users[req.user.email]||{};
-    return res.json({email:req.user.email,name:stored.name||req.user.email,roles:req.user.roles,tvOnly:true});
+    return res.json({email:req.user.email,name:stored.name||req.user.email,roles:req.user.roles,tvOnly:isTvOnly(req.user)});
   }
   res.json(sessionUser(req));
 });
@@ -675,18 +709,24 @@ app.post('/auth/test-role',authRequired,(req,res)=>{
   const role=req.body.role;
   const chosen=testRole.canonical(role);
   if(role!==null&&!testRole.roles.includes(chosen))return res.status(400).json({error:'Neveljavna testna vloga.'});
-  const token=jwt.sign({sub:req.user.email,scope:'access',ver:current.authVersion||0,...(chosen?{testRole:chosen}:{})},JWT_SECRET,{expiresIn:'12h',algorithm:'HS256'});
+  const token=jwt.sign({sub:req.user.email,scope:'access',ver:current.authVersion||0,...(chosen?{testRole:chosen}:{})},JWT_SECRET,{...tokenScope,expiresIn:'12h',algorithm:'HS256'});
   req.user.roles=testRole.effective(current,chosen);req.testRole=chosen;
   setSessionCookie(res,token);res.json({access_token:token,user:sessionUser(req)});
 });
 app.post('/auth/logout',authRequired,(req,res)=>{users[req.user.email].authVersion=(users[req.user.email].authVersion||0)+1;saveUsers();res.clearCookie('housetech_session',{path:'/'});res.clearCookie('housetech_finance',{path:'/'});res.json({ok:true});});
 app.get('/tv/access',authRequired,(req,res)=>{
-  const allowed=(req.user.roles||[]).includes('TV');
+  const allowed=isTvOnly(req.user)||(req.user.roles||[]).includes('TV');
   res.status(allowed?200:403).json({allowed});
+});
+app.get('/tv/todos',authRequired,(req,res)=>{
+  if(!isTvOnly(req.user))return res.status(403).json({error:'TV_READ_ONLY'});
+  const project=projects.find(p=>p.id===req.query.projectId&&!p.locked);
+  if(!project)return res.json([]);
+  res.json(todos.filter(t=>t&&t.projectId===project.id&&!t.done&&t.audience!=='accountant'&&t.audience==='workers').slice(0,3).map(t=>({text:String(t.text||t.title||'').slice(0,500)})));
 });
 app.get("/users",authRequired,(req,res)=>{
   if(isTvOnly(req.user))return res.json(Object.fromEntries(Object.entries(users).filter(([,u])=>u&&!u.disabled).map(([email,u])=>[email,{email,name:u.name||''}])));
-  res.json(Object.fromEntries(Object.entries(users).filter(([email])=>!teamPolicy.leaderRole(req.user)||teamAccess.person(req.user,email)).map(([email,u])=>[email,{name:u.name||email,roles:u.roles||[],disabled:!!u.disabled,...(teamPolicy.globalAccess(req.user)?{finance2faResetRequestedAt:u.finance2faResetRequestedAt}:{})}])));
+  res.json(Object.fromEntries(Object.entries(users).filter(([email])=>!teamPolicy.leaderRole(req.user)||teamAccess.person(req.user,email)).map(([email,u])=>[email,{name:u.name||email,roles:u.roles||[],disabled:!!u.disabled,...(teamPolicy.globalAccess(req.user)?{finance2faResetRequestedAt:u.finance2faResetRequestedAt,leaveApproval:u.leaveApproval===true}:{})}])));
 });
 app.get('/teams',authRequired,(req,res)=>{
   if(isTvOnly(req.user))return res.json(teams.map(t=>({id:t.id,name:t.name,leaderEmail:t.leaderEmail,members:t.members||[],projectIds:t.projectIds||[]})));
@@ -735,15 +775,17 @@ app.post("/users", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
 app.patch("/users/:email", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
   const email = decodeURIComponent(req.params.email).toLowerCase();
   if (!users[email]) return res.status(404).json({ error: "Uporabnik ne obstaja" });
-  const { name, roles } = req.body || {};
+  const { name, roles, leaveApproval } = req.body || {};
   const nextRoles=Array.isArray(roles)?roles.map(acceptedUserRole):roles;
   if(Array.isArray(roles)&&nextRoles.some(role=>!role))return res.status(400).json({error:'Neveljavna pravica.'});
   if(Array.isArray(nextRoles)&&(users[email].roles||[]).includes('Owner')&&!nextRoles.includes('Owner')&&!Object.entries(users).some(([e,u])=>e!==email&&(u.roles||[]).includes('Owner')))return res.status(400).json({error:'Zadnjega Ownerja ni dovoljeno odstraniti.'});
   if(Array.isArray(nextRoles)&&teams.some(t=>t.leaderEmail===email)&&!nextRoles.includes('vodja'))return res.status(400).json({error:'Uporabnik vodi ekipo. Najprej zamenjaj vodjo ekipe.'});
   if (typeof name === "string") users[email].name = name;
   if (Array.isArray(nextRoles)) users[email].roles = nextRoles;
+  if(leaveApproval!==undefined)users[email].leaveApproval=leaveApproval===true&&(users[email].roles||[]).includes('vodja');
+  if(!(users[email].roles||[]).includes('vodja'))users[email].leaveApproval=false;
   saveUsers();
-  res.json({ email, name:users[email].name,roles:users[email].roles });
+  res.json({ email, name:users[email].name,roles:users[email].roles,leaveApproval:users[email].leaveApproval===true });
 });
 
 app.delete("/users/:email", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
@@ -1334,6 +1376,18 @@ app.get("/materials/stock", authRequired, (req, res) => {
   require('./paging').send(req,res,list,{categories:[...new Set(materials.map(m=>m.category||'Ostalo'))]});
 });
 
+// Inventory counts are allowed for operational roles and recorded in the stock ledger.
+const inventoryAccess=(req,res,next)=>inventoryPermission(req.user)&&!isTvOnly(req.user)?next():res.status(403).json({error:'Ni dovoljenja za inventuro.'});
+app.get('/materials/inventory',authRequired,inventoryAccess,(req,res)=>{
+  res.json(materials.map(m=>({id:m.id,name:m.name,uom:m.uom,category:m.category,qty:Number(m.qty||0)})).sort((a,b)=>a.name.localeCompare(b.name,'sl')));
+});
+app.post('/materials/inventory',authRequired,inventoryAccess,(req,res)=>{
+  const rows=req.body?.rows;if(req.body?.confirmed!==true||!Array.isArray(rows)||!rows.length||rows.length>500||new Set(rows.map(r=>r.id)).size!==rows.length)return res.status(400).json({error:'Izberi in potrdi od 1 do 500 preštetih artiklov.'});
+  const changes=[];for(const row of rows){const m=materials.find(x=>x.id===row.id);if(!m||typeof row.counted!=='number'||!Number.isFinite(row.counted)||row.counted<0||typeof row.expectedQty!=='number'||Number(m.qty||0)!==row.expectedQty)return res.status(409).json({error:'Zaloga ali artikel se je spremenil oziroma količina ni veljavna. Ponovno odpri inventuro.'});changes.push({m,counted:row.counted});}
+  const batchId=crypto.randomUUID();for(const {m,counted}of changes){const delta=counted-Number(m.qty||0);applyQtyDelta(m,delta,{type:'inventory',by:req.user.email,reason:'Potrjena inventura',source:{type:'inventory',batchId}});}
+  res.json({checked:changes.length,batchId});
+});
+
 // manager-only: dodaj zalogo ("Novi material" / prihod)
 app.post("/materials/in", authRequired, materialMove, (req, res) => {
   const category = String(req.body?.category || "Ostalo").trim() || "Ostalo";
@@ -1638,6 +1692,7 @@ function groupJobsByDay(jobsList) {
       g = {
         date: dateKey,
         projects: new Set(),
+        objects: new Set(),
         employees: new Set(),
         activityLines: new Set(),
         materialLines: new Set(),
@@ -1650,6 +1705,7 @@ function groupJobsByDay(jobsList) {
     const projName = projects.find(p => p.id === j.projectId)?.name || "";
     const objName = objectNameByIds(j.projectId, j.objectId);
     if (projName) g.projects.add(objName ? `${projName} / ${objName}` : projName);
+    if (objName) g.objects.add(objName);
 
     // zaposleni â€“ ime ÄŤe obstaja, drugaÄŤe email
     const employeeName =
@@ -1808,29 +1864,22 @@ function styleExcelHeader(row){
     };
   });
 }
-function appendJournalSummaryToSheet(ws, summary){
+function appendJournalSummaryToSheet(ws, summary, heading){
   ws.addRow([]);
-  ws.addRow(["Skupni povzetek"]);
+  ws.addRow([heading || "Skupni povzetek"]);
   ws.lastRow.font = { bold: true, size: 14 };
-  ws.addRow(["Skupno število ur", fmtNum(summary.totalHours), "h"]);
+  ws.addRow(["Skupaj ure", fmtNum(summary.totalHours), "h"]);
   ws.addRow(["Skupna vrednost materiala", Number(summary.totalMaterialValue || 0), "EUR"]);
 
   ws.addRow([]);
-  ws.addRow(["Skupno število ur vsakega posameznika"]);
+  ws.addRow(["Ure po osebah"]);
   ws.lastRow.font = { bold: true };
   styleExcelHeader(ws.addRow(["Oseba", "Ure"]));
   summary.byEmployee.forEach(e => ws.addRow([clean(e.name), fmtNum(e.hours)]));
   if(!summary.byEmployee.length) ws.addRow(["Ni ur.", ""]);
 
   ws.addRow([]);
-  ws.addRow(["Skupen porabljen material"]);
-  ws.lastRow.font = { bold: true };
-  styleExcelHeader(ws.addRow(["Material", "Količina", "Enota", "Vrednost (EUR)"]));
-  summary.totalMaterials.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), Number(m.value || 0) || ""]));
-  if(!summary.totalMaterials.length) ws.addRow(["Ni materiala.", "", "", ""]);
-
-  ws.addRow([]);
-  ws.addRow(["Porabljen material po objektu/projektu"]);
+  ws.addRow(["Material po objektih/projektih"]);
   ws.lastRow.font = { bold: true };
   summary.byProjectMaterials.forEach(p => {
     ws.addRow([clean(p.project)]);
@@ -1839,6 +1888,126 @@ function appendJournalSummaryToSheet(ws, summary){
     p.items.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), Number(m.value || 0) || ""]));
     if(!p.items.length) ws.addRow(["Ni materiala.", "", "", ""]);
   });
+
+  ws.addRow([]);
+  ws.addRow(["Skupaj material"]);
+  ws.lastRow.font = { bold: true };
+  styleExcelHeader(ws.addRow(["Material", "Količina", "Enota", "Vrednost (EUR)"]));
+  summary.totalMaterials.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), Number(m.value || 0) || ""]));
+  if(!summary.totalMaterials.length) ws.addRow(["Ni materiala.", "", "", ""]);
+}
+function journalProjects(list){
+  const groups = new Map();
+  for(const job of list || []){
+    const projectId = String(job.projectId || "");
+    if(!groups.has(projectId)) groups.set(projectId, { projectId, name: projectNameById(projectId), jobs: [] });
+    groups.get(projectId).jobs.push(job);
+  }
+  return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name, "sl"));
+}
+function sanitizeExcelSheetBase(raw){
+  let name = clean(raw)
+    .replace(/[\\/?*[\]:]/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^'+|'+$/g, "")
+    .trim();
+  name = name.slice(0, 31).trim().replace(/^'+|'+$/g, "").trim();
+  if(name.toLowerCase() === "history") name = "";
+  return name;
+}
+function uniqueExcelSheetName(base, used){
+  let name = String(base || "").slice(0, 31).trim() || "Projekt";
+  let n = 2;
+  while(used.has(name.toLowerCase()) || name.toLowerCase() === "history"){
+    const suffix = " " + n;
+    let stem = String(base || "Projekt").slice(0, 31 - suffix.length).trim().replace(/^'+|'+$/g, "").trim();
+    if(!stem) stem = "Projekt";
+    name = (stem + suffix).slice(0, 31).trim();
+    n += 1;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+function excelProjectSheetName(raw, used, fallbackNumber){
+  return uniqueExcelSheetName(sanitizeExcelSheetBase(raw) || ("Projekt " + fallbackNumber), used);
+}
+function appendProjectJournalSheet(wb, group, sheetName, filterByEmployee){
+  const ws = wb.addWorksheet(sheetName);
+  const cols = [
+    { header: "Datum", key: "date", width: 15 },
+    { header: "Objekt", key: "object", width: 28 }
+  ];
+  if(!filterByEmployee) cols.push({ header: "Zaposleni", key: "employee", width: 25 });
+  cols.push(
+    { header: "Aktivnost", key: "activity", width: 60 },
+    { header: "Ure", key: "hours", width: 10 },
+    { header: "Materiali", key: "materials", width: 40 }
+  );
+  ws.columns = cols;
+  ws.spliceRows(1, 0, [], [], []);
+  addExcelLogoAndTitle(wb, ws, group.name || "Projekt", "Dnevnik projekta");
+  styleExcelHeader(ws.getRow(4));
+  for(const g of groupJobsByDay(group.jobs)){
+    const rowData = {
+      date: g.date,
+      object: clean(Array.from(g.objects).join(", ")),
+      activity: clean(Array.from(g.activityLines).join("\n")),
+      hours: fmtNum(g.hours),
+      materials: clean(Array.from(g.materialLines).join(", "))
+    };
+    if(!filterByEmployee) rowData.employee = clean(Array.from(g.employees).join(", "));
+    ws.addRow(rowData);
+  }
+  appendJournalSummaryToSheet(ws, buildJournalExportSummary(group.jobs), "Povzetek projekta");
+  return ws;
+}
+function journalWordProjectSection(group, filterByEmployee){
+  const summary = buildJournalExportSummary(group.jobs);
+  const days = groupJobsByDay(group.jobs);
+  let header = "<th>Datum</th><th>Objekt</th>";
+  if(!filterByEmployee) header += "<th>Zaposleni</th>";
+  header += "<th>Aktivnost</th><th>Ure</th><th>Materiali</th>";
+  const body = days.map(g => {
+    const cells = [
+      `<td>${cleanHtml(g.date)}</td>`,
+      `<td>${cleanHtml(Array.from(g.objects).join(", "))}</td>`
+    ];
+    if(!filterByEmployee) cells.push(`<td>${cleanHtml(Array.from(g.employees).join(", "))}</td>`);
+    cells.push(
+      `<td>${Array.from(g.activityLines).map(cleanHtml).join("<br>")}</td>`,
+      `<td style="text-align:right;">${fmtNum(g.hours)}</td>`,
+      `<td>${cleanHtml(Array.from(g.materialLines).join(", "))}</td>`
+    );
+    return `<tr>${cells.join("")}</tr>`;
+  }).join("");
+  const people = summary.byEmployee.map(e => `<tr><td>${cleanHtml(e.name)}</td><td style="text-align:right;">${fmtNum(e.hours)}</td></tr>`).join("") || '<tr><td colspan="2">Ni ur.</td></tr>';
+  const byObject = summary.byProjectMaterials.map(p => `
+        <h3>${cleanHtml(p.project)}</h3>
+        <table><thead><tr><th>Material</th><th>Količina</th><th>Enota</th><th>Vrednost</th></tr></thead><tbody>
+          ${p.items.map(m => `<tr><td>${cleanHtml(m.name)}</td><td style="text-align:right;">${fmtNum(m.qty)}</td><td>${cleanHtml(m.uom)}</td><td style="text-align:right;">${fmtMoney(m.value)}</td></tr>`).join("") || '<tr><td colspan="4">Ni materiala.</td></tr>'}
+        </tbody></table>`).join("");
+  const totals = summary.totalMaterials.map(m => `<tr><td>${cleanHtml(m.name)}</td><td style="text-align:right;">${fmtNum(m.qty)}</td><td>${cleanHtml(m.uom)}</td><td style="text-align:right;">${fmtMoney(m.value)}</td></tr>`).join("") || '<tr><td colspan="4">Ni materiala.</td></tr>';
+  return `
+          <h2>${cleanHtml(group.name)}</h2>
+          <table>
+            <thead><tr>${header}</tr></thead>
+            <tbody>${body}</tbody>
+          </table>
+          <h3>Skupaj ure</h3>
+          <table><tbody>
+            <tr><th>Skupaj ure</th><td style="text-align:right;">${fmtNum(summary.totalHours)}</td><td>h</td></tr>
+            <tr><th>Skupaj vrednost materiala</th><td style="text-align:right;">${Number(summary.totalMaterialValue || 0).toFixed(2)}</td><td>EUR</td></tr>
+          </tbody></table>
+          <h3>Ure po osebah</h3>
+          <table><thead><tr><th>Oseba</th><th>Ure</th></tr></thead><tbody>${people}</tbody></table>
+          <h3>Material po objektih/projektih</h3>
+          ${byObject || "<p>Ni materiala.</p>"}
+          <h3>Skupaj material</h3>
+          <table><thead><tr><th>Material</th><th>Količina</th><th>Enota</th><th>Vrednost</th></tr></thead><tbody>${totals}</tbody></table>
+          <div style="page-break-after: always;"></div>
+        `;
 }
 
 // ===== DNEVNIKI â†’ EXCEL (zdruĹľeno po dnevu, Aktivnostâ€“Ureâ€“Materiali) =====
@@ -1889,6 +2058,14 @@ app.get("/journals/export", authRequired, requireRole(["Owner","CEO","vodja","ra
     }
     appendJournalSummaryToSheet(ws, buildJournalExportSummary(list));
 
+    const usedSheetNames = new Set(["dnevniki", "history"]);
+    let fallbackNumber = 0;
+    for(const group of journalProjects(list)){
+      if(!sanitizeExcelSheetBase(group.name)) fallbackNumber += 1;
+      const sheetName = excelProjectSheetName(group.name, usedSheetNames, fallbackNumber || 1);
+      appendProjectJournalSheet(wb, group, sheetName, filterByEmployee);
+    }
+
     res.setHeader(
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -1902,13 +2079,12 @@ app.get("/journals/export", authRequired, requireRole(["Owner","CEO","vodja","ra
   }
 });
 
-// ===== DNEVNIKI â†’ WORD (ObraÄŤunski list z logom, 1 dan na stran) =====
+// ===== DNEVNIKI → WORD (Obračunski list z logom, projekt na stran) =====
 app.get("/journals/export-word", authRequired, requireRole(["Owner","CEO","vodja","racunovodja","računovodja"]), async (req, res) => {
   try {
     const list    = filterJobsForExport(req);
-    const grouped = groupJobsByDay(list);
+    const projectsInRange = journalProjects(list);
 
-    const filterByProject  = !!req.query.projectId;
     const filterByEmployee = !!req.query.email;
 
     // Obdobje za naslov
@@ -1918,58 +2094,9 @@ app.get("/journals/export-word", authRequired, requireRole(["Owner","CEO","vodja
     const toIso   = toNum   ? new Date(toNum).toISOString().slice(0, 10)   : "";
     const periodText = (fromIso && toIso) ? `${fromIso} – ${toIso}` : "";
 
-    let sectionsHtml = "";
-
-    if (!grouped.length) {
-      sectionsHtml = "<p>Ni dnevnikov za izbrani filter.</p>";
-    } else {
-      sectionsHtml = grouped.map((g, idx) => {
-        let headerCells = "<th>Datum</th>";
-        if (!filterByProject)  headerCells += "<th>Projekt</th>";
-        if (!filterByEmployee) headerCells += "<th>Zaposleni</th>";
-        // vrstni red: Aktivnost, Ure, Materiali
-        headerCells += "<th>Aktivnost</th><th>Ure</th><th>Materiali</th>";
-
-        const cells = [];
-        cells.push(`<td>${g.date}</td>`);
-
-        if (!filterByProject) {
-          const projTxt = Array.from(g.projects).join(", ");
-          cells.push(`<td>${cleanHtml(projTxt)}</td>`);
-        }
-
-        if (!filterByEmployee) {
-          const empTxt = Array.from(g.employees).join(", ");
-          cells.push(`<td>${cleanHtml(empTxt)}</td>`);
-        }
-
-        const activityHtml = Array.from(g.activityLines)
-          .join("\n")
-          .split("\n").map(cleanHtml).join("\n")
-          .replace(/\n/g, "<br>");
-        const materialsHtml = cleanHtml(Array.from(g.materialLines).join(", "));
-
-        cells.push(
-          `<td>${activityHtml}</td>`,
-          `<td style="text-align:right;">${fmtNum(g.hours)}</td>`,
-          `<td>${materialsHtml}</td>`
-        );
-
-        const pageBreak =
-          idx < grouped.length - 1
-            ? '<div style="page-break-after: always;"></div>'
-            : "";
-
-        return `
-          <h2>Dnevnik dela — ${g.date}</h2>
-          <table>
-            <thead><tr>${headerCells}</tr></thead>
-            <tbody><tr>${cells.join("")}</tr></tbody>
-          </table>
-          ${pageBreak}
-        `;
-      }).join("");
-    }
+    const sectionsHtml = projectsInRange.length
+      ? projectsInRange.map(group => journalWordProjectSection(group, filterByEmployee)).join("")
+      : "<p>Ni dnevnikov za izbrani filter.</p>";
 
     const summary = buildJournalExportSummary(list);
     const summaryHtml = `
@@ -2356,6 +2483,28 @@ function siHolidays(year){
   return Array.from(H).sort().map(d => ({ date: d, name: "Praznik" }));
 }
 
+
+const collectiveLeave=require('./collective-leave');
+const collectiveAdmin=requireRole(['Owner','CEO']);
+function collectiveGroups(){const groups=new Map();for(const row of leaves){if(row.collectiveId&&row.collectiveGroup)groups.set(row.collectiveId,row.collectiveGroup);}return [...groups.values()];}
+app.get('/collective-leaves',authRequired,collectiveAdmin,(req,res)=>res.json({groups:collectiveGroups(),people:Object.entries(users).filter(([,u])=>collectiveLeave.eligible(u)).map(([email,u])=>({email,name:u.name||email})),teams:teams.map(t=>({id:t.id,name:t.name,members:t.members||[]}))}));
+function saveCollective(req,res){
+ try{
+ const body=req.body||{},id=req.params.id||crypto.randomUUID();
+ if(req.params.id&&!collectiveGroups().some(g=>g.id===id))return res.status(404).json({error:'Kolektivni dopust ne obstaja.'});
+ if(!validDate(body.from)||!validDate(body.to)||body.to<body.from||(Date.parse(body.to)-Date.parse(body.from))/86400000>366)return res.status(400).json({error:'Neveljavno obdobje.'});
+ const hol=new Set();for(let y=Number(body.from.slice(0,4));y<=Number(body.to.slice(0,4));y++){const stored=holidays.filter(h=>String(h.date).startsWith(String(y)));for(const h of (stored.length?stored:siHolidays(y)))hol.add(h.date);}
+ const result=collectiveLeave.prepare(body,{users,leaves,holidays:hol,plan:readPlanRange(body.from,body.to),id,actor:req.user.email,uuid:()=>crypto.randomUUID(),now:Date.now()});
+ if(result.conflicts.length&&body.confirmConflicts!==true)return res.status(409).json({error:'Obstoječi plan vsebuje delo za izbrane zaposlene.',code:'COLLECTIVE_PLAN_CONFLICT',conflicts:result.conflicts});
+ const next=leaves.filter(l=>l.collectiveId!==id).concat(result.rows.map((r,i)=>i===0?{...r,collectiveGroup:result.group}:r));
+ writeJSON(P.leaves,next);leaves=next;
+ res.json({group:result.group,count:result.rows.length,skipped:result.skipped,conflicts:result.conflicts});
+ }catch(e){res.status(400).json({error:e.message});}
+}
+app.post('/collective-leaves',authRequired,collectiveAdmin,saveCollective);
+app.put('/collective-leaves/:id',authRequired,collectiveAdmin,saveCollective);
+app.delete('/collective-leaves/:id',authRequired,collectiveAdmin,(req,res)=>{if(!collectiveGroups().some(g=>g.id===req.params.id))return res.status(404).json({error:'Kolektivni dopust ne obstaja.'});const next=leaves.filter(l=>l.collectiveId!==req.params.id);writeJSON(P.leaves,next);leaves=next;res.json({ok:true});});
+
 app.post("/leaves", authRequired, (req, res) => {
   if (noLeave(req.user)) return res.status(403).json({error:'Študenti in sodelavci s.p. ne morejo oddati dopusta ali bolniške.'});
   const { type, from, to, reason } = req.body || {};
@@ -2369,21 +2518,23 @@ app.post("/leaves", authRequired, (req, res) => {
 
 app.get("/leaves", authRequired, (req, res) => {
   const { status } = req.query || {};
-  const isMgr = hasManagerRole(req.user);
-  let list = leaves.filter(l=>teamAccess.person(req.user,l.email));
+  const isMgr = canApproveLeaves(req.user);
+  let list = leaves.filter(l=>teamAccess.person(req.user,l.email)&&(isMgr||l.email===req.user.email||l.status==='approved'));
   if (status) list = list.filter(l => l.status === status);
   list.sort((a,b)=> b.ts - a.ts);
-  res.json(list);
+  res.json(list.map(({collectiveGroup,...row})=>isMgr||row.email===req.user.email?row:({email:row.email,name:row.name,from:row.from,to:row.to,type:row.type,status:row.status})));
 });
 
 app.patch("/leaves/:id", authRequired, requireRole(["Owner","CEO","vodja"]), (req,res) => {
-  if(!hasManagerRole(req.user))return res.status(403).json({error:'Odsotnosti obravnava vodja ekipe ali skrbnik.'});
+  if(!canApproveLeaves(req.user))return res.status(403).json({error:'Odsotnosti obravnava Owner, CEO ali posebej pooblaščeni vodja svoje ekipe.'});
   const id = req.params.id;
   const { status } = req.body || {};
   if (!['approved','rejected','pending'].includes(status||'')) return res.status(400).json({ error: "status mora biti approved/rejected/pending" });
   const i = leaves.findIndex(l => l.id === id);
   if (i === -1) return res.status(404).json({ error: "Ni proĹˇnje" });
   if(!teamAccess.person(req.user,leaves[i].email))return res.status(403).json({error:'Odsotnost ne pripada tvoji ekipi.'});
+  if(leaves[i].collectiveId)return res.status(400).json({error:'Kolektivni dopust uredi kot skupino.'});
+  if(status==='approved'&&leaves.some((l,j)=>j!==i&&l.collectiveId&&l.email===leaves[i].email&&l.status==='approved'&&l.from<=(leaves[i].to||leaves[i].from)&&(l.to||l.from)>=leaves[i].from))return res.status(409).json({error:'Obdobje se prekriva s kolektivnim dopustom.'});
   leaves[i].status = status;
   leaves[i].moderatedBy = req.user.email;
   leaves[i].moderatedTs = Date.now();
@@ -2741,11 +2892,22 @@ function toEmailLike(val) {
 
 // ---- Workplan (meseÄŤni plan) ----
 
+function planTodoAudience(todo){
+  return todo && todo.audience === "accountant" ? "accountant" : "workers";
+}
+function userIsAccountant(user){
+  const roles = user?.roles || [];
+  return roles.includes("racunovodja") || roles.includes("računovodja");
+}
 function planTodoVisible(todo, user){
-  if(!teamAccess.project(user,todo.projectId))return false;
-  if (isOwnerOrCEO(user) || hasManagerRole(user)) return true;
+  if(!todo || !teamAccess.project(user, todo.projectId)) return false;
+  const audience = planTodoAudience(todo);
+  if(isOwnerOrCEO(user)) return true;
+  if(userIsAccountant(user)) return audience === "accountant";
+  if(audience === "accountant") return false;
+  if(hasManagerRole(user)) return true;
   const email = String(user?.email || "").toLowerCase();
-  if (String(todo.by || "").toLowerCase() === email) return true;
+  if(String(todo.by || "").toLowerCase() === email) return true;
   return Array.isArray(todo.people) && todo.people.map(x => String(x).toLowerCase()).includes(email);
 }
 
@@ -2755,6 +2917,7 @@ app.get("/workplan/todos", authRequired, (req, res) => {
   if (!planId&&!projectId) return res.status(400).json({ error: "Izberi projekt." });
   const list = (todos || [])
     .filter(t => require('./planning-tools').objectScope(t,{planId,projectId,objectId}))
+    .filter(t => !t || t.audience !== "accountant" || isOwnerOrCEO(req.user) || userIsAccountant(req.user))
     .filter(t => planTodoVisible(t, req.user))
     .sort((a,b)=> (a.done === b.done ? (a.ts||0)-(b.ts||0) : (a.done ? 1 : -1)));
   require('./paging').send(req,res,list);
@@ -2781,6 +2944,7 @@ app.post("/workplan/todos", authRequired, (req, res) => {
     due: null,
     priority: normalizePriority(req.body?.priority),
     doneAt: null,
+    audience: "workers",
     source: "workplan",
   };
   todos.push(item);
@@ -2979,6 +3143,7 @@ function openTeamPlanTodos(list, projectList) {
   const open = [];
   for (const todo of Array.isArray(list) ? list : []) {
     if (!todo || typeof todo !== "object" || Array.isArray(todo)) continue;
+    if (todo.audience === "accountant") continue;
     if (todo.done === true || todo.completed === true) continue;
     const status = String(todo.status || todo.state || "").toLowerCase();
     if (status === "done" || status === "completed") continue;
@@ -3073,16 +3238,32 @@ const legacyPayments=readJSON(path.join(DATA_DIR,'finance_payments.json'),[]);
 for(const r of readJSON(path.join(DATA_DIR,'finance_incoming_invoices.json'),[]))if(!finReceived.some(x=>x.id===r.id))finReceived.push({...r,supplier:r.supplierName||r.supplier||'',vatId:r.supplierVatId||'',no:r.invoiceNo||r.no||'',date:r.issueDate||r.date||'',amount:r.totalGross??r.amount??0,net:r.netAmount??r.net??0,sourceFile:r.fileUrl||'',legacyStatus:r.status,status:/plačano/i.test(r.status)?'Plačano':/pregled/i.test(r.status)?'Za pregled':'Odprto',legacySource:'finance_incoming_invoices'});
 for(const s of readJSON(path.join(DATA_DIR,'finance_settlements.json'),[]))if(!finDocs.some(x=>x.id===s.id))finDocs.push({...s,type:'internal',no:s.no||'',date:s.date||(s.createdAt?new Date(s.createdAt).toISOString().slice(0,10):''),project:s.projectName||'',items:s.lines||[],priceSnapshot:JSON.parse(JSON.stringify(s.lines||[])),legacySource:'finance_settlements'});
 
-const saveFinCustomers = () => writeJSON(FIN.customers, finCustomers);
+const saveFinCustomers = () => {writeJSON(FIN.customers, finCustomers);refreshFinanceSearch();};
 const saveFinServices = () => writeJSON(FIN.services, finServices);
 const saveFinMaterialPrices = () => writeJSON(FIN.materialPrices, finMaterialPrices);
-const saveFinDocs = () => writeJSON(FIN.docs, finDocs);
+const financeSearch=require('./finance-search');
+let financeSearchDirty=true;
+function refreshFinanceSearch(){financeSearchDirty=true;}
+function ensureFinanceSearch(){
+ if(!financeSearchDirty)return;
+ const docs=(finDocs||[]).map(d=>({...d,searchKind:'document'}));
+ const editors=(settlementEditors||[]).map(d=>({...d,type:'internal',searchKind:'editor'}));
+ const works=(workSettlements||[]).map(d=>({...d,type:'internal',searchKind:'settlement'}));
+ const received=finReceived.map(d=>({...d,searchKind:'received',type:'received'}));
+ const transactions=finTransactions.map(t=>({...t,searchKind:'transaction',type:'transaction'}));
+ const customers=finCustomers.map(c=>({...c,searchKind:'customer',type:'customer'}));
+ const catalog=(centralCatalog.items||[]).filter(c=>!c.archived&&!c.archivedAt&&c.active!==false).map(c=>({...c,searchKind:'catalog',type:'catalog',targetId:c.serviceId||c.materialId||c.id}));
+ financeSearch.rebuild([...docs,...editors,...works,...received,...transactions,...customers,...catalog]);financeSearchDirty=false;
+}
+const saveFinDocs = () => { writeJSON(FIN.docs, finDocs); refreshFinanceSearch(); };
 const financePdfLib=require('./finance-pdf');const financePdf=financePdfLib.create({dataDir:DATA_DIR,webDir:WEB_DIR,drive:driveArchive});
 const upnQr=require('./upn-qr');
-async function archiveFinancePdf(kind,record){try{return await financePdf.prepare(kind,record);}catch(e){record.pdfArchive={status:'error',error:e.message};return null;}}
+const documentCheck=require('./legal/document-check');
+const legalSnapshot=require('./legal/snapshot');
+async function archiveFinancePdf(kind,record){if(record.importedOriginal)return null;try{return await financePdf.prepare(kind,record,{retry:true});}catch(e){if(record.pdfArchive?.pdfSha256)return null;record.pdfArchive={status:'error',error:e.message};return null;}}
 const saveFinSettings = () => writeJSON(FIN.settings, finSettings);
-const saveFinTransactions = () => writeJSON(FIN.transactions, finTransactions);
-const saveFinReceived = () => writeJSON(FIN.received, finReceived);
+const saveFinTransactions = () => {writeJSON(FIN.transactions, finTransactions);refreshFinanceSearch();};
+const saveFinReceived = () => {writeJSON(FIN.received, finReceived);refreshFinanceSearch();};
 const saveFinLearned = () => writeJSON(FIN.learned, finLearned);
 
 const FIN_DOC_TYPES = new Set(["invoice", "proforma", "advance", "credit", "offer", "internal"]);
@@ -3092,7 +3273,7 @@ function normalizeFinDocType(type){
   const t = String(type || "invoice").toLowerCase();
   if(t.includes("pred") || t === "proforma") return "proforma";
   if(t.includes("avan") || t === "advance") return "advance";
-  if(t.includes("dobrop") || t === "credit") return "credit";
+  if(t.includes("dobrop") || t === "credit" || t === "credit_note" || t === "credit-note") return "credit";
   if(t.includes("ponud") || t === "offer") return "offer";
   if(t.includes("intern") || t === "internal") return "internal";
   return "invoice";
@@ -3118,8 +3299,9 @@ function finDocYear(d){
 function maxSeriesSeq(docs, prefix, year, ignoreIds){
   let max = 0;
   for(const d of docs||[]){
-    if(d?.external===true||finDocDraft(d)||ignoreIds?.has(d.id)) continue;
+    if(d?.external===true&&!d.importedOriginal||finDocDraft(d)||ignoreIds?.has(d.id)) continue;
     const parsed = parseFinDocNo(d.no||d.number||d.docNo);
+    if(d.importedOriginal&&FIN_DOC_SERIES[normalizeFinDocType(d.type)]!==prefix)continue;
     if(parsed&&parsed.prefix===prefix&&parsed.year===year&&parsed.seq>max) max=parsed.seq;
   }
   return max;
@@ -3128,7 +3310,7 @@ function syncFinanceCountersFromDocs(){
   finSettings.docCounters ||= {};
   for(const type of FIN_DOC_TYPES) finSettings.docCounters[type] ||= {};
   for(const d of finDocs || []){
-    if(d.external===true) continue;
+    if(d.external===true&&!d.importedOriginal) continue;
     const type = normalizeFinDocType(d.type || d.docType);
     const parsed = parseFinDocNo(d.no || d.number || d.docNo);
     if(!parsed||parsed.prefix!==(FIN_DOC_SERIES[type]||'')) continue;
@@ -3194,11 +3376,58 @@ app.get("/finance/docs/:id", authRequired, financeAccess, (req,res)=>{
   if(!d) return res.status(404).json({ error: "Dokument ne obstaja" });
   res.json(d);
 });
+app.get('/finance/search', authRequired, financeAccess, (req,res)=>{
+  if(isTvOnly(req.user)) return res.status(403).json({error:'TV_READ_ONLY'});
+  const dateOk=value=>!value||/^\d{4}-\d{2}-\d{2}$/.test(String(value));
+  if(!dateOk(req.query.dateFrom)||!dateOk(req.query.dateTo)) return res.status(400).json({error:'Neveljaven datum.'});
+  try{
+    ensureFinanceSearch();
+    const found=financeSearch.search(req.query.q, {kind:req.query.kind,type:req.query.type||req.query.docType, status:req.query.status, dateFrom:req.query.dateFrom, dateTo:req.query.dateTo, limit:req.query.limit});
+    res.set('Cache-Control','no-store').json(found);
+  }catch(e){res.status(e.status||400).json({error:e.message});}
+});
+app.delete('/finance/docs/:id', authRequired, financeAccess, (req,res,next)=>withFinanceWrite(async()=>{
+  if(isTvOnly(req.user)) return res.status(403).json({error:'TV_READ_ONLY'});
+  const existing=(finDocs||[]).find(doc=>String(doc.id)===String(req.params.id));
+  if(!existing) return res.status(404).json({error:'Dokument ne obstaja'});
+  if(!req.user.roles.some(r=>['Owner','CEO'].includes(r)))return res.status(403).json({error:'Brisanje osnutka lahko potrdi samo Owner ali CEO.'});
+  if(existing.importedOriginal||documentCheck.isImmutableDocument(existing)||!finDocDraft(existing)) return res.status(409).json({error:'Izdanega ali arhiviranega dokumenta ni dovoljeno brisati. Uporabi ustrezen popravek oziroma dobropis.'});
+  if(req.body?.confirmation!=='IZBRIŠI OSNUTEK')return res.status(400).json({error:'Potrdi brisanje osnutka.'});
+  if(finDocs.some(d=>d.id!==existing.id&&[d.sourceDocId,d.parentDocId,d.convertedFrom,...(d.advanceDocIds||[])].includes(existing.id)))return res.status(409).json({error:'Osnutek je povezan z drugim dokumentom.'});
+  finDocs=(finDocs||[]).filter(doc=>String(doc.id)!==String(req.params.id));
+  saveFinDocs();
+  logFinance('delete_draft',{by:req.user.email,id:existing.id});
+  res.json({ok:true,id:req.params.id});
+}).catch(next));
 app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanceWrite(async()=>{
   if(!Array.isArray(req.body)) return res.status(400).json({error:'Pričakovan seznam dokumentov.'});
+  if(req.body.some(d=>!d||typeof d!=='object'||Array.isArray(d)))return res.status(400).json({error:'Neveljaven dokument.'});
   const incoming = normalizeFinanceDocs(req.body);
+  for(const d of incoming){
+    const old=finDocs.find(x=>x.id===d.id);
+    try{
+      const trusted=companyScope.applyScope(d);
+      if(!old||finDocDraft(old))Object.assign(d,trusted);
+    }catch(error){return res.status(403).json({error:error.message});}
+    if(companyScope.current&&(!old||finDocDraft(old))&&!finDocDraft(d)&&!d.external&&
+       (companyScope.current.taxJurisdiction!=='SI'||d.currency!=='EUR')){
+      return res.status(400).json({error:'LEGAL_BLOCKED',documentCheck:documentCheck.checkDocument(d)});
+    }
+  }
   if(new Set(incoming.map(d=>d.id)).size!==incoming.length)return res.status(400).json({error:'Podvojeni ID dokumenta.'});
   if(finDocs.some(old=>!incoming.some(d=>d.id===old.id)))return res.status(400).json({error:'Seznam dokumentov se je spremenil. Osveži Finance pred shranjevanjem.'});
+  const lockedFiscal=old=>old&&!finDocDraft(old)&&(['invoice','credit','advance'].includes(normalizeFinDocType(old.type))||documentCheck.isImmutableDocument(old));
+  // Resolve linked records from trusted stored fields, irrespective of request order.
+  for(const d of incoming){
+    const old=finDocs.find(x=>x.id===d.id);
+    if(!lockedFiscal(old)||old.importedOriginal)continue;
+    if(finDocDraft(d)||String(d.no??'')!==String(old.no??''))return res.status(400).json({error:finDocDraft(d)?'Izdanega dokumenta ni dovoljeno vrniti v osnutek.':'Številke izdanega dokumenta ni dovoljeno spreminjati.'});
+    const {status,paidDate}=d;
+    for(const key of Object.keys(d))delete d[key];
+    Object.assign(d,structuredClone(old));
+    if(['Izdano','Plačano','Stornirano','Zapadlo','Delno plačano','Arhivirano'].includes(status))d.status=status;
+    if(d.type!=='advance'&&require('./journal-date').validDate(paidDate))d.paidDate=paidDate;
+  }
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);
     const track=String(d.type||'');
@@ -3210,14 +3439,34 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
   const freshIssue=new Set(incoming.filter(d=>{if(d.external===true||finDocDraft(d))return false;const old=finDocs.find(x=>x.id===d.id);return !old||finDocDraft(old);}).map(d=>d.id));
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);d.pdfArchive=old?.pdfArchive;
+    if(lockedFiscal(old)&&!old.importedOriginal)continue;
+    if(old?.importedOriginal){const status=d.status,paidAt=d.paidAt;for(const key of Object.keys(d))delete d[key];Object.assign(d,structuredClone(old));if(['Izdano','Plačano','Stornirano'].includes(status)){d.status=status;if(status==='Plačano'&&require('./journal-date').validDate(paidAt))d.paidAt=paidAt;}continue;}
+    if(d.importedOriginal&&!old?.importedOriginal)return res.status(400).json({error:'Uvožene dokumente potrdi v Uvoz / izvoz.'});
     if(old && old.status && String(old.status).toLowerCase()!=='osnutek'){
       if(String(d.status||'').toLowerCase()==='osnutek')return res.status(400).json({error:'Izdanega dokumenta ni dovoljeno vrniti v osnutek.'});
       if(d.external!==true&&old.external!==true&&String(d.no??'')!==String(old.no??''))return res.status(400).json({error:'Številke izdanega dokumenta ni dovoljeno spreminjati.'});
-      if(['invoice','credit','advance'].includes(normalizeFinDocType(old.type))){
-        const status=d.status,paidDate=d.paidDate;Object.assign(d,structuredClone(old),{status,paidDate:paidDate??old.paidDate});
-        d.items=old.items;d.totals=old.totals;d.settingsSnapshot=old.settingsSnapshot;d.priceSnapshot=old.priceSnapshot;d.sourceKey=old.sourceKey;d.advanceDocIds=old.advanceDocIds;d.taxManualReview=old.taxManualReview;d.taxProfile=old.taxProfile;d.ddvClause=old.ddvClause;
-      } else d.no=old.no;
+      if(d.type!==old.type||!!d.external!==!!old.external)return res.status(400).json({error:'Vrste izdanega dokumenta ni dovoljeno spreminjati.'});
+      d.no=old.no;
+      if(d.type==='proforma'&&old.legalSnapshot&&!old.external){
+        d.legalSnapshot=old.legalSnapshot;
+        if(JSON.stringify(old)===JSON.stringify(d))continue;
+        try{d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);}catch(e){return res.status(400).json({error:e.message});}
+        const fieldErrors=require('../web/finance-calc').issueFieldErrors(d);
+        if(fieldErrors.length)return res.status(400).json({error:fieldErrors[0],fields:fieldErrors});
+        try{financePdfLib.prepareProforma(d);}catch(e){return res.status(400).json({error:e.message});}
+        const check=documentCheck.checkDocument(d,{purpose:'finance-issue'});
+        if(!check.canIssue)return res.status(400).json({error:'LEGAL_BLOCKED',documentCheck:check});
+        d.legalSnapshot=legalSnapshot.createDocumentSnapshot(d,check);
+        d.priceSnapshot=structuredClone(d.items);
+        delete d.pdfArchive;
+      }else delete d.legalSnapshot;
     } else if(String(d.status||'').toLowerCase()!=='osnutek'){
+      delete d.legalSnapshot;
+      delete d.pdfArchive;
+      if(!Array.isArray(d.items)||d.items.some(i=>!i||typeof i!=='object'))return res.status(400).json({error:'Neveljavne postavke dokumenta.'});
+      if(!d.status||/^(draft|predlog)$/i.test(d.status))return res.status(400).json({error:'Neveljavno stanje izdaje.'});
+      const fieldErrors=require('../web/finance-calc').issueFieldErrors(d);
+      if(fieldErrors.length)return res.status(400).json({error:fieldErrors[0]});
       const linkedAdvance=d.type==='advance'&&!!d.referenceDocId;
       if(d.type==='advance'&&d.external!==true){
         const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
@@ -3230,6 +3479,11 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
           const previous=incoming.filter(x=>x.id!==d.id&&x.type==='advance'&&x.referenceDocId===source.id&&!/^(osnutek|storn|preklic)/i.test(x.status||'')&&!freshIssue.has(x.id));
           try{d.items=require('../web/finance-calc').advanceItems(source,Number(d.advanceAmount),d.advanceAmountMode,previous);}catch(e){return res.status(400).json({error:e.message});}
           d.vatMode=source.vatMode||'standard';d.taxProfile=source.taxProfile||{};d.propertyAddress=source.propertyAddress||'';
+          const offerDoc=source.type==='offer'?source:incoming.find(x=>x.type==='offer'&&x.id===(source.sourceOfferId||source.referenceDocId));
+          d.sourceOfferId=source.type==='offer'?source.id:(offerDoc?.id||source.sourceOfferId||source.id);
+          d.sourceOfferNo=source.type==='offer'?(source.no||''):(offerDoc?.no||source.sourceOfferNo||source.no||'');
+          d.sourceDocumentNo=source.no||'';
+          if(d.sourceOfferId)d.sourceKey='offer:'+d.sourceOfferId;
         }
       }
       const tax=linkedAdvance?d.items:require('./v5-core').evaluateTax((d.items||[]).filter(i=>!i.advanceDeduction).map(i=>({...i,taxCategory:i.taxCategory|| (i.refKind==='material'?'goods':i.refKind==='service'?'service':undefined)})),d.taxProfile||{});
@@ -3238,26 +3492,71 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
         for(const item of tax.filter(i=>i.tax.vat==null)){if(![0,5,9.5,22].includes(Number(item.vat)))return res.status(400).json({error:'Neveljavna ročno potrjena stopnja DDV.'});item.tax={vat:Number(item.vat),mode:'manual-reviewed',reason:String(d.taxManualReason).trim()};}
         d.taxManualReview={at:Date.now(),by:req.user.email,reason:String(d.taxManualReason).trim(),items:tax.map(i=>({id:i.id,vat:i.tax.vat}))};
       }
-      d.items=require('./v5-core').applyAdvances({...d,items:tax.map(i=>({...i,vat:i.tax.vat}))},incoming).items;d.ddvClause=require('./v5-core').taxClause(d.items);d.taxReview=false;d.taxRulesVersion='SI-2026-reviewed-input-v1';
-      d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
-      if(d.external===true) continue;
+      let advanced;try{advanced=require('./v5-core').applyAdvances({...d,items:tax.map(i=>({...i,vat:i.tax.vat}))},incoming);}catch(e){return res.status(400).json({error:e.message});}d.items=advanced.items;d.advanceDocIds=advanced.advanceDocIds;d.ddvClause=require('./v5-core').taxClause(d.items);d.taxReview=false;d.taxRulesVersion='SI-2026-reviewed-input-v1';
+      try{d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);}catch(e){return res.status(400).json({error:e.message,message:e.message});}
+      d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
+      if(d.external===true){
+        // A legacy reference may be listed, but it does not authorize local issuance or a replacement PDF.
+        d.externalReferenceOnly=true;
+        continue;
+      }
+      delete d.externalReferenceOnly;
       const year=finDocYear(d);if(!year)return res.status(400).json({error:'Neveljaven datum dokumenta.'});
       const type=normalizeFinDocType(d.type),prefix=FIN_DOC_SERIES[type]||'';
+      const wasFresh=freshIssue.has(d.id);
       d.no=formatFinDocNo(type, maxSeriesSeq(incoming, prefix, year, freshIssue)+1, year);
       freshIssue.delete(d.id);
+      if(type==='internal'||type==='offer')continue;
+      if(type==='credit'){
+        const source=finDocs.find(x=>x.id===d.referenceDocId&&x.type==='invoice'&&x.no&&!/^(osnutek|storn|preklic)/i.test(x.status||''));
+        const original=legalSnapshot.verifyDocumentSnapshot(source);
+        const customerKey=c=>String(c?.id||c?.vatId||c?.name||'').trim();
+        if(!source||!original.valid||source.date>d.date||!customerKey(source.customer)||customerKey(source.customer)!==customerKey(d.customer)||
+           incoming.some(x=>x.id===source.id&&/^(storn|preklic)/i.test(x.status||''))||
+           d.totals.vatBreakdown.some(row=>{
+             const matches=r=>r.rate===row.rate&&r.reverseCharge===row.reverseCharge;
+             const available=source.totals?.vatBreakdown?.find(matches)?.net;
+             const used=incoming.filter(x=>x.id!==d.id&&x.type==='credit'&&x.referenceDocId===source.id&&!/^(osnutek|storn|preklic)/i.test(x.status||''))
+               .reduce((n,x)=>n+Math.round((x.totals?.vatBreakdown?.find(matches)?.net||0)*100),0);
+             return !Number.isFinite(available)||Math.round(row.net*100)+used>Math.round(available*100);
+           }))return res.status(400).json({error:'Dobropis zahteva preverjen izvirni račun iste stranke in ustrezno preostalo osnovo po stopnji DDV.'});
+        for(const key of ['originalInvoiceNumber','referencedInvoiceNumber','creditNoteFor','originalDocumentId'])delete d[key];
+        d.originalDocNumber=d.sourceDocumentNo=source.no;
+        d.context={...d.context,originalDocNumber:source.no,originalRuleVersion:source.legalSnapshot.packVersion};
+      }
+      if(type==='proforma'){
+        try{financePdfLib.prepareProforma(d);}catch(e){return res.status(400).json({error:e.message});}
+      }
+      const legalBlock=documentCheck.financeIssueGate(d);
+      if(legalBlock)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Dokumenta ni dovoljeno izdati.',documentCheck:legalBlock});
+      if(['invoice','advance','credit'].includes(type)){
+        const missing=require('../web/finance-calc').issueFieldErrors(d,{strict:true});
+        if(missing.length)return res.status(400).json({error:missing[0],fields:missing});
+      }
+      if(wasFresh){
+        d.taxRulesVersion=require('./legal/release').current.version;
+        d.legalSnapshot=legalSnapshot.createDocumentSnapshot(d,documentCheck.checkDocument(d,{purpose:'finance-issue'}));
+      }
     }
   }
-  for(const d of incoming)if(finDocDraft(d))d.no='';
+  for(const d of incoming)if(finDocDraft(d)){d.no='';delete d.legalSnapshot;}
   const issuedNumbers=new Set();
   for(const d of incoming){
-    if(d.external===true||finDocDraft(d)) continue;
-    const parsed=parseFinDocNo(d.no);if(!parsed) continue;
+    if(d.external===true&&!d.importedOriginal||finDocDraft(d)) continue;
+    const parsed=parseFinDocNo(d.no);if(!parsed||d.importedOriginal&&parsed.prefix!==(FIN_DOC_SERIES[normalizeFinDocType(d.type)]||'')) continue;
     const key=parsed.prefix+'|'+parsed.year+'|'+parsed.seq;
     if(issuedNumbers.has(key))return res.status(409).json({error:'DUPLICATE_NUMBER'});
     issuedNumbers.add(key);
   }
-  for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length)d.items=require('./v5-core').applyAdvances(d,incoming).items;
-  for(const d of incoming){const old=finDocs.find(x=>x.id===d.id),copy=x=>{const r={...x};delete r.pdfArchive;return JSON.stringify(r);};if(!old||copy(old)!==copy(d)||!d.pdfArchive)await archiveFinancePdf('document',d);}
+  for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length){try{const advanced=require('./v5-core').applyAdvances(d,incoming);d.items=advanced.items;d.advanceDocIds=advanced.advanceDocIds;}catch(e){return res.status(400).json({error:e.message});}}
+  for(const d of incoming){
+    const old=finDocs.find(x=>x.id===d.id);
+    if(lockedFiscal(old)||d.externalReferenceOnly)continue;
+    if(!old||JSON.stringify(old)!==JSON.stringify(d)||!d.pdfArchive){
+      const pdf=await archiveFinancePdf('document',d);
+      if(!pdf&&d.legalSnapshot&&!d.importedOriginal)return res.status(400).json({error:'Izdaja ustavljena. Lokalnega PDF ni mogoče pripraviti.'});
+    }
+  }
   finDocs = incoming;
   syncFinanceCountersFromDocs();
   saveFinDocs();
@@ -3266,16 +3565,115 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
   res.json(finDocs);
 }).catch(next));
 
-app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(finSettings || {}));
-app.put("/finance/settings", authRequired, financeAccess, (req,res)=>{
-  for(const m of Object.values(req.body?.payroll?.members||{}))for(const k of ['hourlyRate','monthlySalary','meal','transport','bonus','deductions','mealPerDay','mealMinHours','commuteKm','kmRate'])if(m[k]!==undefined&&!Number.isFinite(parseMoneySI(m[k])))return res.status(400).json({error:'INVALID_PAYROLL_NUMBER',message:`Neveljavna številka pri plači: ${k}.`});
-  for(const m of Object.values(req.body?.payroll?.members||{}))for(const k of ['mealPerDay','mealMinHours','commuteKm','kmRate'])if(m[k]!==undefined&&(parseMoneySI(m[k])<0||(k==='mealMinHours'&&parseMoneySI(m[k])>24)))return res.status(400).json({error:'INVALID_PAYROLL_NUMBER',message:'Malica in prevoz morata biti nenegativna, prag ur pa največ 24.'});
-  finSettings = (req.body && typeof req.body === "object") ? req.body : {};
-  if(finSettings.payroll?.members){ for(const m of Object.values(finSettings.payroll.members)){ for(const k of ["hourlyRate","monthlySalary","meal","transport","bonus","deductions","mealPerDay","mealMinHours","commuteKm","kmRate"]) if(m[k] !== undefined) m[k]=parseMoneySI(m[k]); } }
+const payrollSettings=require('./payroll-settings');
+const PAYROLL_AUDIT=path.join(DATA_DIR,'payroll_audit.json');
+function appendPayrollAudit(entry){
+  const current=readJSON(PAYROLL_AUDIT,[]);
+  const list=Array.isArray(current)?current:[];
+  list.push(entry);
+  writeJSON(PAYROLL_AUDIT,list);
+}
+function managerPayrollGuard(mode){
+  return (req,res,next)=>{
+    const access=payrollSettings.accessFor(req.user,finSettings&&finSettings.payroll);
+    req.payrollAccess=access;
+    if(mode==='write'? !access.canWrite : !access.canRead)return res.status(403).json({error:'PAYROLL_ACCESS_DENIED'});
+    return FINANCE_REQUIRE_2FA ? finance2faRequired(req,res,next) : next();
+  };
+}
+function payrollSettingsPayload(user){
+  const payroll=finSettings&&finSettings.payroll;
+  return {payroll:payrollSettings.present(payroll,users),access:payrollSettings.accessFor(user,payroll),membersDirectory:payrollSettings.directory(users,payroll)};
+}
+function financeSettingsPayload(req){const result=payrollSettings.redactFinanceSettings(finSettings||{},req.user);if(req.query.omitPayroll==='1')delete result.payroll;return result;}
+app.get("/finance/settings", authRequired, financeAccess, (req,res)=> res.json(financeSettingsPayload(req)));
+app.use((err,req,res,next)=>{
+  if(req.method==='PUT'&&req.path==='/finance/settings'&&err&&err.type==='entity.parse.failed'&&typeof err.body==='string'&&!/^\s*[{[]/.test(err.body))return res.status(400).json({error:'INVALID_FINANCE_SETTINGS'});
+  next(err);
+});
+app.put("/finance/settings", authRequired, financeAccess, (req,res,next)=>withFinanceWrite(()=>{
+  const body=req.body;
+  const plain=!!body&&typeof body==="object"&&!Array.isArray(body);
+  if(!plain)return res.status(400).json({error:'INVALID_FINANCE_SETTINGS'});
+  const calc=require('../web/finance-calc');
+  if(body.paymentDays!=null&&!calc.dueDateFrom('2026-01-01',body.paymentDays))return res.status(400).json({error:'Preveri število dni za plačilo.'});
+  if(body.defaultAdvancePercent!=null&&body.defaultAdvancePercent!==''){
+    try{calc.validAdvancePercent(body.defaultAdvancePercent);}catch(e){return res.status(400).json({error:e.message});}
+  }
+  if(documentCheck.monthlyCharge(body.pdfPaymentTerm)||Number(body.pdfLatePercent||0)!==0)return res.status(400).json({error:'Odstrani mesečni pribitek iz plačilnih pogojev.'});
+  if(payrollSettings.payrollPayloadDiffers(body, finSettings&&finSettings.payroll))return res.status(403).json({error:'PAYROLL_SETTINGS_FORBIDDEN'});
+  const preserved=finSettings&&finSettings.payroll;
+  finSettings=body;
+  if(preserved===undefined)delete finSettings.payroll;
+  else finSettings.payroll=preserved;
   syncFinanceCountersFromDocs();
-  if(req.body.hourlyRate!==undefined){const c=centralCatalog.items.find(x=>x.defaultWorkRate);if(c){const price=parseMoneySI(req.body.hourlyRate);if(Number.isFinite(price)&&price>=0){if(c.activePrice!==price)c.priceHistory.push({at:Date.now(),price:c.activePrice,source:'previous-default-rate'});c.activePrice=price;const service=finServices.find(s=>s.id===c.serviceId);if(service)service.price=price;saveCatalog();saveFinServices();}}}
+  if(body.hourlyRate!==undefined){const c=centralCatalog.items.find(x=>x.defaultWorkRate);if(c){const price=parseMoneySI(body.hourlyRate);if(Number.isFinite(price)&&price>=0){if(c.activePrice!==price)c.priceHistory.push({at:Date.now(),price:c.activePrice,source:'previous-default-rate'});c.activePrice=price;const service=finServices.find(s=>s.id===c.serviceId);if(service)service.price=price;saveCatalog();saveFinServices();}}}
   saveFinSettings();
-  res.json(finSettings);
+  res.json(financeSettingsPayload(req));
+}).catch(next));
+// Payroll documents are kept outside /uploads and require both finance authentication and payroll access.
+const payrollArchiveLib=require('./payroll-archive'),payrollArchive=payrollArchiveLib.create(DATA_DIR,writeJSON);
+const payrollArchiveUpload=require('multer')({storage:require('multer').memoryStorage(),limits:{fileSize:8*1024*1024,files:1,fields:2,fieldSize:100,parts:3}}).single('file');
+app.get('/finance/payroll/documents',authRequired,financeAccess,managerPayrollGuard('read'),(req,res)=>{
+ if(req.query.month&&!payrollArchiveLib.validMonth(req.query.month))return res.status(400).json({error:'Neveljaven mesec.'});
+ try{res.set('Cache-Control','no-store').json({documents:payrollArchive.list(req.query.month),canWrite:req.payrollAccess.canWrite});}catch(e){res.status(500).json({error:'Arhiv plač trenutno ni dosegljiv.'});}
+});
+app.post('/finance/payroll/documents',authRequired,financeAccess,managerPayrollGuard('write'),(req,res)=>{
+ payrollArchiveUpload(req,res,error=>{if(error||!req.file)return res.status(400).json({error:'Izberi eno PDF/XML datoteko do 8 MB.'});
+  try{const row=payrollArchive.add({bytes:req.file.buffer,name:req.file.originalname,month:req.body.month,type:req.body.type,by:req.user.email});res.set('Cache-Control','no-store').status(201).json(row);}catch(e){res.status(400).json({error:e.message});}
+ });
+});
+app.get('/finance/payroll/documents/:id',authRequired,financeAccess,managerPayrollGuard('read'),(req,res)=>{
+ try{const row=payrollArchive.get(req.params.id);if(!row)return res.sendStatus(404);res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).type(row.mime).attachment(row.filename).sendFile(row.target);}catch(e){res.status(500).json({error:'Dokument ni dosegljiv.'});}
+});
+// Draft creation never bypasses the legal issuance guard and never posts to banking or tax systems.
+const payrollDraft=require('./payroll-draft'),monthPayroll=require('./payroll-month-preparation');
+const monthPayrollFile=path.join(DATA_DIR,'private-payroll','monthly-preparation.json');
+function monthPayrollRows(){const rows=readJSON(monthPayrollFile,[]);return Array.isArray(rows)?rows:[];}
+function monthPayrollPerson(email){const person=Object.hasOwn(users,email)?users[email]:null;if(!person||person.disabled===true)throw Error('Izberi aktivnega zaposlenega.');const member=payrollSettings.present(finSettings.payroll,users).members[email];if(!member||member.active===false||!['full_time','part_time'].includes(member.contract.employmentType))throw Error('Najprej potrdi pogodbo osebe v Manager PRO.');return {person,member};}
+app.get('/manager/payroll-month',authRequired,managerPayrollGuard('read'),(req,res)=>{
+ if(!monthPayroll.validMonth(req.query.month))return res.status(400).json({error:'Izberi mesec.'});
+ res.set('Cache-Control','no-store').json({rows:monthPayrollRows().filter(r=>r.month===req.query.month),canWrite:req.payrollAccess.canWrite});
+});
+app.put('/manager/payroll-month',authRequired,managerPayrollGuard('write'),(req,res,next)=>withFinanceWrite(()=>{
+ try{const body=req.body||{},email=String(body.email||''),{member}=monthPayrollPerson(email),row=monthPayroll.prepare({month:body.month,email,body,member,by:req.user.email});
+ const rows=monthPayrollRows().filter(r=>!(r.month===row.month&&r.email===email));rows.push(row);writeJSON(monthPayrollFile,rows);fs.chmodSync(monthPayrollFile,0o600);res.set('Cache-Control','no-store').json(row);
+ }catch(e){res.status(400).json({error:e.message});}
+}).catch(next));
+app.get('/finance/payroll/month',authRequired,financeAccess,managerPayrollGuard('read'),(req,res)=>{
+ if(!monthPayroll.validMonth(req.query.month))return res.status(400).json({error:'Izberi mesec.'});
+ const rows=monthPayrollRows().filter(r=>r.month===req.query.month).flatMap(r=>{try{const {person}=monthPayrollPerson(r.email);return [{email:r.email,name:person.name||r.email,baseGross:r.baseGross,meal:r.input.meal,transport:r.input.transport,verifiedGross:r.tax?.gross??null,revision:r.updatedAt}];}catch{return [];}});
+ res.set('Cache-Control','no-store').json({rows,canWrite:req.payrollAccess.canWrite});
+});
+app.post('/finance/payroll/draft',authRequired,financeAccess,managerPayrollGuard('write'),(req,res,next)=>withFinanceWrite(()=>{
+ try{
+  const body=req.body||{},email=String(body.email||''),{person}=monthPayrollPerson(email);
+  const prepared=monthPayrollRows().find(r=>r.month===body.month&&r.email===email);if(!prepared||prepared.updatedAt!==body.revision)throw Error('Mesečna podlaga manjka ali se je spremenila. Osveži iz Manager PRO.');
+  const result=monthPayroll.preview(prepared,{additions:body.additions,deductions:body.deductions,deductionConfirmed:body.deductionConfirmed});
+  if(body.save!==true)return res.set('Cache-Control','no-store').json(result);
+  const bytes=payrollDraft.pdf(result,{person:person.name||email,companyName:finSettings.companyName});
+  const document=payrollArchive.add({bytes,name:'Osnutek-place-'+result.period+'-'+crypto.randomUUID().slice(0,8)+'.pdf',month:result.period,type:'draft',by:req.user.email});
+  res.set('Cache-Control','no-store').status(201).json({document,result});
+ }catch(e){res.status(400).json({error:e.message});}
+}).catch(next));
+app.get('/manager/payroll-settings', authRequired, managerPayrollGuard('read'), (req,res)=>{
+  res.json(payrollSettingsPayload(req.user));
+});
+app.put('/manager/payroll-settings', authRequired, managerPayrollGuard('write'), (req,res,next)=>withFinanceWrite(()=>{
+  const body=req.body;
+  if(body&&typeof body==='object'&&!Array.isArray(body)&&Object.hasOwn(body,'permissions')&&!(req.payrollAccess&&req.payrollAccess.canManagePermissions))return res.status(403).json({error:'PAYROLL_PERMISSIONS_FORBIDDEN'});
+  const result=payrollSettings.applyUpdate({stored:finSettings&&finSettings.payroll, body, users, canManagePermissions:!!(req.payrollAccess&&req.payrollAccess.canManagePermissions)});
+  if(!result.ok)return res.status(result.status).json({error:result.error, message:result.message});
+  if(!finSettings||typeof finSettings!=='object'||Array.isArray(finSettings))finSettings={};
+  finSettings.payroll=result.payroll;
+  saveFinSettings();
+  appendPayrollAudit(payrollSettings.auditEntry({who:req.user.email, when:new Date().toISOString(), changedKeys:result.changedKeys}));
+  res.json(payrollSettingsPayload(req.user));
+}).catch(next));
+app.get('/manager/payroll-preview', authRequired, managerPayrollGuard('read'), (req,res)=>{
+  const range=payrollSettings.parseRange(req.query?req.query.from:undefined, req.query?req.query.to:undefined);
+  if(!range.ok)return res.status(400).json({error:'INVALID_PAYROLL_RANGE', message:range.message});
+  res.set('Cache-Control','no-store').json(payrollSettings.buildPreview({from:range.from, to:range.to, jobs, leaves, payroll:finSettings&&finSettings.payroll, users}));
 });
 
 app.get("/finance/next-number", authRequired, financeAccess, (req,res)=>{
@@ -3289,7 +3687,11 @@ app.get("/finance/next-number", authRequired, financeAccess, (req,res)=>{
 
 
 app.get('/finance/accounts',authRequired,financeAccess,(req,res)=>res.json(bankAccounts.summary(finAccounts,finTransactions)));
-app.post('/finance/accounts',authRequired,financeAccess,(req,res)=>{try{const raw=req.body||{},row=bankAccounts.normalize(raw);if(!row.name)throw new Error('Vpiši naziv računa.');if(raw.id&&!finAccounts.some(a=>a.id===raw.id))throw new Error('Račun ne obstaja.');if(row.linkedAccountId){const parent=finAccounts.find(a=>a.id===row.linkedAccountId);if(!parent||parent.id===row.id||parent.linkedAccountId||parent.currency!==row.currency||row.kind!=='card')throw new Error('Kartico poveži z veljavnim glavnim računom iste valute.');}const next=structuredClone(finAccounts),index=next.findIndex(a=>a.id===row.id),old=next[index];row.snapshots=old?.snapshots||[];if(raw.closingBalance!==undefined&&raw.closingBalance!==null&&raw.closingBalance!==''){const value=imports.money(raw.closingBalance);if(!Number.isFinite(value)||!require('./journal-date').validDate(raw.balanceDate))throw new Error('Vpiši veljavno stanje in datum.');row.snapshots=row.snapshots.filter(s=>s.date!==raw.balanceDate);row.snapshots.push({date:raw.balanceDate,amount:value,source:'ročno'});}if(index>=0)next[index]=row;else next.push(row);writeJSON(FIN.accounts,next);finAccounts=next;res.json(bankAccounts.summary(finAccounts,finTransactions));}catch(e){res.status(400).json({error:e.message});}});
+app.post('/finance/accounts',authRequired,financeAccess,(req,res)=>{try{const raw=req.body||{},row=bankAccounts.normalize(raw);if(!row.name)throw new Error('Vpiši naziv računa.');if(raw.id&&!finAccounts.some(a=>a.id===raw.id))throw new Error('Račun ne obstaja.');if(row.linkedAccountId){const parent=finAccounts.find(a=>a.id===row.linkedAccountId);if(!parent||parent.archivedAt||parent.id===row.id||parent.linkedAccountId||parent.currency!==row.currency||row.kind!=='card')throw new Error('Kartico poveži z veljavnim glavnim računom iste valute.');}const next=structuredClone(finAccounts),index=next.findIndex(a=>a.id===row.id),old=next[index];row.snapshots=old?.snapshots||[];if(old?.archivedAt)row.archivedAt=old.archivedAt;if(raw.closingBalance!==undefined&&raw.closingBalance!==null&&raw.closingBalance!==''){const value=imports.money(raw.closingBalance);if(!Number.isFinite(value)||!require('./journal-date').validDate(raw.balanceDate))throw new Error('Vpiši veljavno stanje in datum.');row.snapshots=row.snapshots.filter(s=>s.date!==raw.balanceDate);row.snapshots.push({date:raw.balanceDate,amount:value,source:'ročno'});}if(index>=0)next[index]=row;else next.push(row);writeJSON(FIN.accounts,next);finAccounts=next;res.json(bankAccounts.summary(finAccounts,finTransactions));}catch(e){res.status(400).json({error:e.message});}});
+app.patch('/finance/accounts/:id/archive',authRequired,financeAccess,(req,res)=>{
+ if(typeof req.body?.archived!=='boolean'||req.body?.confirmed!==true)return res.status(400).json({error:'Potrdi spremembo računa.'});
+ try{const next=bankAccounts.setArchived(finAccounts,req.params.id,req.body.archived);writeJSON(FIN.accounts,next);finAccounts=next;res.json(bankAccounts.summary(finAccounts,finTransactions));}catch(e){res.status(400).json({error:e.message});}
+});
 app.post('/finance/catalog/price-tier',authRequired,financeAccess,(req,res)=>{
   const body=req.body||{}, price=Number(body.price);
   if(!Number.isFinite(price)||price<0) return res.status(400).json({error:'Neveljavna cena.'});
@@ -3311,25 +3713,28 @@ app.get('/finance/docs/:id/upn-qr.svg', authRequired, financeAccess, async (req,
     const doc = (finDocs || []).find(item => String(item.id) === String(req.params.id));
     if (!doc) return res.status(404).json({error:'NOT_FOUND'});
     if (finDocDraft(doc)) return res.status(400).json({error:'DRAFT'});
-    const reference = upnQr.si00Reference(doc);
+    if(doc.externalReferenceOnly||doc.type==='credit'||(doc.type!=='advance'&&/^(plačano|paid|poravnano)$/i.test(doc.status)))return res.status(400).json({error:'NO_PAYMENT'});
+    if(doc.legalSnapshot&&!legalSnapshot.verifyDocumentSnapshot(doc).valid)return res.status(400).json({error:'INVALID_SNAPSHOT'});
+    const payee=doc.legalSnapshot&&doc.settingsSnapshot||finSettings;
+    const reference = financePdfLib.paymentReference(doc);
     if (!reference) return res.status(400).json({error:'DRAFT'});
-    const iban = String((finSettings && finSettings.iban) || '').replace(/[\s\u0000-\u001F\u007F]/g, '');
+    const iban = String((payee && payee.iban) || '').replace(/[\s\u0000-\u001F\u007F]/g, '');
     if (!iban) return res.status(400).json({error:'MISSING_IBAN'});
     const totals = doc.totals || {};
     const reverse = doc.vatMode === 'reverse' || Number(totals.reverseChargeVat) > 0 || (Array.isArray(totals.vatBreakdown) && totals.vatBreakdown.some(row => row && row.reverseCharge));
     const customer = doc.customer || {};
     const qr = await upnQr.buildUpnQr({
-      amount: Number(reverse ? totals.net : totals.gross),
+      amount: Number(doc.type==='proforma'&&doc.legalSnapshot&&doc.proformaPayment?doc.proformaPayment.amount:doc.legalSnapshot?totals.gross:reverse?totals.net:totals.gross),
       payerName: customer.name,
       payerAddress: customer.address,
       payerCity: customer.post || customer.city,
-      payeeIban: finSettings.iban,
-      payeeName: finSettings.companyName,
-      payeeAddress: finSettings.address,
-      payeeCity: finSettings.post || finSettings.city,
+      payeeIban: payee.iban,
+      payeeName: payee.companyName,
+      payeeAddress: payee.address,
+      payeeCity: payee.post || payee.city,
       reference,
-      purposeCode: finSettings.purposeCode || 'OTHR',
-      purpose: 'Placilo racuna ' + String(doc.no || ''),
+      purposeCode: payee.purposeCode || 'OTHR',
+      purpose: 'Plačilo '+({proforma:'predračuna',advance:'avansa'}[doc.type]||'računa')+' '+String(doc.no||''),
       dueDate: doc.dueDate || ''
     });
     res.set({'Content-Type':'image/svg+xml', 'X-Content-Type-Options':'nosniff', 'Cache-Control':'no-store'});
@@ -3338,21 +3743,32 @@ app.get('/finance/docs/:id/upn-qr.svg', authRequired, financeAccess, async (req,
     res.status(400).json({error: error.code || 'UPN_QR'});
   }
 });
-app.get('/finance/docs/:id/pdf',authRequired,financeAccess,async(req,res)=>{try{const d=finDocs.find(d=>d.id===req.params.id);if(!d)return res.sendStatus(404);const result=await financePdf.prepare('document',d);saveFinDocs();res.type('application/pdf').set('Content-Disposition',financePdfLib.contentDisposition(financePdfLib.downloadName(d))).sendFile(result.file);}catch(e){res.status(400).json({error:e.message});}});
+app.get('/finance/docs/:id/ubl',authRequired,financeAccess,(req,res)=>{
+  const doc=finDocs.find(d=>d.id===req.params.id);
+  if(!doc)return res.sendStatus(404);
+  if(!legalSnapshot.verifyDocumentSnapshot(doc).valid)return res.status(409).json({error:'UBL zahteva preverjen posnetek izdanega računa.'});
+  try{
+    const xml=require('./ubl-invoice').invoice(doc);
+    res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff').attachment('Racun-'+doc.no.replace(/[^A-Za-z0-9-]/g,'-')+'.xml').type('application/xml').send(xml);
+  }catch(e){res.status(400).json({error:e.message});}
+});
+app.get('/finance/docs/:id/pdf',authRequired,financeAccess,async(req,res)=>{try{const d=finDocs.find(d=>d.id===req.params.id);if(!d)return res.sendStatus(404);if(d.importedOriginal){if(!/^[-a-f0-9]{36}\.pdf$/.test(d.importedOriginal))return res.sendStatus(404);const original=path.join(DATA_DIR,'inbound-originals',d.importedOriginal);if(!fs.existsSync(original)||!fs.lstatSync(original).isFile())return res.status(404).json({error:'Izvirni PDF ni dosegljiv.'});if(d.importHash&&crypto.createHash('sha256').update(fs.readFileSync(original)).digest('hex')!==d.importHash)throw Error('Kontrolna vsota izvirnika se ne ujema.');
+return res.type('application/pdf').set('Cache-Control','no-store').attachment(financePdfLib.downloadName(d)).sendFile(original);}const result=await financePdf.prepare('document',d);saveFinDocs();res.type('application/pdf').set('Content-Disposition',financePdfLib.contentDisposition(financePdfLib.downloadName(d))).sendFile(result.file);}catch(e){res.status(400).json({error:e.message});}});
 app.post('/finance/pdf/archive-existing',authRequired,financeAccess,async(req,res)=>{
  if(!driveArchive.status().configured)return res.status(400).json({error:'Najprej poveži OneDrive.'});
  const validTypes=['invoice','offer','proforma','advance','credit','internal'];if(req.body.types!==undefined&&(!Array.isArray(req.body.types)||req.body.types.some(t=>!validTypes.includes(t))))return res.status(400).json({error:'Neveljavne vrste PDF.'});
  const selectedTypes=new Set(req.body.types||validTypes),skip=new Set(Array.isArray(req.body.skipIds)?req.body.skipIds:[]);
  const destinations={};for(const type of ['invoice','offer','proforma','advance','credit','internal'])try{destinations[type]=await driveArchive.pdfDestination(type);}catch{}
- const rows=[...finDocs.map(record=>({kind:'document',record})),...workSettlements.map(record=>({kind:'settlement',record}))].filter(({kind,record})=>selectedTypes.has(kind==='settlement'?'internal':record.type)&&!skip.has(kind+':'+record.id)).filter(({kind,record})=>record.pdfArchive?.status!=='archived'||destinations[kind==='settlement'?'internal':record.type]?.folderId&&record.pdfArchive.folderId!==destinations[kind==='settlement'?'internal':record.type].folderId);
+ const rows=[...finDocs.map(record=>({kind:'document',record})),...workSettlements.map(record=>({kind:'settlement',record}))].filter(({kind,record})=>!record.importedOriginal&&selectedTypes.has(kind==='settlement'?'internal':record.type)&&!skip.has(kind+':'+record.id)).filter(({kind,record})=>record.pdfArchive?.status!=='archived'||destinations[kind==='settlement'?'internal':record.type]?.folderId&&record.pdfArchive.folderId!==destinations[kind==='settlement'?'internal':record.type].folderId);
  const batch=rows.slice(0,10);let archived=0,errors=[];for(const {kind,record}of batch){await archiveFinancePdf(kind,record);if(record.pdfArchive?.status==='archived')archived++;else errors.push(record.pdfArchive?.error||'PDF ni arhiviran.');}
  saveFinDocs();writeJSON(settlementFile,workSettlements);res.json({archived,remaining:rows.length-archived,unprocessed:rows.length-batch.length,processedIds:batch.map(({kind,record})=>kind+':'+record.id),errors});
 });
 app.get("/finance/transactions", authRequired, financeAccess, (req,res)=> res.json(finTransactions || []));
-app.put("/finance/transactions", authRequired, financeAccess, (req,res)=>{ if(!Array.isArray(req.body)||req.body.some(t=>!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||!require('./journal-date').validDate(t.date)||t.accountId&&!finAccounts.some(a=>a.id===t.accountId&&a.currency===(t.currency||'EUR'))))return res.status(400).json({error:'Preveri znesek, datum in poslovni račun transakcije.'});finTransactions=req.body; saveFinTransactions(); res.json(finTransactions); });
+app.put("/finance/transactions", authRequired, financeAccess, (req,res)=>{ if(!Array.isArray(req.body)||req.body.some(t=>!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||!require('./journal-date').validDate(t.date)||t.accountId&&!finAccounts.some(a=>a.id===t.accountId&&a.currency===(t.currency||'EUR'))))return res.status(400).json({error:'Preveri znesek, datum in poslovni račun transakcije.'});if(!require('./receipt-fx').protectedRows(finTransactions,req.body))return res.status(409).json({error:'Povezanega valutnega plačila ni mogoče prepisati.'});
+  finTransactions=req.body; saveFinTransactions(); res.json(finTransactions); });
 const finReceivedUploadDir = path.join(DATA_DIR, "uploads", "finance-received");
 fs.mkdirSync(finReceivedUploadDir, { recursive:true });
-const finReceivedUpload = uploadPolicy.createUploader((req, file, cb) => cb(null, finReceivedUploadDir));
+const finReceivedUpload = uploadPolicy.createUploader((req, file, cb) => cb(null, finReceivedUploadDir),{fileSize:require('./bounded-zip').LIMITS.entry});
 function isoDateFromInvoice(v){
   const m=String(v||"").match(/\b(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})\b/);
   return m ? `${m[3]}-${String(m[2]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}` : "";
@@ -3360,7 +3776,7 @@ function isoDateFromInvoice(v){
 function numSI(v){return parseMoneySI(v);}
 function extractInvoiceText(text){
   const t=String(text||"").replace(/\r/g,"\n"); const lines=t.split(/\n+/).map(x=>x.trim()).filter(Boolean);
-  const vat=(t.match(/\bSI\s?\d{8}\b/i)||[])[0]?.replace(/\s/g,"").toUpperCase()||"";
+  const own=String(finSettings.companyVat||'').replace(/\D/g,'');const candidates=[...new Set([...t.matchAll(/\bSI\s?\d{8}\b/gi)].map(m=>m[0].replace(/\s/g,'').toUpperCase()).filter(v=>v.slice(2)!==own))];const vat=candidates.length===1?candidates[0]:'';
   const iban=(t.match(/\bSI56\s?(?:\d[ -]?){15}\b/i)||t.match(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/i)||[])[0]?.replace(/\s/g,"")||"";
   const ref=(t.match(/(?:sklic|referenca|reference)\s*[:\-]?\s*((?:SI\d{2}\s*)?[0-9\- ]{5,})/i)||[])[1]?.trim()||"";
   const no=(t.match(/(?:št(?:evilka)?\.?\s*(?:računa)?|račun\s*(?:št\.?|no\.?|number)?|invoice\s*(?:no\.?|number)?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/_\-.]{2,})/i)||[])[1]||"";
@@ -3368,17 +3784,23 @@ function extractInvoiceText(text){
   const dateRaw=(t.match(/(?:datum\s*(?:računa|izdaje)?|izdano|invoice\s*date)\s*[:\-]?\s*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{4})/i)||[])[1]||"";
   const amountMatches=[...t.matchAll(/(?:za\s*plačilo|skupaj\s*z\s*ddv|skupaj|total|amount\s*due)\s*[:\-]?\s*(?:EUR|€)?\s*([0-9. ]+,[0-9]{2})/gi)].map(m=>numSI(m[1]));
   const vatMatches=[...t.matchAll(/(?:ddv|vat)[^\n]{0,30}?([0-9. ]+,[0-9]{2})/gi)].map(m=>numSI(m[1]));
-  const amount=amountMatches.length?Math.max(...amountMatches):0; const vatAmount=vatMatches.length?vatMatches[vatMatches.length-1]:0;
-  let supplier=lines.slice(0,10).find(x=>x.length>2 && !/račun|invoice|datum|stran|page|www\.|@|SI\d{8}/i.test(x))||"";
-  return {supplier,vatId:vat,no,date:isoDateFromInvoice(dateRaw),dueDate:isoDateFromInvoice(dueRaw),amount,vatAmount,net:amount&&vatAmount?Math.max(0,amount-vatAmount):0,iban,reference:ref};
+  const amount=amountMatches.length?Math.max(...amountMatches):null; const vatAmount=vatMatches.length?vatMatches[vatMatches.length-1]:null;
+  let supplier=lines.slice(0,10).find(x=>x.length>2 && /[a-zčšž]{2}/i.test(x) && !/račun|invoice|datum|stran|page|www\.|@|SI\d{8}/i.test(x))||"";
+  return {supplier,vatId:vat,no,date:isoDateFromInvoice(dateRaw),dueDate:isoDateFromInvoice(dueRaw),amount,vatAmount,net:amount!==null&&vatAmount!==null?Math.max(0,amount-vatAmount):null,iban,reference:ref};
 }
 app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUpload.single("invoice"), async (req,res)=>{
   if(!req.file) return res.status(400).json({error:"PDF_REQUIRED"});
   try{
     let text=""; let parser="local"; let analysisError="";
-    try { text=await imports.documentText(req.file); } catch(e) { parser="unavailable"; analysisError=e.message; }
+    try { text=await imports.documentText(req.file); } catch(e) {
+      if(e.code==='PDF_LIMIT'){
+        await fs.promises.rm(req.file.path,{force:true});
+        return res.status(413).json({error:e.message});
+      }
+      parser="unavailable"; analysisError=e.message;
+    }
     let data=extractInvoiceText(text);
-    const learned=aiRules.filter(r=>r.supplier&&r.supplier.toLowerCase()===String(data.supplier||'').toLowerCase());
+    const learned=activeCorrections().filter(r=>r.type==='supplier-mapping'&&r.supplier&&r.supplier.toLowerCase()===String(data.supplier||'').toLowerCase());
     for(const rule of learned){if(rule.category)data.category=rule.category;if(rule.projectId)data.projectId=rule.projectId;}
     const known=(finCustomers||[]).find(c=>data.vatId && String(c.vatId||"").replace(/\s/g,"").toUpperCase()===data.vatId);
     if(known) data.supplier=known.name||data.supplier;
@@ -3388,14 +3810,26 @@ app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUp
 });
 
 app.get("/finance/received", authRequired, financeAccess, (req,res)=> res.json(finReceived || []));
+app.patch('/finance/received/:id/payment',authRequired,financeAccess,(req,res)=>{
+  const row=finReceived.find(r=>String(r.id)===req.params.id);if(!row)return res.status(404).json({error:'Račun ne obstaja.'});
+  if(row.fx)return res.status(409).json({error:'Valutni račun poveži z odlivom v Banki.'});
+  if(/stornirano|cancelled/i.test(String(row.status)))return res.status(409).json({error:'Storniranega računa ni mogoče označiti kot plačanega.'});
+  if(/plačano|paid|poravnano/i.test(String(row.status)))return res.status(409).json({error:'Račun je že plačan. Osveži seznam.'});
+  const date=req.body?.paidDate,today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana'}).format(new Date());
+  if(!require('./journal-date').validDate(date)||date>today)return res.status(400).json({error:'Vnesi veljaven dejanski datum plačila.'});
+  row.status='Plačano';row.paidDate=date;row.paidAt=date;saveFinReceived();logFinance('received_payment',{by:req.user.email,id:row.id,date});res.json(row);
+});
 app.put("/finance/received", authRequired, financeAccess, (req,res)=>{
   if(!Array.isArray(req.body))return res.status(400).json({error:'Pričakovan seznam računov.'});
+  if(req.body.some(r=>r?.currency&&r.currency!=='EUR'))return res.status(400).json({error:'Tujo valuto potrdi v Uvoz / izvoz.'});
+  if(!require('./receipt-fx').protectedRows(finReceived,req.body))return res.status(409).json({error:'Izvirnik in preračun sta zaklenjena. Plačilo potrdi v Banki.'});
   for(const r of req.body){const old=finReceived.find(x=>x.id===r.id);if(r.supplier&&(r.category||r.projectId))rememberRule({type:'supplier-mapping',from:r.supplier,to:r.category||r.projectId,supplier:r.supplier,category:r.category||'',projectId:r.projectId||''},req.user.email);const original=old?.no||r.recognizedInvoiceNo;if(original&&original!==r.no)rememberRule({type:'invoice-correction',from:original,to:r.no,supplier:r.supplier},req.user.email);}
   finReceived=req.body;saveFinReceived();res.json(finReceived);
 });
 
 // Project / people settlements are immutable snapshots, separate from invoices and stock.
-const {buildSettlement,settlementOptions}=require('./settlement-core');
+const {buildSettlement,settlementOptions,reviewSettlement}=require('./settlement-core');
+const payrollReview=require('./legal/payroll-review');
 const {settlementWorkbook}=require('./settlement-export');
 const settlementFile=path.join(DATA_DIR,'finance_work_settlements.json');
 let workSettlements;
@@ -3403,23 +3837,37 @@ try { workSettlements=fs.existsSync(settlementFile)?JSON.parse(fs.readFileSync(s
 catch(e){throw new Error('Obračunov ni mogoče prebrati: '+e.message);}
 app.get('/finance/work-settlements/options',authRequired,financeAccess,(req,res)=>res.json(settlementOptions(jobs,projects,users)));
 app.get('/finance/work-settlements',authRequired,financeAccess,(req,res)=>res.json(workSettlements.map(({id,number,title,from,to,totals,createdAt})=>({id,number,title,from,to,totals,createdAt})).reverse()));
-app.post('/finance/work-settlements/preview',authRequired,financeAccess,(req,res)=>{
-  try { res.json(buildSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves})); }
-  catch(e){res.status(400).json({error:e.message});}
-});
-app.post('/finance/work-settlements',authRequired,financeAccess,async(req,res)=>{
+app.post('/finance/work-settlements/preview',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
   try {
-    const report=buildSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
+    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves,confirmedRules:v5Knowledge.confirmedRules()});
+    res.json(Object.assign({}, reviewed.report, {payrollReview:reviewed.review,analysis:intelligenceReview.settlementReview(reviewed.report)}));
+  }
+  catch(e){res.status(400).json(intelligenceReview.failure(e));}
+});
+app.post('/finance/work-settlements',authRequired,financeAccess,companyScope.scopeRequest,async(req,res)=>{
+  try {
+    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves,confirmedRules:v5Knowledge.confirmedRules()});
+    const report=reviewed.report, payrollLegal=reviewed.review;
+    if(req.body?.monthlyAdjustments?.some(a=>a.kind==='deduction')&&req.body.deductionsConfirmed!==true)return res.status(400).json({error:'Potrdi zakonito podlago odbitkov.'});
+    if(payrollLegal.canIssue!==true)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Informativnega obračuna ni dovoljeno shraniti.',payrollReview:payrollLegal});
     if(!report.work.length&&!report.adjustments.length)return res.status(400).json({error:'Za izbrane filtre ni dnevnikov.'});
     if(report.issues.length)return res.status(400).json({error:report.issues[0],issues:report.issues});
     await withFinanceWrite(async()=>{
       const year=new Date().getFullYear();
-      Object.assign(report,{id:crypto.randomUUID(),number:nextObrNumber(workSettlements, year),createdAt:Date.now(),createdBy:req.user.email});
+      Object.assign(report,{id:crypto.randomUUID(),number:nextObrNumber([...workSettlements,...settlementEditors], year),createdAt:Date.now(),createdBy:req.user.email});
       await archiveFinancePdf('settlement',report);
-      const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;
-      res.status(201).json(report);
+      const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;refreshFinanceSearch();
+      res.status(201).json(Object.assign({}, report, {payrollReview:payrollLegal}));
     });
   }catch(e){res.status(400).json({error:e.message});}
+});
+app.post('/finance/payroll/review',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
+  const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+  res.json(payrollReview.reviewPayroll(body));
+});
+app.post('/finance/payroll/issue',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
+  const decision=payrollReview.payrollIssueDecision(req.body);
+  res.status(decision.status).json(decision.body);
 });
 app.get('/finance/work-settlements/:id',authRequired,financeAccess,(req,res)=>{
   const report=workSettlements.find(s=>s.id===req.params.id);if(!report)return res.status(404).json({error:'Obračun ne obstaja.'});res.json(report);
@@ -3433,6 +3881,132 @@ app.get('/finance/work-settlements/:id/excel',authRequired,financeAccess,async(r
   }catch(e){res.status(500).json({error:'Izvoz obračuna ni uspel.'});}
 });
 
+// Obračun editor writes only its own document. Journals, stock and projects stay untouched.
+const settlementEditor=require('./settlement-editor');
+const settlementEditorFile=path.join(DATA_DIR,'finance_settlement_editor.json');
+let settlementEditors=[];
+try{settlementEditors=fs.existsSync(settlementEditorFile)?JSON.parse(fs.readFileSync(settlementEditorFile,'utf8')):[];if(!Array.isArray(settlementEditors))throw new Error('Pričakovan seznam.');}
+catch(e){throw new Error('Urejevalnika obračunov ni mogoče prebrati: '+e.message);}
+function saveSettlementEditors(){writeJSON(settlementEditorFile,settlementEditors);refreshFinanceSearch();}
+refreshFinanceSearch();
+app.get('/finance/settlement-editor',authRequired,financeAccess,(req,res)=>res.json(settlementEditors.map(({id,number,title,periodFrom,periodTo,totals,createdAt,status,mode})=>({id,number,title,from:periodFrom,to:periodTo,totals,createdAt,status,mode,editor:true})).reverse()));
+app.get('/finance/settlement-editor/:id',authRequired,financeAccess,(req,res)=>{
+  const record=settlementEditors.find(row=>row.id===req.params.id);
+  if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});
+  res.json(record);
+});
+app.post('/finance/settlement-editor',authRequired,financeAccess,async(req,res)=>{
+  try{
+    const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+    const compiled=settlementEditor.compile(body.snapshot?settlementEditor.snapshot(jobs,body):body);
+    await withFinanceWrite(async()=>{
+      const record={...compiled,id:crypto.randomUUID(),number:nextObrNumber([...workSettlements,...settlementEditors],new Date().getFullYear()),status:'Osnutek',issued:false,archived:false,createdAt:Date.now(),createdBy:req.user.email};
+      settlementEditors=[...settlementEditors,record];
+      saveSettlementEditors();
+      res.status(201).json(record);
+    });
+  }catch(e){if(!res.headersSent)res.status(400).json({error:e.message});}
+});
+const obracunPdf=require('./settlement-pdf');
+const obracunExcel=require('./settlement-excel');
+const settlementProfiles=require('./settlement-profiles');
+function settlementRoles(user){return user?.roles||[];}
+function settlementIsCeo(user){const roles=settlementRoles(user);return roles.includes('Owner')||roles.includes('CEO');}
+function settlementIsFinance(user){return settlementRoles(user).some(role=>['Owner','CEO','racunovodja','računovodja','finance'].includes(role));}
+function profileOptions(req){
+  const forced=req.forceSettlementPerson;
+  const person=forced||{email:String(req.query.personEmail||''),name:String(req.query.personName||''),id:String(req.query.personId||'')};
+  const external={};
+  for(const key of ['showHours','showMaterials','showPrices','showNotes','showPeopleNames']) if(req.query[key]!=null) external[key]=req.query[key]==='1'||req.query[key]==='true';
+  return {profile:req.query.profile,groupBy:req.query.groupBy,person,external};
+}
+function profileAccess(req,res,next){
+  try{
+    if(isTvOnly(req.user)) return res.status(403).json({error:'TV_READ_ONLY'});
+    const profile=settlementProfiles.normalizeProfile(req.query.profile);
+    if(req.query.groupBy) settlementProfiles.normalizeGroup(req.query.groupBy);
+    const self=String(req.user.email||'').trim().toLowerCase();
+    const requested=String(req.query.personEmail||'').trim().toLowerCase();
+    const otherPerson=(requested&&requested!==self)||(!requested&&!!(String(req.query.personName||'').trim()||String(req.query.personId||'').trim()));
+    const financeUser=settlementIsFinance(req.user);
+    const needsFinance=profile!=='individual'||(financeUser&&otherPerson);
+    const proceed=()=>{
+      if(profile==='ceo'&&!settlementIsCeo(req.user)) return res.status(403).json({error:'PROFILE_DENIED'});
+      if(!financeUser&&profile!=='individual') return res.status(403).json({error:'PROFILE_DENIED'});
+      if(!financeUser) req.forceSettlementPerson={email:req.user.email,name:users[req.user.email]?.name||req.user.email};
+      next();
+    };
+    if(needsFinance) return financeAccess(req,res,proceed);
+    return proceed();
+  }catch(e){if(!res.headersSent)res.status(e.status||400).json({error:e.message});}
+}
+function editorExportAccess(req,res,next){return req.query.profile?profileAccess(req,res,next):financeAccess(req,res,next);}
+function editorCompany(){return {name:finSettings.companyName||'HOUSETECH',address:finSettings.address||'',post:finSettings.post||'',vat:finSettings.companyVat||'',email:finSettings.email||''};}
+async function sendEditorExport(req,res,kind){
+  const stored=settlementEditors.find(row=>row.id===req.params.id);
+  if(!stored)return res.status(404).json({error:'Obračun ne obstaja.'});
+  let record=stored;
+  if(req.query.profile){try{record=settlementProfiles.project(stored,profileOptions(req));}catch(e){return res.status(e.status||400).json({error:e.message});}}
+  const company=record.company&&record.company.name?record.company:editorCompany();
+  if(kind==='excel'){
+    const buffer=await obracunExcel.workbook(record,company).xlsx.writeBuffer();
+    const name=obracunPdf.filename(record.number,'xlsx');
+    res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition',obracunPdf.contentDisposition('attachment',name));
+    return res.send(Buffer.from(buffer));
+  }
+  const name=obracunPdf.filename(record.number,'pdf');
+  res.setHeader('Content-Type','application/pdf');
+  res.setHeader('Content-Disposition',obracunPdf.contentDisposition(kind==='preview'?'inline':'attachment',name));
+  res.send(Buffer.from(obracunPdf.create(record,company).output('arraybuffer')));
+}
+app.get('/finance/settlement-editor/:id/view',authRequired,profileAccess,(req,res)=>{const record=settlementEditors.find(row=>row.id===req.params.id);if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});try{res.json(settlementProfiles.project(record,profileOptions(req)));}catch(e){res.status(e.status||400).json({error:e.message});}});
+app.get('/finance/settlement-editor/:id/preview',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'preview').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Predogled obračuna ni uspel.'});}));
+app.get('/finance/settlement-editor/:id/pdf',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'pdf').catch(()=>{if(!res.headersSent)res.status(500).json({error:'PDF obračuna ni uspel.'});}));
+app.get('/finance/settlement-editor/:id/excel',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'excel').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Excel obračuna ni uspel.'});}));
+app.post('/finance/settlement-editor/:id/create-invoice',authRequired,financeAccess,async(req,res)=>{
+  try{
+    const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+    await withFinanceWrite(async()=>{
+      const current=settlementEditors.find(row=>row.id===req.params.id);
+      if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
+      const draft=settlementProfiles.invoiceFrom(current, Array.isArray(body.itemIds)?body.itemIds:null);
+      const doc={...draft,id:crypto.randomUUID(),no:'',date:new Date().toISOString().slice(0,10),customer:{},sourceSettlementId:current.id,sourceSettlementNo:current.number||''};
+      finDocs=[...finDocs,doc];
+      saveFinDocs();
+      res.status(201).json(doc);
+    });
+  }catch(e){if(!res.headersSent)res.status(e.status||400).json({error:e.message});}
+});
+app.put('/finance/settlement-editor/:id',authRequired,financeAccess,async(req,res)=>{
+  try{
+    const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
+    await withFinanceWrite(async()=>{
+      const current=settlementEditors.find(row=>row.id===req.params.id);
+      if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
+      if(settlementEditor.isLocked(current))return res.status(409).json({error:'Izdan ali arhiviran obračun je nespremenljiv.'});
+      const compiled=settlementEditor.compile({...current,...body,mode:body.mode||body.kind||current.mode,periodFrom:body.periodFrom||body.from||current.periodFrom,periodTo:body.periodTo||body.to||current.periodTo});
+      const next={...compiled,id:current.id,number:current.number,status:'Osnutek',issued:false,archived:false,createdAt:current.createdAt,createdBy:current.createdBy,updatedAt:Date.now(),updatedBy:req.user.email};
+      settlementEditors=settlementEditors.map(row=>row.id===current.id?next:row);
+      saveSettlementEditors();
+      res.json(next);
+    });
+  }catch(e){if(!res.headersSent)res.status(400).json({error:e.message});}
+});
+app.post('/finance/settlement-editor/:id/issue',authRequired,financeAccess,async(req,res)=>{
+  const archive=req.body&&req.body.status==='Arhivirano';
+  try{
+    await withFinanceWrite(async()=>{
+      const current=settlementEditors.find(row=>row.id===req.params.id);
+      if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
+      if(settlementEditor.isLocked(current))return res.status(409).json({error:'Izdan ali arhiviran obračun je nespremenljiv.'});
+      const next={...current,status:archive?'Arhivirano':'Izdano',issued:!archive,archived:archive,immutable:true,lockedAt:Date.now(),lockedBy:req.user.email};
+      settlementEditors=settlementEditors.map(row=>row.id===current.id?next:row);
+      saveSettlementEditors();
+      res.json(next);
+    });
+  }catch(e){if(!res.headersSent)res.status(400).json({error:e.message});}
+});
 // Finance bridge: dnevniki -> obračun. Ne spreminja obstoječih job zapisov.
 // FIN-B1c: isti dnevnik je lahko enkrat na računu stranke (invoice) in enkrat na internem obračunu (internal). Znotraj tira šteje tudi osnutek; storno sprosti.
 function finJobBillingDoc(d,track){return d&&String(d.type||'')===track&&(track==='invoice'||track==='internal')&&!/^storn/i.test(String(d.status||''));}
@@ -3444,7 +4018,11 @@ app.get("/finance/unbilled-jobs", authRequired, financeAccess, (req,res)=>{
   const track=req.query.track==='internal'?'internal':'invoice';
   const list=(jobs||[]).filter(j=>(!projectId||String(j.projectId)===projectId)&&(!objectId||(String(j.objectId||"")===objectId||(j.objectEntries||[]).some(e=>String(e.objectId)===objectId)))&&j.ts>=from&&j.ts<=to&&!j.financeDocId);
   const billed=finBilledJobIds(finDocs,track);
-  res.json(list.filter(j=>!billed.has(String(j.id))));
+  const context=require('./knowledge-context').create({catalog:centralCatalog.items,confirmedRules:v5Knowledge.confirmedRules()});
+  res.json(list.filter(j=>!billed.has(String(j.id))).map(j=>{
+    context.check(j);
+    return {...j,materials:(j.materials||[]).map(context.journalMaterial)};
+  }));
 });
 app.post("/finance/mark-jobs-billed", authRequired, financeAccess, (req,res)=>{
   const ids=new Set(Array.isArray(req.body?.jobIds)?req.body.jobIds.map(String):[]);
@@ -3481,21 +4059,30 @@ const finImportUpload=uploadPolicy.createUploader((req, file, cb) => cb(null, fi
 const finCatalog=path.join(DATA_DIR,'finance_catalog.json'),finRules=path.join(DATA_DIR,'finance_ai_rules.json');
 let centralCatalog=readJSON(finCatalog,{version:2,items:[]}),aiRules=readJSON(finRules,[]);
 centralCatalog.items ||= []; finLearned.priceSources ||= []; finMaterialPrices.byId ||= {};
-const saveCatalog=()=>writeJSON(finCatalog,centralCatalog),saveAiRules=()=>writeJSON(finRules,aiRules);
+const corrections=require('./confirmed-learning');
+for(const rule of aiRules)require('./knowledge-context').assertOwner(rule);
+const activeCorrections=()=>aiRules.filter(r=>!r.revokedAt);
+const saveCatalog=()=>{writeJSON(finCatalog,centralCatalog);refreshFinanceSearch();},saveAiRules=()=>writeJSON(finRules,aiRules);
 function parseMoneySI(v){return imports.money(v);}
 function catalogKey(x){return String(x.name||'').toLowerCase().normalize('NFKC').replace(/\b(sistema|sistem)\b/g,'').replace(/[^a-z0-9čšž]+/gi,' ').trim().split(' ').sort().join(' ');}
 function syncCatalogFromLegacy(updatePrices=false){
   for(const [kind,list]of [['MATERIAL',materials],['STORITVE',finServices]])for(const row of list||[]){
     const field=kind==='MATERIAL'?'materialId':'serviceId';
-    let c=centralCatalog.items.find(x=>x[field]===row.id||(!x[field]&&x.kind===kind&&x.name===row.name&&x.uom===row.uom));
-    const price=parseMoneySI(kind==='MATERIAL'?(finMaterialPrices.byId[row.id]??row.price??0):(row.price??0));
-    if(!c){c={id:crypto.randomUUID(),[field]:row.id,name:row.name,category:row.category||kind,kind,uom:row.uom||'kos',activePrice:price,vat:row.vat??22,priceHistory:[],createdAt:Date.now()};centralCatalog.items.push(c);}
+    const identity=require('./item-identity');
+    let c=centralCatalog.items.find(x=>x[field]===row.id);
+    if(!c){
+      const possible=centralCatalog.items.filter(x=>!x[field]&&x.kind===kind&&x.name===row.name&&x.uom===row.uom&&!identity.conflictsIn([row,x]).length);
+      if(possible.length===1)c=possible[0];
+    }
+    const rawPrice=kind==='MATERIAL'?(finMaterialPrices.byId[row.id]??row.price):row.price;
+    const price=rawPrice==null||!String(rawPrice).trim()?null:parseMoneySI(rawPrice);
+    if(!c){c={...identity.properties(row),id:crypto.randomUUID(),[field]:row.id,name:row.name,category:row.category||kind,kind,uom:row.uom||null,activePrice:price,vat:row.vat??22,priceHistory:[],createdAt:Date.now()};centralCatalog.items.push(c);}
     else {c[field]=row.id;c.priceHistory ||= [];if(updatePrices){if(Number.isFinite(price)&&c.activePrice!==price)c.priceHistory.push({price:c.activePrice,at:Date.now(),source:'manual-previous'});Object.assign(c,{name:row.name,category:row.category||c.category,uom:row.uom||c.uom,activePrice:price,vat:row.vat??c.vat});}else{row.price=c.activePrice;if(kind==='MATERIAL')finMaterialPrices.byId[row.id]=c.activePrice;}}
   }
   const defaultRate=centralCatalog.items.find(c=>c.defaultWorkRate);if(defaultRate&&finSettings.hourlyRate!==defaultRate.activePrice){finSettings.hourlyRate=defaultRate.activePrice;saveFinSettings();}
   saveCatalog();
 }
-function catalogMaterial(m){const c=centralCatalog.items.find(x=>x.materialId===m.id);const listed=c?.activePrice??finMaterialPrices.byId[m.id]??m.price;return {...m,price:Number.isFinite(Number(listed))?Number(listed):null,catalogId:c?.id};}
+function catalogMaterial(m){const c=centralCatalog.items.find(x=>x.materialId===m.id);const listed=c?.activePrice??finMaterialPrices.byId[m.id]??m.price;return {...m,price:require('./knowledge-matching').price({activePrice:listed}),catalogId:c?.id};}
 if(!fs.existsSync(finCatalog)){
   const migrationBackup=path.join(DATA_DIR,'backups','before-central-catalog-v2');fs.mkdirSync(migrationBackup,{recursive:true});
   for(const file of [P.materials,FIN.services,FIN.materialPrices,FIN.docs,FIN.settings])if(fs.existsSync(file)&&!fs.existsSync(path.join(migrationBackup,path.basename(file))))fs.copyFileSync(file,path.join(migrationBackup,path.basename(file)));
@@ -3512,82 +4099,186 @@ function setProgress(req,message,extra={}){const id=req.headers['x-import-job'];
 app.get('/finance/import-progress/:id',authRequired,financeAccess,(req,res)=>{const p=progressJobs.get(req.params.id);if(!p||p.owner!==req.user.email)return res.status(404).json({error:'JOB_NOT_FOUND'});const {owner,...data}=p;res.json(data);});
 const progressCleanup=setInterval(()=>{for(const [id,p]of progressJobs)if(Date.now()-p.updatedAt>3600000)progressJobs.delete(id);},600000);progressCleanup.unref();
 function cleanupImports(files){for(const f of files||[])if(f.path&&path.resolve(f.path).startsWith(path.resolve(finImportDir)+path.sep)){try{fs.unlinkSync(f.path);}catch{}}const dirs=new Set((files||[]).map(f=>path.dirname(f.path)));for(const d of dirs)if(d!==finImportDir){try{fs.rmdirSync(d);}catch{}}}
-function unpackZip(f){return imports.unzip(f,finImportDir);}
-function expandFiles(files){const all=[];try{for(const f of files)if(path.extname(f.originalname).toLowerCase()==='.zip')all.push(...unpackZip(f));else if(imports.supported(f.originalname))all.push(f);else throw new Error('Nepodprt format: '+f.originalname);if(!all.length)throw new Error('Ni podprtih dokumentov v arhivu.');if(all.length>1000)throw new Error('Največ 1000 dokumentov na analizo.');return all;}catch(e){cleanupImports(all);throw e;}}
-function analyzeBankFile(f,fallback){
-  const ext=path.extname(f.originalname).toLowerCase();
-  if(ext==='.csv')return require('./bank-import').collect(imports.csvTransactions(fs.readFileSync(f.path,'utf8')),[],f.originalname,fallback);
-  if(ext==='.xls'||ext==='.xlsx')return require('./bank-import').collect(imports.spreadsheetTransactions(f),[],f.originalname,fallback);
-  throw new Error('Nepodprt format izpiska. Uvozi CSV ali Excel.');
-}
-function matchTransaction(t){
-  const canonical=v=>String(v||'').replace(/[^a-z0-9]/gi,'').toLowerCase();
-  const pool=t.type==='in'?finDocs.filter(d=>normalizeFinDocType(d.type)==='invoice'&&String(d.status||'').toLowerCase()!=='osnutek'):finReceived;
-  const scored=pool.filter(d=>!d.bankTransactionId&&!['plačano','paid','poravnano'].includes(String(d.status||'').trim().toLowerCase())&&!/storn|pregled/i.test(d.status||'')).map(d=>{
-    const amount=parseMoneySI(d.totals?.gross??d.amount??0)-(t.type==='in'?legacyPayments.filter(p=>p.docId===d.id).reduce((sum,p)=>sum+parseMoneySI(p.amount),0):0);let score=0,signals=[];
-    if((d.currency||'EUR')!==t.currency||Math.abs(amount-t.amount)>Math.min(1,Math.max(0,parseMoneySI(finSettings.matchTolerance??0.05))))return null;
-    score+=50;signals.push('znesek');
-    const ref=canonical(d.reference||d.ref);if(ref&&ref===canonical(t.reference)){score+=30;signals.push('sklic');}
-    const iban=canonical(d.iban||d.customer?.iban);if(iban&&iban===canonical(t.iban)){score+=20;signals.push('IBAN');}
-    const partner=canonical(d.customer?.name||d.supplier);if(partner&&partner===canonical(t.payerPayee)){score+=15;signals.push('partner');}
-    const no=String(d.no||'');if(no.length>=3&&new RegExp('(^|[^a-z0-9])'+no.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-z0-9])','i').test(t.description+' '+t.purpose+' '+t.reference)){score+=30;signals.push('št. računa');}
-    const delta=(new Date(t.date)-new Date(d.date))/86400000;if(Number.isFinite(delta)&&delta>=0&&delta<=90){score+=5;signals.push('datum');}
-    return {id:d.id,label:d.no||d.supplier||d.customer?.name,score,signals};
-  }).filter(Boolean).sort((a,b)=>b.score-a.score);
-  // Multiple amount-compatible invoices always require review.
-  if(scored.length===1&&scored[0].score>=85)return {status:'auto',match:scored[0],candidates:scored};
-  return {status:scored.length?'review':'none',candidates:scored};
-}
-function transactionSeen(){return new Set(finTransactions.map(imports.fingerprint));}
+const bankFileReview=require('./bank-file-review');
+const bankFileUpload=require('multer')({dest:finImportDir,limits:{fileSize:12*1024*1024,files:1,fields:4,fieldSize:1000,parts:5}}).single('statement');
+let bankReviewBusy=false;
+const bankMatch=require('./bank-match');
+function bankMatchOptions(t){return {money:parseMoneySI,typeOf:d=>normalizeFinDocType(d.type),paid:d=>t.type==='in'?legacyPayments.filter(p=>p.docId===d.id).reduce((sum,p)=>sum+parseMoneySI(p.amount),0):0};}
+function bankMatchPool(t){return t.type==='in'?finDocs:finReceived;}
+function matchEvidence(t,doc){const opts=bankMatchOptions(t);return bankMatch.evidence(t,doc,{money:opts.money,paid:opts.paid(doc)});}
+function matchTransaction(t){return bankMatch.match(t,t?bankMatchPool(t):[],t?bankMatchOptions(t):{});}
+app.get('/finance/transactions/:id/candidates',authRequired,financeAccess,(req,res)=>{
+ const t=finTransactions.find(x=>x.id===req.params.id);if(!t||t.linkedDocId||t.linkedReceivedId)return res.status(404).json({error:'Odprta transakcija ne obstaja.'});
+ res.set('Cache-Control','no-store').json({direction:t.type,amount:t.amount,currency:t.currency||'EUR',candidates:bankMatch.ranked(t,bankMatchPool(t),bankMatchOptions(t))});
+});
+function transactionSeen(){return require('./bank-duplicates').index(finTransactions);}
 const aiUnavailable=(req,res)=>res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});
 app.get('/finance/integrations/status',authRequired,financeAccess,aiUnavailable);
 app.post(['/finance/integrations/ai/test','/finance/integrations/openai/test'],authRequired,financeAccess,aiUnavailable);
-app.post('/finance/bank/import',authRequired,financeAccess,finImportUpload.single('statement'),async(req,res)=>{
-  let files=[];try{
-    if(!req.file)throw new Error('Izberite datoteko.');files=expandFiles([req.file]);const rows=[],accounts=[],errors=[],fallback=finAccounts.find(a=>a.id===req.body?.accountId);
-    for(let i=0;i<files.length;i++){setProgress(req,`Analiziram dokument ${i+1}/${files.length}...`);try{const result=await analyzeBankFile(files[i],fallback);if(!result.transactions.length&&!result.accounts.length)throw new Error('Ni najdenih transakcij ali stanja.');rows.push(...result.transactions);accounts.push(...result.accounts);}catch(e){errors.push({file:files[i].originalname,error:e.message});}}
+const bankPreviews=require('./bank-preview').create();
+const intelligenceReview=require('./intelligence-core');
+app.post('/finance/bank/import',authRequired,financeAccess,bankFileUpload,async(req,res)=>{
+  let files=[],ownsBusy=false;try{
+    if(!req.file)throw new Error('Izberite datoteko.');if(bankReviewBusy)throw new Error('Drug bančni pregled še poteka.');bankReviewBusy=true;ownsBusy=true;files=await bankFileReview.files(req.file,finImportDir);const rows=[],accounts=[],errors=[],fallback=finAccounts.find(a=>a.id===req.body?.accountId);
+    for(let i=0;i<files.length;i++){setProgress(req,`Analiziram dokument ${i+1}/${files.length}...`);try{const result=await bankFileReview.analyze(files[i],fallback);if(!result.transactions.length&&!result.accounts.length)throw new Error('Ni najdenih transakcij ali stanja.');if(rows.length+result.transactions.length>5000)throw new Error('Največ 5000 transakcij na paket. Razdeli izpiske.');rows.push(...result.transactions);accounts.push(...result.accounts);}catch(e){errors.push({file:files[i].originalname,error:e.message});}}
     const seen=transactionSeen();let duplicates=0,autoMatched=0,review=0;
-    for(const t of rows){if(seen.has(t.importFingerprint)){t.duplicate=true;duplicates++;continue;}seen.add(t.importFingerprint);const m=matchTransaction(t);Object.assign(t,{matchStatus:m.status,match:m.match,matchCandidates:m.candidates});if(m.status==='auto')autoMatched++;if(m.status==='review')review++;}
+    for(const t of rows){const duplicate=seen.check(t);seen.add(t);
+      if(duplicate){t.duplicate=true;t.duplicateKind=duplicate;duplicates++;continue;}const m=matchTransaction(t);Object.assign(t,{matchStatus:m.status,match:m.match,matchCandidates:m.candidates});if(m.status==='auto')autoMatched++;if(m.status==='review')review++;}
     const byDoc=new Map();for(const t of rows.filter(t=>!t.duplicate&&t.matchStatus==='auto')){const k=t.type+'|'+t.match.id;if(byDoc.has(k)){const other=byDoc.get(k);if(other.matchStatus==='auto'){other.matchStatus='review';autoMatched--;review++;}t.matchStatus='review';autoMatched--;review++;}else byDoc.set(k,t);}
-    setProgress(req,'Predogled uvoza je pripravljen.',{done:true});res.json({transactions:rows,accounts,balancePreview:bankAccounts.summary(bankAccounts.merge(finAccounts,accounts),[...finTransactions,...rows.filter(t=>!t.duplicate)]),summary:{filesAnalyzed:files.length,transactionsFound:rows.length,newTransactions:rows.length-duplicates,duplicates,autoMatched,review},errors,preview:true});
-  }catch(e){setProgress(req,e.message,{done:true,error:true});res.status(400).json({error:'BANK_IMPORT_FAILED',message:e.message});}finally{cleanupImports([...files,...(req.file?[req.file]:[])]);}
+    bankPreviews.remember(req.user.email,rows,accounts);
+    setProgress(req,'Predogled uvoza je pripravljen.',{done:true});res.json({analysis:intelligenceReview.bankReview(rows,errors),transactions:rows,accounts,balancePreview:bankAccounts.summary(bankAccounts.merge(finAccounts,accounts),[...finTransactions,...rows.filter(t=>!t.duplicate)]),summary:{filesAnalyzed:files.length,transactionsFound:rows.length,totalParsed:rows.length,newTransactions:rows.length-duplicates,imported:rows.length-duplicates,duplicates,duplicatesSkipped:duplicates,autoMatched,review},errors,preview:true});
+  }catch(e){setProgress(req,e.message,{done:true,error:true});res.status(400).json({...intelligenceReview.failure(e),error:'BANK_IMPORT_FAILED'});}finally{cleanupImports([...files,...(req.file?[req.file]:[])]);if(ownsBusy)bankReviewBusy=false;}
 });
-app.post('/finance/bank/commit',authRequired,financeAccess,(req,res)=>{
+app.post('/finance/bank/commit',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
   try{
-    if(!Array.isArray(req.body?.transactions))throw new Error('Manjka predogled transakcij.');
+    if(req.body?.confirmed!==true||!Array.isArray(req.body.transactions)||req.body.transactions.length>5000)throw new Error('Potrdi predogled največ 5000 transakcij.');
+    const candidates=bankPreviews.verify(req.user.email,req.body.transactions,req.body.accounts||[]);
     const nextAccounts=bankAccounts.merge(finAccounts,req.body.accounts||[]);
-    const incoming=req.body.transactions.filter(x=>!x.duplicate).map(x=>({...imports.normalizeTx(x),sourceFile:String(x.sourceFile||'')})),seen=transactionSeen();let added=0,autoMatched=0,review=0;
+    const distinct=new Set(Array.isArray(req.body.distinct)?req.body.distinct:[]);
+    const allowed=new Set(req.body.transactions.filter(x=>x.duplicateKind==='possible').map(x=>x.id));
+    if([...distinct].some(id=>!allowed.has(id)))throw new Error('Preveri izbiro ločenih plačil.');
+    const incoming=req.body.transactions.filter(x=>!x.duplicate||distinct.has(x.id)).map(x=>{const t=imports.normalizeTx(x);require('./review-core').assertReview('bank',t,validDate);return {...t,...(distinct.has(x.id)?{distinctConfirmedBy:req.user.email}:{}),sourceFile:String(x.sourceFile||'')};}),seen=transactionSeen();let added=0,autoMatched=0,review=0;
     for(const t of incoming)if(t.accountId&&!nextAccounts.some(a=>a.id===t.accountId&&a.currency===t.currency))throw new Error('Preveri račun in valuto transakcije.');
     // Recompute matches on the backend, never trust a browser-provided document ID.
     const counts=new Map();for(const t of incoming){const m=matchTransaction(t);if(m.match){const key=t.type+'|'+m.match.id;counts.set(key,(counts.get(key)||0)+1);}}
-    for(const t of incoming){if(seen.has(t.importFingerprint))continue;let m=matchTransaction(t);if(m.match&&counts.get(t.type+'|'+m.match.id)>1)m={...m,status:'review'};
+    for(const t of incoming){const duplicate=seen.check(t);
+      if(duplicate==='exact'||(duplicate&&!t.distinctConfirmedBy))continue;
+      let m=matchTransaction(t);if(m.match&&(counts.get(t.type+'|'+m.match.id)>1||candidates.get(t.importFingerprint)!==m.match.id))m={...m,status:'review'};
       Object.assign(t,{matchStatus:m.status,matchCandidates:m.candidates});
-      if(m.status==='auto'){const d=(t.type==='in'?finDocs:finReceived).find(d=>d.id===m.match.id);d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;autoMatched++;}
-      if(m.status==='review')review++;finTransactions.push(t);seen.add(t.importFingerprint);added++;
-    }writeJSON(FIN.accounts,nextAccounts);finAccounts=nextAccounts;saveFinTransactions();saveFinDocs();saveFinReceived();logFinance('bank_import',{by:req.user.email,added,autoMatched,review});res.json({success:true,added,autoMatched,review});
-  }catch(e){res.status(400).json({error:'BANK_COMMIT_FAILED',message:e.message});}
+      if(m.status==='auto'&&m.evidence){const d=(t.type==='in'?finDocs:finReceived).find(d=>d.id===m.match.id);if(!d)throw new Error('Povezava nima dokumenta.');d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;d.paymentMatch={transactionId:t.id,signals:m.evidence.signals,reference:m.evidence.reference,amountCents:m.evidence.amountCents,documentNo:m.evidence.documentNo};t.matchEvidence=m.evidence;t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;autoMatched++;}
+      if(m.status==='review')review++;finTransactions.push(t);seen.add(t);added++;
+    }writeJSON(FIN.accounts,nextAccounts);finAccounts=nextAccounts;saveFinTransactions();saveFinDocs();saveFinReceived();logFinance('bank_import',{by:req.user.email,added,autoMatched,review});res.json({success:true,added,imported:added,duplicatesSkipped:incoming.length-added,totalParsed:incoming.length,autoMatched,review});
+  }catch(e){res.status(400).json({...intelligenceReview.failure(e),error:'BANK_COMMIT_FAILED'});}
 });
 app.post('/finance/transactions/:id/link',authRequired,financeAccess,(req,res)=>{
-  const t=finTransactions.find(x=>x.id===req.params.id),d=(t?.type==='in'?finDocs:finReceived).find(x=>x.id===req.body?.documentId);
-  if(!t||!d)return res.status(400).json({error:'Neveljavna transakcija ali račun.'});
-  if(t.linkedDocId||t.linkedReceivedId||d.bankTransactionId||['plačano','paid','poravnano'].includes(String(d.status||'').trim().toLowerCase()))return res.status(409).json({error:'Transakcija ali račun je že povezan.'});
-  t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;t.matchStatus='confirmed';d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;
-  rememberRule({type:'invoice-link',from:t.payerPayee||t.description,to:d.no||d.id,supplier:t.payerPayee,documentId:d.id},req.user.email);saveFinTransactions();saveFinDocs();saveFinReceived();res.json({ok:true});
+  const t=finTransactions.find(x=>x.id===req.params.id);
+  const documentId=String(req.body?.documentId||'');
+  if(!t||!documentId)return res.status(400).json({error:'Neveljavna transakcija ali račun.'});
+  if(!(Number(t.amount)>0))return res.status(400).json({error:'Neveljaven znesek transakcije.'});
+  const issued=finDocs.find(x=>x.id===documentId);
+  const received=finReceived.find(x=>x.id===documentId);
+  if(t.type==='out'&&issued&&['invoice','advance'].includes(normalizeFinDocType(issued.type)))return res.status(400).json({error:'Smer plačila ne ustreza dokumentu.'});
+  if(t.type==='in'&&received)return res.status(400).json({error:'Smer plačila ne ustreza dokumentu.'});
+  const d=t.type==='in'?issued:received;
+  if(!d)return res.status(400).json({error:'Neveljavna transakcija ali račun.'});
+  if(t.type==='in'&&!['invoice','advance'].includes(normalizeFinDocType(d.type)))return res.status(400).json({error:'Smer plačila ne ustreza dokumentu.'});
+  if(t.linkedDocId===d.id||t.linkedReceivedId===d.id||d.bankTransactionId===t.id)return res.status(400).json({error:'Transakcija je že povezana s tem dokumentom.'});
+  if(t.linkedDocId||t.linkedReceivedId||d.bankTransactionId||(['plačano','paid','poravnano'].includes(String(d.status||'').trim().toLowerCase())&&normalizeFinDocType(d.type)!=='advance'))return res.status(400).json({error:'Transakcija ali račun je že povezan.'});
+  if(!bankMatch.eligible(d,t.type,x=>normalizeFinDocType(x.type)))return res.status(400).json({error:'Dokument ni odprt za povezavo.'});
+  const evidence=matchEvidence(t,d);
+  if(evidence.ibanConflict&&req.body?.confirmDifferentPartner!==true)return res.status(400).json({error:'IBAN partnerja se razlikuje. Preveri ročno in potrdi.'});
+  let fxPayment;
+  if(d.fx){
+    try{fxPayment=require('./receipt-fx').payment(d,t,req.body,req.user.email);}
+    catch(e){return res.status(400).json({error:e.message});}
+  }
+  if(!fxPayment&&!evidence.exactAmount)return res.status(400).json({error:'Znesek transakcije se ne ujema z odprtim zneskom dokumenta.'});
+  if(fxPayment){
+    const linkEvidence={signals:['potrditev',...evidence.signals],documentId:d.id,documentNo:evidence.label,amountCents:evidence.amountCents,reference:evidence.reference,fxPayment};
+    const transactions=finTransactions.map(x=>x===t?{...t,linkedReceivedId:d.id,matchStatus:'confirmed',matchEvidence:linkEvidence}:x);
+    const received=finReceived.map(x=>x===d?{...d,status:'Plačano',paidDate:t.date,paidAt:t.date,bankTransactionId:t.id,paymentMatch:linkEvidence,fxPayment}:x);
+    importTx.commit(DATA_DIR,new Map([[FIN.transactions,transactions],[FIN.received,received]]),durable.recordGroup);
+    finTransactions=transactions;finReceived=received;refreshFinanceSearch();
+    return res.json({ok:true,evidence:linkEvidence});
+  }
+  const linkEvidence={signals:['potrditev',...evidence.signals],documentId:d.id,documentNo:evidence.label,amountCents:evidence.amountCents,reference:evidence.reference};
+  t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;t.matchStatus='confirmed';t.matchEvidence=linkEvidence;d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;d.paymentMatch=linkEvidence;
+  rememberRule({type:'invoice-link',from:t.payerPayee||t.description,to:d.no||d.id,supplier:t.payerPayee,documentId:d.id},req.user.email);saveFinTransactions();saveFinDocs();saveFinReceived();res.json({ok:true,evidence:linkEvidence});
 });
-function rememberRule(rule,email){if(finSettings.aiLearning==='off')return;const r={...rule,id:crypto.randomUUID(),confirmedAt:Date.now(),confirmedBy:email};const previous=aiRules.findIndex(x=>x.type===r.type&&x.from===r.from&&x.supplier===r.supplier);if(previous>=0)aiRules[previous]=r;else aiRules.push(r);saveAiRules();}
+function rememberRule(rule,email){
+ if(finSettings.aiLearning==='off')return;
+ corrections.record(aiRules,rule,email,companyScope.current?.companyId);
+ saveAiRules();
+}
+const catalogClean=require('./finance-catalog-clean');
+const cleanupFile=path.join(DATA_DIR,'finance_catalog_cleanup.json');
+let catalogCleanup=readJSON(cleanupFile,catalogClean.emptyStore());
+catalogCleanup.plans ||= [];catalogCleanup.backups ||= [];catalogCleanup.audit ||= [];
+const saveCleanup=()=>writeJSON(cleanupFile,catalogCleanup);
+function cleanupSnapshot(){
+  const raw=(file,value)=>fs.existsSync(file)?fs.readFileSync(file,'utf8'):JSON.stringify(value);
+  return {catalog:centralCatalog,materials,docs:finDocs,catalogText:raw(finCatalog,centralCatalog),materialsText:raw(P.materials,materials),docsText:raw(FIN.docs,finDocs)};
+}
+function commitCleanup(store,next,originals){
+  const writes=new Map([[finCatalog,next.catalog],[P.materials,next.materials],[FIN.docs,next.docs],[cleanupFile,store]]);
+  importTx.commit(DATA_DIR,writes,durable.recordGroup,fs.renameSync,originals);
+  catalogCleanup=store;centralCatalog=next.catalog;materials=next.materials;finDocs=next.docs;refreshFinanceSearch();
+}
+app.get('/finance/catalog/cleanup/latest',authRequired,financeAccess,(req,res)=>{
+  if(!catalogClean.isOwner(users,req.user.email))return res.sendStatus(403);
+  const latest=catalogCleanup.backups.at(-1);
+  res.set('Cache-Control','no-store').json({backupId:latest?.after&&!latest.restoredAt?latest.id:null});
+});
+app.post('/finance/catalog/cleanup/preview',authRequired,financeAccess,(req,res)=>{
+  if(!catalogClean.isOwner(users,req.user.email))return res.status(403).json({error:'Samo Owner ali CEO lahko čisti katalog.'});
+  const report=catalogClean.preview({catalog:centralCatalog,materials,docs:finDocs,users,mappings:req.body&&req.body.mappings});
+  catalogCleanup.audit.push({at:new Date().toISOString(),actor:String(req.user.email).toLowerCase(),action:'preview',planId:'',backupId:'',counts:{mappings:report.mappings.length,deletes:0}});
+  saveCleanup();
+  const pending=catalogCleanup.plans.find(p=>p.hash===report.planHash&&p.status==='pending');
+  report.approvals=(pending?.approvals||[]).filter(a=>catalogClean.isOwner(users,a.email)).length;
+  res.json(report);
+});
+app.post('/finance/catalog/cleanup/approve',authRequired,financeAccess,(req,res)=>{
+  if(!catalogClean.isOwner(users,req.user.email))return res.status(403).json({error:'Samo Owner ali CEO lahko čisti katalog.'});
+  const result=catalogClean.approve(catalogCleanup,users,req.user.email,req.body&&req.body.mappings,String(req.body&&req.body.planHash||''),centralCatalog,{materials,docs:finDocs});
+  if(!result.ok)return res.status(result.status).json({error:result.error});
+  saveCleanup();
+  res.status(result.status).json(result);
+});
+app.post('/finance/catalog/cleanup/apply',authRequired,financeAccess,(req,res)=>{
+  if(!catalogClean.isOwner(users,req.user.email))return res.status(403).json({error:'Samo Owner ali CEO lahko čisti katalog.'});
+  const store=structuredClone(catalogCleanup);
+  const result=catalogClean.apply(store,cleanupSnapshot(),users,req.user.email,req.body&&req.body.mappings,String(req.body&&req.body.planHash||''));
+  if(!result.ok)return res.status(result.status).json({error:result.error});
+  const backupDir=path.join(DATA_DIR,'finance-catalog-backups');fs.mkdirSync(backupDir,{recursive:true});
+  writeJSON(path.join(backupDir,result.backupId+'.json'),result.backup);
+  commitCleanup(store,result);
+  res.status(result.status).json({ok:true,backupId:result.backupId,planId:result.planId,deletes:0});
+});
+app.post('/finance/catalog/cleanup/rollback',authRequired,financeAccess,(req,res)=>{
+  if(!catalogClean.isOwner(users,req.user.email))return res.status(403).json({error:'Samo Owner ali CEO lahko povrne katalog.'});
+  const backupId=String(req.body&&req.body.backupId||'');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(backupId))return res.status(400).json({error:'Neveljavna varnostna kopija.'});
+  if(!(catalogCleanup.backups||[]).some(row=>row.id===backupId))return res.status(404).json({error:'Varnostna kopija ne obstaja.'});
+  const backupDir=path.resolve(DATA_DIR,'finance-catalog-backups');
+  const targetPath=path.resolve(backupDir,backupId+'.json');
+  if(!targetPath.startsWith(backupDir+path.sep))return res.status(400).json({error:'Neveljavna varnostna kopija.'});
+  if(!fs.existsSync(targetPath))return res.status(404).json({error:'Varnostna kopija ne obstaja.'});
+  const backup=readJSON(targetPath,null);
+  if(backup?.id!==backupId)return res.status(409).json({error:'Kopija se ne ujema z izbiro.'});
+  const store=structuredClone(catalogCleanup);
+  const result=catalogClean.rollback(store,users,req.user.email,backup,{catalog:centralCatalog,materials,docs:finDocs});
+  if(!result.ok)return res.status(result.status).json({error:result.error});
+  commitCleanup(store,{catalog:JSON.parse(result.catalog),materials:JSON.parse(result.materials),docs:JSON.parse(result.docs)},
+    new Map([[finCatalog,result.catalog],[P.materials,result.materials],[FIN.docs,result.docs]]));
+  res.status(result.status).json({ok:true,backupId});
+});
 app.get('/catalog',authRequired,(req,res)=>res.json(centralCatalog));
 app.get('/finance/payments',authRequired,financeAccess,(req,res)=>res.json(legacyPayments));
 app.get('/finance/catalog',authRequired,financeAccess,(req,res)=>res.json(centralCatalog));
-app.get('/finance/ai/rules',authRequired,financeAccess,(req,res)=>res.json(aiRules));
-app.post('/finance/ai/rules',authRequired,financeAccess,(req,res)=>{if(!req.body?.from||!req.body?.to)return res.status(400).json({error:'Pravilo potrebuje izvor in potrjen popravek.'});rememberRule({type:String(req.body.type||'correction'),from:String(req.body.from),to:String(req.body.to),category:String(req.body.category||''),projectId:String(req.body.projectId||''),supplier:String(req.body.supplier||'')},req.user.email);res.json({ok:true});});
-app.delete('/finance/ai/rules/:id',authRequired,financeAccess,(req,res)=>{aiRules=aiRules.filter(x=>x.id!==req.params.id);saveAiRules();res.json({ok:true});});
+app.get('/finance/ai/rules',authRequired,financeAccess,(req,res)=>res.set('Cache-Control','private, no-store').json(aiRules));
+app.post('/finance/ai/rules',authRequired,financeAccess,(req,res)=>{
+ try{
+  require('./knowledge-context').assertOwner(req.body);
+  if(finSettings.aiLearning==='off')throw Error('Učenje je izklopljeno.');
+  rememberRule(corrections.correction(req.body),req.user.email);
+  res.json({ok:true});
+ }catch(e){res.status(400).json(intelligenceReview.failure(e));}
+});
+app.delete('/finance/ai/rules/:id',authRequired,financeAccess,(req,res)=>{
+ try{
+  const revoked=corrections.revoke(aiRules,req.params.id,req.user.email);
+  const next=aiRules.map(x=>x.id===revoked.id?revoked:x);
+  writeJSON(finRules,next);aiRules=next;res.json({ok:true});
+ }catch(e){res.status(400).json(intelligenceReview.failure(e));}
+});
 function uniqueCatalogHistory(rows){
   const seen=new Set();return rows.filter(h=>{if(!h.documentNo&&!h.sourceFile)return true;const key=JSON.stringify([h.documentNo||'',h.sourceFile||'',h.date||'',h.name||'',h.price,h.discount,h.qty]);if(seen.has(key))return false;seen.add(key);return true;});
 }
 function normalizeCatalogItems(raw){
   const groups=new Map();
   for(const item of raw){if(!item.name.trim()||!Number.isFinite(item.price)||item.price<0||item.discount<0||item.discount>100||item.vat<0||item.vat>100)throw new Error('AI postavka ima neveljaven naziv/ceno/popust/DDV.');
-    const rule=aiRules.find(r=>['catalog-confirmation','correction'].includes(r.type)&&catalogKey({name:r.from})===catalogKey(item));
+    const rule=activeCorrections().find(r=>['catalog-confirmation','correction'].includes(r.type)&&catalogKey({name:r.from})===catalogKey(item));
     const x={...item,originalName:item.name,name:rule?.to||item.name,category:rule?.category||item.category,uom:item.uom.toLowerCase()};const k=catalogKey(x)+'|'+x.uom+'|'+x.kind;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);
   }
   return [...groups.values()].map(g=>{
@@ -3624,7 +4315,7 @@ app.post('/finance/ai/catalog-publish',authRequired,financeAccess,(req,res)=>{
 
 // Seed only new, unambiguous items from explicit reference catalog sheets; never overwrite an active manual price.
 const v5SeedPath=path.join(__dirname,'seeds','catalog-v5.json');
-if(process.env.V5_IMPORT_REFERENCE_CATALOG==='true'&&fs.existsSync(v5SeedPath)&&centralCatalog.v5ReferenceSeed!==5){
+if(!companyScope.current&&process.env.V5_IMPORT_REFERENCE_CATALOG==='true'&&fs.existsSync(v5SeedPath)&&centralCatalog.v5ReferenceSeed!==5){
   const seed=JSON.parse(fs.readFileSync(v5SeedPath,'utf8'));const key=x=>require('./v5-core').norm(x.name)+'|'+require('./v5-core').unit(x.uom)+'|'+x.kind;
   const backupDir=path.join(DATA_DIR,'backups','before-v5-catalog');fs.mkdirSync(backupDir,{recursive:true});
   for(const file of [finCatalog,P.materials,FIN.services,FIN.materialPrices])if(fs.existsSync(file)&&!fs.existsSync(path.join(backupDir,path.basename(file))))fs.copyFileSync(file,path.join(backupDir,path.basename(file)));
@@ -3638,38 +4329,61 @@ if(process.env.V5_IMPORT_REFERENCE_CATALOG==='true'&&fs.existsSync(v5SeedPath)&&
 }
 
 function plannedTaskIds(){return fs.existsSync(P.workplans)?fs.readdirSync(P.workplans).filter(f=>/^plan-\d{4}-\d{2}\.json$/.test(f)).flatMap(f=>Object.values(readJSON(path.join(P.workplans,f),{days:{}}).days||{}).flat().filter(a=>a.status!=='Opravljeno').flatMap(a=>[a.taskId,...(a.todoIds||[])].filter(Boolean))):[];}
-require('./v5-routes')(app,{
+const v5Knowledge=require('./v5-routes')(app,{
   dataDir:DATA_DIR,readJSON,writeJSON,auth:authRequired,finance:financeAccess,upload,storage:durable,drive:driveArchive,
-  catalog:()=>centralCatalog,projects:()=>projects,users:()=>users,settings:()=>finSettings,rules:()=>aiRules,
+  catalog:()=>centralCatalog,projects:()=>projects,users:()=>users,settings:()=>finSettings,rules:activeCorrections,
   holidays:()=>holidays,
   plannedTasks:plannedTaskIds,
   jobs:()=>jobs,todos:()=>todos,customers:()=>finCustomers,docs:()=>finDocs,settlements:()=>workSettlements,
   received:()=>finReceived,
   addCustomers:rows=>{finCustomers.push(...rows);saveFinCustomers();},
   addReceived:rows=>{finReceived.push(...rows);saveFinReceived();},
-  analyzeIncoming:async(file)=>{
-    const text=await imports.documentText(file);if(!text.trim())throw new Error('Dokument nima besedila. Skeniran račun potrebuje OCR.');
-    let data=extractInvoiceText(text);
-    if(!data.amount)data.amount=null;if(!data.net)data.net=null;if(!data.vatAmount)data.vatAmount=null;
-    if(/\b(?:USD|GBP|CHF)\b/.test(text))throw new Error('Račun ni jasno v EUR. Uvoz drugih valut zahteva ločeno obravnavo.');
-    return {...data,status:'Za pregled'};
+  analyzeIncoming:file=>require('./invoice-analysis').analyze(file,extractInvoiceText),
+  materials:()=>materials,materialPrices:()=>finMaterialPrices.byId,
+  publishMaterialReview:({rows,restoreId,email,space,file})=>{
+    const publication=require('./material-publication');
+    const before={materials,catalog:centralCatalog,prices:finMaterialPrices,pending:materialNfcPending,movements:materialTx,rules:aiRules};
+    const history={jobs,docs:finDocs};
+    const backupFile=path.join(DATA_DIR,'material_review_undo.json');
+    const change=restoreId
+      ?publication.restore(restoreId,readJSON(backupFile,null),before,space,history,email)
+      :publication.prepare(rows,before,space,history,email,(rules,rule)=>{
+        if(finSettings.aiLearning!=='off')corrections.record(rules,rule,email,companyScope.current?.companyId);
+      });
+    const {data,next,backup}=change;
+    const writes=new Map([[P.materials,data.materials],[finCatalog,data.catalog],[FIN.materialPrices,data.prices],
+      [P.materialNfcPending,data.pending],[P.materialTx,data.movements],[finRules,data.rules],[file,next]]);
+    if(backup)writes.set(backupFile,backup);
+    importTx.commit(DATA_DIR,writes,durable.recordGroup);
+    materials=data.materials;centralCatalog=data.catalog;finMaterialPrices=data.prices;
+    materialNfcPending=data.pending;materialTx=data.movements;aiRules=data.rules;
+    Object.assign(space,next);refreshFinanceSearch();
+    return {undoId:next.materialUndo?.id||null};
   },
-  materials:()=>materials,
-  applyMaterialReview:(rows,email)=>{
-    const result=require('./material-review').apply(rows,{materials,catalog:centralCatalog.items,prices:finMaterialPrices.byId},email);
-    // Store a recoverable copy before publishing changes. Issued documents and journal price snapshots remain intact.
-    const backup=path.join(DATA_DIR,'backups','material-review-'+Date.now()+'.json');
-    writeJSON(backup,{materials,centralCatalog,finMaterialPrices,at:Date.now(),by:email});
-    materials=result.materials;centralCatalog.items=result.catalog;finMaterialPrices.byId=result.prices;
-    centralCatalog.mergedItems=[...(centralCatalog.mergedItems||[]),...result.archived];
-    centralCatalog.aliases={...(centralCatalog.aliases||{}),...result.catalogAliases};
-    const map=result.materialAliases;
-    materialNfcPending.forEach(ev=>{if(map[ev.materialId])ev.materialId=map[ev.materialId];});
-    // Stock movement history is retained under the canonical stock id, with the original id for audit.
-    materialTx.forEach(tx=>{if(map[tx.materialId]&&map[tx.materialId]!==tx.materialId){tx.originalMaterialId ||= tx.materialId;tx.materialId=map[tx.materialId];}});
-    for(const row of rows)rememberRule({type:'material-review',from:row.variants.map(x=>x.name).join(' | '),to:row.name,uom:row.uom,category:row.category},email);
-    saveMaterials();saveCatalog();saveFinMaterialPrices();saveMaterialNfcPending();saveMaterialTx();return result;
-  },
+  commitImport:(purpose,fn)=>withFinanceWrite(()=>{
+    const before={finCustomers,finDocs,finReceived,centralCatalog,materials,finMaterialPrices,finServices,aiRules};
+    // No await inside this critical section. Keep old references until the
+    // complete batch, archive and finance changes are ready to publish.
+    inboundWrites=new Map();
+    try{
+      if(purpose==='customers')finCustomers=finCustomers.slice();
+      else if(purpose==='issued-documents')finDocs=finDocs.slice();
+      else if(purpose==='received')finReceived=finReceived.slice();
+      else{
+        centralCatalog=structuredClone(centralCatalog);materials=structuredClone(materials);
+        finMaterialPrices=structuredClone(finMaterialPrices);finServices=structuredClone(finServices);aiRules=aiRules.slice();
+      }
+      const result=fn();
+      if(result?.then)throw new Error('Uvoz mora biti sinhron.');
+      importTx.commit(DATA_DIR,inboundWrites,durable.recordGroup);
+      result.publish?.();
+      return result;
+    }catch(e){
+      ({finCustomers,finDocs,finReceived,centralCatalog,materials,finMaterialPrices,finServices,aiRules}=before);
+      refreshFinanceSearch();throw e;
+    }finally{inboundWrites=null;}
+  }),
+  addHistoricalDocument:doc=>{const key=require('./issued-document-import').key;if(finDocs.some(x=>x.importHash===doc.importHash||key(x)===key(doc)))throw new Error('Dokument se je med pregledom že uvozil. Ponovno preveri podvojitve.');finDocs.push(doc);saveFinDocs();},
   addDoc:async doc=>{await archiveFinancePdf('document',doc);finDocs.push(doc);saveFinDocs();},
   addTasks:(rows,projectId,meetingId,email)=>{let n=0;for(const row of rows){if(todos.some(t=>t.meetingId===meetingId&&t.text===row.text))continue;todos.push({id:crypto.randomUUID(),projectId,text:row.text,due:row.due,done:false,by:email,ts:Date.now(),meetingId,priority:'Srednja'});n++;}saveTodos();return n;},
   applyCatalog:(rows,email)=>{for(const row of rows){
@@ -3677,8 +4391,9 @@ require('./v5-routes')(app,{
     if(!item){item={id:crypto.randomUUID(),priceHistory:[],createdAt:Date.now()};centralCatalog.items.push(item);}
     item.priceHistory||=[];item.priceHistory.push({at:Date.now(),previous:item.activePrice,price:Number(row.proposedPrice),source:'v5-confirmed-reference',by:email,sourceFile:row.sourceFile,sourceSheet:row.sourceSheet,sourceRow:row.sourceRow});
     Object.assign(item,{name:row.name.trim(),description:row.description||'',kind:row.kind,uom:row.uom,category:row.category||row.kind,activePrice:Number(row.proposedPrice),vat:item.vat??22});
+    Object.assign(item,require('./item-identity').properties(row));
     rememberRule({type:'catalog-confirmation',from:row.originalName||row.name,to:row.name,price:Number(row.proposedPrice),uom:row.uom,category:row.category||row.kind},email);
-    if(item.kind==='MATERIAL'){let m=materials.find(m=>m.id===item.materialId);if(!m){m={id:crypto.randomUUID(),qty:0};materials.push(m);item.materialId=m.id;}Object.assign(m,{name:item.name,uom:item.uom,price:item.activePrice,category:item.category});finMaterialPrices.byId[m.id]=item.activePrice;}
+    if(item.kind==='MATERIAL'){let m=materials.find(m=>m.id===item.materialId);if(!m){m={id:crypto.randomUUID(),qty:0};materials.push(m);item.materialId=m.id;}Object.assign(m,require('./item-identity').properties(item),{name:item.name,uom:item.uom,price:item.activePrice,category:item.category});finMaterialPrices.byId[m.id]=item.activePrice;}
     else{let service=finServices.find(x=>x.id===item.serviceId);if(!service){service={id:crypto.randomUUID()};finServices.push(service);item.serviceId=service.id;}Object.assign(service,{name:item.name,uom:item.uom,price:item.activePrice,vat:item.vat,category:item.category});}
   }saveCatalog();saveMaterials();saveFinMaterialPrices();saveFinServices();return {published:rows.length};},
   leaves:()=>leaves,
@@ -3698,11 +4413,11 @@ require('./v5-routes')(app,{
   }
 });
 
-app.use((err,req,res,next)=>{if(!err)return next();res.status(400).json({error:err.code||'REQUEST_FAILED',message:err.message||'Napaka zahteve.'});});
+app.use((err,req,res,next)=>{if(!err)return next();res.status(err.code==='LIMIT_FILE_SIZE'?413:400).json({error:err.code||'REQUEST_FAILED',message:err.message||'Napaka zahteve.'});});
 // ---- statika ----
 app.get("/nfc/material/:materialId", (req, res) => res.redirect(302,'/index.html?nfcMaterial='+encodeURIComponent(req.params.materialId)));
-app.use("/", express.static(WEB_DIR, { index: "index.html" }));
-app.get("/", (req, res) => res.sendFile(path.join(WEB_DIR, "index.html")));
+app.use("/", express.static(WEB_DIR, { index: "index.html", setHeaders(res,filePath){ if(String(filePath).toLowerCase().endsWith('.html')) res.setHeader('Cache-Control','no-store'); } }));
+app.get("/", (req, res) => { res.set('Cache-Control','no-store'); res.sendFile(path.join(WEB_DIR, "index.html")); });
 
 const remindersModule=require('./journal-reminders');
 journalReminders=remindersModule.create({
@@ -3714,9 +4429,22 @@ journalReminders=remindersModule.create({
 const reminderScheduler=remindersModule.scheduler({run:now=>journalReminders.runDue(now),exclusive:durable.exclusive,onError:error=>console.error('Preverjanje neoddanih dnevnikov ni uspelo:',error.message)});
 durable.finishStartup().then(async()=>{
   await reminderScheduler.start();
-  return app.listen(PORT,()=>{
+  const httpServer=app.listen(PORT,()=>{
     console.log(`Server running on http://localhost:${PORT}`);
     console.log(`Serving WEB from: ${WEB_DIR}`);
     console.log(`DATA dir: ${DATA_DIR}`);
   });
+  let shuttingDown=false;
+  const shutdown=signal=>{
+    if(shuttingDown)return;
+    shuttingDown=true;
+    console.error('Zaustavitev ('+signal+'): čakam, da se odprti zapisi potrdijo.');
+    const force=setTimeout(()=>process.exit(0),20000);
+    const done=()=>{clearTimeout(force);process.exit(0);};
+    try{if(httpServer&&typeof httpServer.close==='function')httpServer.close(()=>{});if(httpServer&&typeof httpServer.closeIdleConnections==='function')httpServer.closeIdleConnections();}catch(e){}
+    try{if(reminderScheduler&&typeof reminderScheduler.stop==='function')reminderScheduler.stop();}catch(e){}
+    durable.close().then(done,done);
+  };
+  process.on('SIGTERM',()=>shutdown('SIGTERM'));
+  process.on('SIGINT',()=>shutdown('SIGINT'));
 }).catch(async e=>{console.error('Zagon baze ni uspel:',e.message);await durable.close().catch(()=>{});process.exitCode=1;});

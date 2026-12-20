@@ -121,13 +121,13 @@ function loginScript(req,res){
   res.send(LOGIN_JS);
 }
 function enter(req,res,api){
+  res.set('Cache-Control','no-store');
   const found=findUser(api.users(),req.body?.email);
   if(!found||!found.user||found.user.disabled)return res.status(404).json({error:'Uporabnik ne obstaja.'});
   const before=Object.keys(api.users());
   const issued=api.issue(res,found.email);
   if(Object.keys(api.users()).length!==before.length)return res.status(500).json({error:'Prijava ne sme ustvariti uporabnika.'});
   if(wantsHtml(req))return res.redirect(303,'/');
-  res.set('Cache-Control','no-store');
   res.json(issued);
 }
 function mount(app,api){

@@ -111,4 +111,4 @@ if(require.main===module){
     console.log('Sandbox pripravljen. Lastnik: '+result.ownerName+' <'+result.email+'>.');
   }).catch(error=>{console.error(error.message);process.exitCode=1;});
 }
-module.exports={run,slug};
+module.exports={run,slug,putCollection,ensureSchema};

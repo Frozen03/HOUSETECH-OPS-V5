@@ -1,93 +1,137 @@
 const crypto=require('node:crypto');
+const itemIdentity=require('./item-identity');
+const kb=require('./knowledge-housetech');
 const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-const tokens=s=>norm(s).split(' ').filter(Boolean);
-const unit=s=>({kom:'kos',pcs:'kos',m2:'m²',m3:'m³',ur:'h',x:'kos',meter:'m',met:'m'}[String(s||'').trim().toLowerCase()]||String(s||'').trim().toLowerCase());
-const service=s=>/^(monta[zž]|vezav|vrtan|program|merit|izvedb|priklop|demonta[zž]|servis)/i.test(s);
-function signature(s){
- return String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
- .replace(/(\d),(\d)/g,'$1.$2').replace(/×/g,'x')
- .replace(/(\d)\s*x\s*(\d+(?:\.\d+)?)/g,' $1x$2 ')
- .replace(/mm\s*[²2](?!\w)/g,' ').replace(/nym[\s-]*j/g,'nymj')
- .replace(/\b(nik|p)\s*-?\s*(\d+)\b/g,'$1 $2')
- .replace(/([a-z])(\d)/g,'$1 $2').replace(/(\d)([a-z])/g,'$1 $2')
- .replace(/[^a-z0-9.]+/g,' ').trim().split(/\s+/).filter(Boolean);
-}
-function match(name,catalog,kind,uom){
- const a=signature(name),key=a.slice().sort().join(' ');
- const cable=s=>{const n=String(s).toLowerCase().replace(/×/g,'x').replace(/,/g,'.');const m=n.match(/\b(\d+)\s*x\s*(\d+(?:\.\d+)?)/);return m?m[1]+'x'+Number(m[2]):null;};
- const spec=cable(name),nym=/\bnym[\s-]*j\b/i.test(name);
- const consumable=s=>{const n=norm(s);return /\bmaterial\b/.test(n)&&/\b(drobni|potrosni|montazni)\b/.test(n)&&n.split(' ').every(t=>['drobni','potrosni','montazni','material','in'].includes(t));};
- const numbers=a.filter(t=>/\d/.test(t));
- const ranked=catalog.map(i=>{
- const b=signature(i.name), exact=key===b.slice().sort().join(' ');
- const compatible=!uom||!i.uom||unit(uom)===unit(i.uom);
- const same=i.kind===kind;
- let score=0;
- if(compatible){
- if(nym&&spec){if(/\bnym[\s-]*j\b/i.test(i.name)&&cable(i.name)===spec&&same)score=exact?1:.94;}
- else if(consumable(name)&&consumable(i.name)&&same)score=exact?1:.86;
- else if(!numbers.some(t=>!b.includes(t))){const overlap=a.filter(t=>b.includes(t)).length;score=exact?(same?1:.96):same?overlap/Math.max(a.length,b.length,1):0;}
- }
- return {i,score};
- }).sort((a,b)=>b.score-a.score);
- const first=ranked[0],second=ranked[1];
- return {item:first&&first.score>=.75&&(!second||first.score-second.score>=.10)?first.i:null,suggestion:first&&first.score>=.45?first.i.name:null};
-}
+const {quantity,workKind}=require('./field-notes');
+const {createMatcher,price}=require('./knowledge-matching');
 function category(s){
  const n=norm(s);
+ if(/kamer|bulletcam|domecam|turretcam|videonadzor|nvr|sd kartic/.test(n))return 'Videonadzor';
  if(/ajax|alarm|fibra|vlom/.test(n))return 'Alarmni sistem';
  if(/domofon|dom enot/.test(n))return 'Domofonski sistem';
  if(/poe|switch|utp|cat6|nym|kanal|montazni material/.test(n))return 'Omrežje in inštalacijski material';
- if(/kamera|videonadzor|nvr|sd kartic/.test(n))return 'Videonadzor';
+ if(/zaluz|sencil/.test(n))return 'Žaluzije in senčila';
+ if(/polnilnic|polnilc|wallbox/.test(n))return 'Polnilnice';
  if(/ubiquiti|unifi|wifi|omrez|switch|router/.test(n))return 'Omrežje';
  if(/svetil|razsvet|dali|led trak/.test(n))return 'Razsvetljava';
  if(/knx|shelly|pametn/.test(n))return 'Pametne inštalacije';
  if(/kabel|vodnik|vticnic|doz|varovalk|stikal/.test(n))return 'Elektroinštalacije';
  return 'Ostala dela in material';
 }
-function prepare(text,catalog=[],materials=[]){
- const questions=[],groups=[],id=()=>crypto.randomUUID();
- const linked=new Set(catalog.filter(i=>i.kind==='MATERIAL').map(i=>String(i.materialId||'')));
- const pool=[...catalog,...materials.filter(m=>!linked.has(String(m.id))&&!catalog.some(i=>i.kind==='MATERIAL'&&norm(i.name)===norm(m.name))).map(m=>({name:m.name,kind:'MATERIAL',materialId:m.id,uom:m.uom,activePrice:null}))];
- let explicit='',globalInstall=false;
- const lines=String(text).split(/\r?\n|;/).map(s=>s.trim().replace(/^[-•]\s*/, '')).filter(Boolean);
- const installOnly=/^dobav[ao]\s*(?:in|&|\+)\s*monta[zž][ao][.!]?$/i;
- if(lines.length&&installOnly.test(lines[lines.length-1])){globalInstall=true;lines.pop();}
- function group(name){let g=groups.find(g=>g.name===name);if(!g){g={name,rows:[],install:false};groups.push(g);}return g;}
- function row(name,kind,qty,uom){
- const m=match(name,pool,kind,uom),item=m.item;
- if(item)kind=item.kind;
- if(!item)questions.push((m.suggestion?'Preveri podobno postavko: '+m.suggestion+' za ':'Ni zanesljivega ujemanja v ceniku: ')+name);
- return {id:id(),description:item?.name||name,detail:'',kind,qty,uom:unit(uom||item?.uom||'kos'),price:item?.activePrice??null,catalogId:item?.id||'',refId:item?.materialId||item?.serviceId||item?.id||'',taxCategory:kind==='MATERIAL'?'goods':'service',confirmed:false};
+// Use loose wording only to flag a possible duplicate. Never use it to
+// identify a catalog item, change quantities or infer a price.
+function reviewIdentity(name,item){
+ const plain=norm(name);
+ if(item.phase==='installation' && !item.catalogId && (!item.uom||item.uom==='kos') &&
+    /^(?:predpriprava|predprirpava|priprava) (?:za )?(?:ev )?(?:polnilnic[aeo]|polnilc[aeo]|wallbox)$/.test(plain)){
+  return ['ev-preparation',null];
  }
- for(let line of lines){
- if(installOnly.test(line)){if(explicit)group(explicit).install=true;else globalInstall=true;continue;}
- if(/^(?:sklop\s*[:–-]\s*)/i.test(line)||/^[^:]{1,100}:$/.test(line)){explicit=line.replace(/^sklop\s*[:–-]\s*/i,'').replace(/:$/,'').trim();continue;}
- let install=/\bdobav[ao]\s*(?:in|&|\+)\s*monta[zž][ao]\b/i.test(line);
- line=line.replace(/\bdobav[ao]\s*(?:in|&|\+)\s*monta[zž][ao]\b/ig,'').replace(/^[\s:,-]+|[\s:,-]+$/g,'');
- if(!line)continue;
- const q=line.match(/^(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h|ur|x)\s*(?=\S)(.+)$/i)||null;
- const tail=!q&&line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h|ur)$/i);
- let name=(q?q[3]:tail?tail[1]:line).replace(/\bdahu\b/ig,'Dahua').replace(/\bdom enota\b/ig,'domofonska enota'),qty=q?Number(q[1].replace(',','.')):tail?Number(tail[2].replace(',','.')):null,uom=q?q[2]:tail?tail[3]:null;
- let alternatives=[],detail='';
- name=name.replace(/\(([^()]*)\)/g,(_,p)=>{const a=p.replace(/^(?:ali|alternativa\s*:?)\s*/i,'').trim();if(/^(ali\b|alternativa\b)/i.test(p)||match(a,pool,'MATERIAL').item){alternatives.push(a);}else{detail+=(detail?'; ':'')+p;if(!/^\d|^(?:barva|dimenzija|opomba|tip)\b/i.test(p))questions.push('Preveri, ali je oklepaj alternativa ali opomba: '+p);}return ' ';});
- const parts=name.split(/\s+ali\s+/i).map(s=>s.trim()).filter(Boolean);name=parts.shift()||line;alternatives.push(...parts.map(a=>/^\d+\s*MP$/i.test(a)&&/\d+\s*MP$/i.test(name)?name.replace(/\d+\s*MP$/i,a):a));
- const extra=/\s+\+\s+monta[zž]ni material$/i.test(name);if(extra)name=name.replace(/\s+\+\s+monta[zž]ni material$/i,'');
- const kind=service(name)?'STORITVE':'MATERIAL',g=group(explicit||category(name)),item=row(name,kind,qty,uom);
- if(detail)item.detail=[item.detail,detail].filter(Boolean).join('; ');
- if(alternatives.length)item.alternatives=[...new Set(alternatives)].map(a=>{const alt=row(a,kind,qty,uom);return {id:id(),name:alt.description,description:alt.detail||'',price:alt.price==null||qty==null?null:Math.round(alt.price*qty*100)/100,refId:alt.refId,catalogId:alt.catalogId};});
- g.rows.push(item);if(extra)g.rows.push(row('Drobni montažni material','MATERIAL',null,null));if(install)g.install=true;
+ return [item.catalogId||itemIdentity.nameKey(name),item.uom];
+}
+function prepare(text,catalog=[],materials=[],rules=[],lookup=createMatcher(catalog,materials,rules)){
+ const questions=new Set(),groups=new Map(),optionalItems=[],seen=new Map(),id=()=>crypto.randomUUID();
+ const lines=String(text).split(/\r?\n|;/).map((text,index)=>({text:text.trim(),number:index+1})).filter(line=>line.text);
+ if(lines.length>2000)throw new Error('Razdeli spisek na največ 2000 vrstic.');
+ let explicit='',globalInstall=null,optionalSection='';
+ const supplyInstall=/\bdobav[ao]\s*(?:in|&|\+)\s*monta[zž][ao]\b/i;
+ function group(name){
+  if(!groups.has(name))groups.set(name,{name,rows:[],install:null});
+  return groups.get(name);
+ }
+ function row(name,kind,qty,uom,source,status='required',allowPrice=true){
+  const match=allowPrice?lookup({name,kind,uom}):{suggestions:[]};
+  const item=match.item, amount=price(item);
+  if(item)kind=item.kind;
+  if(!item && match.suggestions.length)questions.add('Preveri podobne postavke za '+name+' — '+match.suggestions.map(s=>s.name).join(', ')+'.');
+  if(!item && !match.suggestions.length)questions.add('Ni zanesljivega ujemanja v ceniku za '+name+'.');
+  const description=item?.name||name;
+  const unit=itemIdentity.unitKey(uom||item?.uom)||null;
+  const warnings=kb.getDependencyWarnings({text:name,models:[description],lengthM:unit==='m'?qty:null});
+  for(const w of warnings.warnings)questions.add(w.warning);
+  return {id:id(),description,detail:'',kind,qty,uom:unit,price:amount,catalogId:item?.id||'',
+    refId:item?.materialId||item?.serviceId||item?.id||'',taxCategory:kind==='MATERIAL'?'goods':'service',
+    status,phase:warnings.phase,confirmed:false,sourceText:source.text,sourceLine:source.number,
+    sourceAlias:allowPrice&&name.length<=200?name:null,sourceUnit:uom||null,sourceKind:kind,
+    priceSource:amount==null?null:'company-catalog',matchSource:match.source||null,
+    suggestions:match.suggestions,...(match.ruleId?{learningRuleId:match.ruleId}:{})};
+ }
+ for(const source of lines){
+  let line=source.text.replace(/^[-•]\s*/,'');
+  const optional=line.match(/^(opcijsk[oaie]|opcija|dodatna možnost|po želji|predlog|predlagano)\b\s*[:–-]?\s*(.*)$/i);
+  if(/^(?:obvezno|zahtevano|sklop)\b\s*[:–-]/i.test(line))optionalSection='';
+  if(optional || optionalSection){
+   const status=optional?(/^pred/i.test(optional[1])?'proposed':'optional'):optionalSection;
+   const content=optional?optional[2]:line;
+   if(!content){optionalSection=status;continue;}
+   const q=quantity(content);
+   optionalItems.push({sourceText:source.text,sourceLine:source.number,description:content,status,
+     qty:q.qty,uom:q.uom,price:null,confirmed:false});
+   continue;
+  }
+  line=line.replace(/^(obvezno|zahtevano)\s*[:–-]\s*/i,'');
+  if(!line){explicit='';continue;}
+  if(/^(?:sklop\s*[:–-]\s*)/i.test(line)||/^[^:]{1,100}:$/.test(line)){
+   explicit=line.replace(/^sklop\s*[:–-]\s*/i,'').replace(/:$/,'').trim();continue;
+  }
+  const install=supplyInstall.test(line);
+  if(install){
+   line=line.replace(supplyInstall,'').replace(/^[\s:,.!-]+|[\s:,.!-]+$/g,'');
+   if(!line){if(explicit)group(explicit).install=source;else globalInstall=source;continue;}
+  }
+  const {name:raw,qty,uom}=quantity(line);
+  if(!raw)throw new Error('V vrstici '+source.number+' manjka naziv postavke.');
+  let name=raw.replace(/\bdahu\b/ig,'Dahua').replace(/\bdom enota\b/ig,'domofonska enota');
+  const alternatives=[],details=[];
+  name=name.replace(/\(([^()]*)\)/g,(_,p)=>{
+   if(/^(ali\b|alternativa\b)/i.test(p))alternatives.push(p.replace(/^(?:ali|alternativa\s*:?)\s*/i,'').trim());
+   else details.push(p);
+   return ' ';
+  }).trim();
+  // Only an explicit choice introduces an alternative. An unverified qualifier
+  // (colour, model, voltage...) must not be stripped to obtain a catalog price.
+  name=name.replace(/\b(\d+)\s*(?:\/|ali)\s*(\d+)\s*MP\b/i,'$1 MP ali $2 MP');
+  const parts=name.split(/\s+ali\s+/i).map(s=>s.trim()).filter(Boolean);
+  name=parts.shift()||line;
+  alternatives.push(...parts.map(a=>/^\d+\s*MP$/i.test(a)&&/\d+\s*MP$/i.test(name)?name.replace(/\d+\s*MP$/i,a):a));
+  const extra=/\s+\+\s+monta[zž]ni material$/i.test(name);
+  if(extra)name=name.replace(/\s+\+\s+monta[zž]ni material$/i,'');
+  const kind=workKind(name),g=group(explicit||category(name));
+  const item=row(name,kind,qty,uom,source,'required',!details.length);
+  if(details.length){item.detail=details.join('; ');questions.add('Preveri opis in izvedbo za '+source.text+'.');}
+  const fingerprint=JSON.stringify([explicit,...reviewIdentity(name,item),item.kind,item.detail]);
+  if(seen.has(fingerprint)){
+   const first=seen.get(fingerprint);
+   questions.add('Možen dvojnik v vrsticah '+first.sourceLine+' in '+source.number+' — '+name+'. Obe vrstici sta ohranjeni.');
+   first.possibleDuplicate=item.possibleDuplicate=true;
+  }else seen.set(fingerprint,item);
+  if(alternatives.length){
+   item.alternatives=[...new Set(alternatives.filter(Boolean))].map(a=>{
+    const alt=row(a,workKind(a),qty,uom,source,'alternative',!details.length);
+    return {...alt,name:alt.description,description:alt.detail};
+   });
+   questions.add('Preveri izbiro za '+source.text+'. Alternative se ne prištejejo.');
+  }
+  g.rows.push(item);
+  if(extra)g.rows.push(row('Drobni montažni material','MATERIAL',null,null,source));
+  if(install)g.install=source;
  }
  const items=[];
- for(const g of groups){
- if(!g.rows.length)continue;
- if((globalInstall||g.install)&&g.rows.some(i=>i.kind==='MATERIAL')&&!g.rows.some(i=>i.kind==='STORITVE'&&/monta|priklop|izvedb/i.test(i.description))){
- const labour=row('Montaža '+g.name,'STORITVE',null,null);g.rows.push(labour);
+ for(const g of groups.values()){
+  if(!g.rows.length)continue;
+  if((globalInstall||g.install)&&g.rows.some(i=>i.kind==='MATERIAL')&&!g.rows.some(i=>i.kind!=='MATERIAL'&&/monta|priklop|izvedb/i.test(i.description))){
+   g.rows.push(row('Montaža '+g.name,'STORITVE',null,null,g.install||globalInstall));
+  }
+  items.push({id:id(),type:'section',description:g.name,name:g.name},...g.rows);
  }
- items.push({id:id(),type:'section',description:g.name,name:g.name},...g.rows);
+ const rows=items.filter(i=>i.type!=='section');
+ if(rows.length>2000)throw new Error('Preveč postavk v predlogu.');
+ const modelNames=rows.filter(i=>!i.alternatives).map(i=>i.description);
+ for(const warning of kb.getDependencyWarnings({models:modelNames}).warnings){
+  if(warning.id!=='led-length-meters')questions.add(warning.warning);
  }
- if(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null)))questions.push('Dopolni manjkajoče načrtovane količine in cene.');
- if(items.some(i=>i.alternatives?.some(a=>a.price==null)))questions.push('Dopolni cene alternativ.');
- return {items,questions:[...new Set(questions)]};
+ if(rows.some(i=>i.qty==null||i.price==null||!i.uom))questions.add('Dopolni manjkajoče količine, enote in cene.');
+ if(rows.some(i=>i.alternatives?.some(a=>a.price==null)))questions.add('Dopolni cene alternativ.');
+ for(const item of optionalItems)questions.add('Ni vključeno v obvezne postavke ('+(item.status==='optional'?'opcijsko':'predlagano')+'): '+item.description+'. Dodaj ročno po potrditvi.');
+ return {items,optionalItems,questions:[...questions]};
 }
 module.exports={prepare};

@@ -5,13 +5,33 @@
  const picker={open:false,input:null,mode:'row',active:0,hits:[],query:'',rowIndex:-1};
  function foldChar(ch){return String(ch||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
  function fold(value){return [...String(value||'')].map(foldChar).join('');}
+ function alternativeName(value){
+  const name=typeof value==='string'?value.trim():'';
+  return /^(undefined|null)$/i.test(name)?'':name;
+ }
+ function alternativeCatalogFields(item){
+  const name=alternativeName(item?.desc)||alternativeName(item?.name)||alternativeName(String(item?.label??'').replace(/^\s*\[(?:M|S)\]\s*/i,''));
+  const description=typeof item?.description==='string'?item.description:typeof item?.detail==='string'?item.detail:'';
+  const price=item?.price==null||item.price===''?'':String(item.price);
+  return {name,description,price};
+ }
+ function fillAlternativeCatalog(item,fields){
+  const data=alternativeCatalogFields(item);
+  if(!data.name)return null;
+  fields.name.value=data.name;fields.description.value=data.description;fields.price.value=data.price;
+  if(fields.search)fields.search.value=data.name;
+  return data;
+ }
+ function resolveAlternativeName(value,selected){
+  return alternativeName(value)||alternativeCatalogFields(selected).name;
+ }
  function searchCatalog(catalog, query){
   const q=fold(query).trim();
   const words=q.split(/[^a-z0-9]+/).filter(Boolean);
   if(!words.length) return [];
   const hits=[];
   for(const item of catalog||[]){
-   const name=fold(item.desc||item.label||'');
+   const name=fold(item.desc||item.name||item.label||'');
    const category=fold(item.category||'');
    const unit=fold(item.uom||'');
    const hay=name+' '+category+' '+unit;
@@ -122,14 +142,25 @@
   return rest;
  }
  function blank(){return {id:crypto.randomUUID(),refKind:'manual',refId:'',name:'',desc:'',description:'',detail:'',qty:1,uom:'kos',price:null,discount:0,vat:api.defaultVat(),taxCategory:''};}
+ function evidence(row){
+  if(!row.sourceText)return '';
+  const source=row.matchSource==='confirmed-alias'?'Potrjena povezava podjetja':row.matchSource==='company-material'?'Material podjetja':row.matchSource==='company-catalog'?'Cenik podjetja':'Ročni pregled';
+  const suggestions=(Array.isArray(row.suggestions)?row.suggestions:[]).slice(0,3).map(item=>[item.name,item.model,item.sku,item.uom].filter(Boolean).join(' · '));
+  const title=[row.possibleDuplicate?'Možen dvojnik':'',source,row.priceSource==='manual'?'ročna cena':row.priceSource==='company-catalog'?'cena iz cenika':''].filter(Boolean).join(' · ');
+  const remember=row.manualSelection&&row.catalogId&&row.sourceAlias&&!row.learningRuleId&&fold(row.sourceAlias)!==fold(lineName(row))?
+    '<button type="button" class="text-btn" data-confirm-alias>Zapomni si povezavo</button>':'';
+  return '<details class="kb-evidence"><summary>'+esc(title)+'</summary><div>Vrstica '+esc(row.sourceLine)+' · '+esc(row.sourceText)+'</div>'+
+    (suggestions.length?'<div>Možnosti iz kataloga</div><ul>'+suggestions.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':'')+remember+'</details>';
+ }
  function render(){
   const rows=api.items();
-  const lineCount=rows.filter(row=>!isSection(row)).length;
-  const subs=sectionSubtotals(rows).filter(group=>group.name);
+  const lineCount=rows.filter(row=>!row.advanceDeduction&&!isSection(row)).length;
+  const subs=sectionSubtotals(rows.filter(row=>!row.advanceDeduction)).filter(group=>group.name);
   let sectionAt=0, zap=0;
   absorbSectionAlternatives(rows);
   $('itemsCount').textContent=lineCount?lineCount+' '+(lineCount===1?'postavka':'postavk'):'';
   $('itemsBody').innerHTML=rows.map((row,i)=>{
+   if(row.advanceDeduction)return '';
    if(isSection(row)){
     const sub=subs[sectionAt++]||{net:0};
     return `<tr class="item-section" data-item-index="${i}"><td colspan="10"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><span class="section-actions"><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></span></div></td></tr>`;
@@ -144,7 +175,7 @@
    return `<tr class="document-item-row${missing?' price-missing':''}${suggested?' price-suggested':''}" data-item-index="${i}">
     <td class="col-drag" data-label="Premakni"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni postavko" title="Premakni postavko">⋮⋮</button></td>
     <td class="item-no" data-label="Zap.">${zap}</td>
-    <td class="item-name-cell" data-label="Postavka"><div class="name-line"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">${alts.add}</div><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea>${alts.chips?`<div class="alt-list">${alts.chips}</div>`:''}</td>
+    <td class="item-name-cell" data-label="Postavka"><div class="name-line"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">${detail?'':`<button type="button" class="text-btn alt-link" data-add-description aria-label="Dodaj opis">+ Opis</button>`}${alts.add}</div><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea>${alts.chips?`<div class="alt-list">${alts.chips}</div>`:''}${evidence(row)}</td>
     <td data-label="Količina"><input data-item-field="qty" inputmode="decimal" value="${row.qty??''}" aria-label="Količina"></td>
     <td data-label="EM"><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
     <td data-label="Cena"><input data-item-field="price" inputmode="decimal" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
@@ -215,7 +246,7 @@
  function priceText(option, qty){
   const pick=api.tierPrice?api.tierPrice(option, qty):{price:option.price??null};
   const price=pick?.price;
-  if(price==null||price===''||!Number.isFinite(Number(price))||Number(price)===0) return 'brez cene';
+  if(price==null||price===''||!Number.isFinite(Number(price))) return 'brez cene';
   return money(price);
  }
  function paintPicker(){
@@ -290,6 +321,10 @@
   row.detail=row.description;row.catalogId=option.catalogId||'';
   row.uom=option.uom||row.uom||'kos';
   row.price=pick.price==null||pick.price===''?null:Number(pick.price);
+  if(row.sourceText){
+   delete row.learningRuleId;row.manualSelection=true;row.matchSource='company-catalog';row.suggestions=[];
+   row.priceSource=row.price==null?null:'company-catalog';
+  }
   row.priceSuggested=row.price!=null;
   row.priceConfirmed=false;
   row.vat=api.zeroVat?.()?0:(option.vat??row.vat);
@@ -394,20 +429,25 @@
   }
   return list;
  }
+ function loadFinanceCalc(){
+  if(root.HTFinanceCalc&&typeof root.HTFinanceCalc.alternativeQuote==='function') return root.HTFinanceCalc;
+  return require('./finance-calc');
+ }
  function choiceGroups(items){
   const groups=[];
+  const calc=loadFinanceCalc();
   (items||[]).forEach((row, index)=>{
    if(isSection(row)) return;
    const options=(Array.isArray(row?.alternatives)?row.alternatives:[]).filter(alt=>alt&&String(alt.name||'').trim());
    if(!options.length) return;
-   const baseLines=[row];
-   const baseNet=Math.round(baseLines.reduce((sum,item)=>sum+roundedLineNet(item),0)*100)/100;
+   const quoted=options.map(alt=>({alt, quote:calc.alternativeQuote(row, alt)}));
    groups.push({
-    index, kind:row.type==='section'?'section':'line', label:lineName(row)||(row.type==='section'?'Sklop':'Postavka'), baseNet,
-    options:options.map(alt=>{
-     const price=Number(alt.price)||0;
-     return {id:alt.id||'', name:String(alt.name), description:String(alt.description||''), price, surcharge:Math.round((price-baseNet)*100)/100};
-    })
+    index, kind:row.type==='section'?'section':'line', label:lineName(row)||(row.type==='section'?'Sklop':'Postavka'), baseNet:quoted[0].quote.baseLineNet,
+    options:quoted.map(({alt, quote})=>({
+     id:alt.id||'', name:String(alt.name), description:String(alt.description||''),
+     price:quote.unitPrice, qty:quote.qty, discount:quote.discount, lineNet:quote.altLineNet, baseNet:quote.baseLineNet,
+     surcharge:quote.deltaNet, deltaNet:quote.deltaNet, qtyLabel:quote.qtyLabel, unitLabel:quote.unitLabel, deltaLabel:quote.deltaLabel
+    }))
    });
   });
   groups.forEach((group, index)=>{group.letter=String.fromCharCode(65+index);});
@@ -427,7 +467,11 @@
    const alt=group.options[choice];
    const row=list[group.index]||{};
    if(isSection(row)) return;
-   list[group.index]={...row, name:alt.name, desc:alt.name, description:alt.description||'', qty:1, price:alt.price, discount:0};
+   const option=row.alternatives?.find(a=>a.id===alt.id)||row.alternatives?.[choice];
+   list[group.index]={...row, name:alt.name, desc:alt.name, description:alt.description||'', detail:alt.description||'', qty:alt.qty, price:alt.price, discount:alt.discount,
+    catalogId:option?.catalogId||'',refId:option?.refId||'',uom:option?.uom||row.uom,
+    matchSource:option?.matchSource||null,priceSource:option?.priceSource||null,
+    learningRuleId:option?.learningRuleId,suggestions:option?.suggestions||[]};
   });
   list.forEach(row=>{if(row) delete row.alternatives;});
   return list;
@@ -463,9 +507,61 @@
   }
   return {groups, mode:'combinations', rows, note:''};
  }
+ const swapColumnHeaders=['Zamenja','Alternativna oprema','Opis','Kol.','Cena/enoto neto','Doplačilo neto'];
+ const swapTotalHeaders=['Konfiguracija','Neto','DDV','Z DDV'];
+ function swapHeading(doc, text){
+  const title=doc.createElement('h3');
+  title.className='sheet-swap-title';
+  title.textContent=text;
+  return title;
+ }
+ function swapTable(doc, headers, rows, numeric){
+  const table=doc.createElement('table');
+  table.className='sheet-lines sheet-swap';
+  const thead=doc.createElement('thead');
+  const head=doc.createElement('tr');
+  headers.forEach((label, index)=>{
+   const th=doc.createElement('th');
+   if(numeric.includes(index)) th.className='num';
+   th.textContent=label;
+   head.appendChild(th);
+  });
+  thead.appendChild(head);
+  table.appendChild(thead);
+  const tbody=doc.createElement('tbody');
+  rows.forEach(cells=>{
+   const tr=doc.createElement('tr');
+   cells.forEach((value, index)=>{
+    const td=doc.createElement('td');
+    if(numeric.includes(index)) td.className='num';
+    td.textContent=value==null?'':String(value);
+    tr.appendChild(td);
+   });
+   tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  return table;
+ }
+ function appendSwapPreview(parent, items){
+  const doc=parent&&parent.ownerDocument;
+  if(!parent||!doc||typeof doc.createElement!=='function') return;
+  const quotes=configurationQuotes(items||[]);
+  if(!quotes.groups||!quotes.groups.length) return;
+  const calc=loadFinanceCalc();
+  const section=doc.createElement('section');
+  section.className='sheet-swaps';
+  section.appendChild(swapHeading(doc, '2. Možnosti zamenjave opreme'));
+  const body=[];
+  quotes.groups.forEach(group=>group.options.forEach(opt=>body.push([group.label, opt.name, opt.description||'', opt.qtyLabel, opt.unitLabel, opt.deltaLabel])));
+  section.appendChild(swapTable(doc, swapColumnHeaders, body, [3,4,5]));
+  section.appendChild(swapHeading(doc, '3. Končni zneski glede na izbiro'));
+  section.appendChild(swapTable(doc, swapTotalHeaders, (quotes.rows||[]).map(row=>[row.configurationLabel||row.label, calc.formatEur(row.net), calc.formatEur(row.vat), calc.formatEur(row.gross)]), [1,2,3]));
+  if(quotes.note){const note=doc.createElement('p');note.className='sheet-note';note.textContent=quotes.note;section.appendChild(note);}
+  parent.appendChild(section);
+ }
  function altBits(row, index){
   const alts=Array.isArray(row.alternatives)?row.alternatives:[];
-  const chips=alts.map((alt,n)=>`<span class="alt-chip"><button type="button" class="text-btn" data-edit-alternative="${index}" data-alt-index="${n}">${esc(alt.name||'Alternativa')} · ${alt.price==null?'brez cene':money(Number(alt.price)||0)}</button> <button type="button" data-remove-alternative="${index}" data-alt-index="${n}" aria-label="Odstrani alternativo">×</button></span>`).join('');
+  const chips=alts.map((alt,n)=>{const amount=alt.price==null?'brez cene':(Number(alt.qty)>0?qty(alt.qty)+' × ':'')+money(Number(alt.price)||0)+' / enoto';return `<span class="alt-chip"><button type="button" class="text-btn" data-edit-alternative="${index}" data-alt-index="${n}">${esc(alt.name||'Alternativa')} · ${amount}</button> <button type="button" data-remove-alternative="${index}" data-alt-index="${n}" aria-label="Odstrani alternativo">×</button></span>`;}).join('');
   const add=!isSection(row)&&api&&api.allowAlternatives?.()?`<button type="button" class="text-btn alt-link" data-add-alternative="${index}">+ Alternativa</button>`:'';
   return {chips, add, list:(chips||add)?`<div class="alt-list">${chips}${add}</div>`:''};
  }
@@ -482,20 +578,40 @@
  function readItemField(el){
   const row=api.items()[Number(el.closest('[data-item-index]')?.dataset.itemIndex)];if(!row)return;
   const field=el.dataset.itemField;
+  const tr=el.closest('tr');
+  if(row.sourceText&&((field==='name'&&fold(el.value)!==fold(lineName(row)))||(field==='uom'&&fold(el.value)!==fold(row.uom)))){
+   if(row.priceSource==='company-catalog'){
+    row.price=null;row.priceSource=null;
+    const price=tr?.querySelector('[data-item-field="price"]');if(price)price.value='';
+   }
+   row.refKind='manual';row.refId='';row.catalogId='';row.matchSource=null;row.manualSelection=false;row.suggestions=[];
+   delete row.learningRuleId;
+  }
   if(field==='name'){const previous=lineName(row);row.name=el.value;row.desc=el.value;if(row.refId&&fold(el.value)!==fold(previous)){row.refKind='manual';row.refId='';}if(el===document.activeElement)openPicker(el, el.value, 'row', Number(el.closest('[data-item-index]').dataset.itemIndex));}
-  else if(field==='description'){row.description=el.value;el.classList.toggle('has-text',!!el.value);if(el.value)growOpis(el);else el.style.height='';}
+  else if(field==='description'){row.description=el.value;row.detail=el.value;el.classList.toggle('has-text',!!el.value);const line=el.closest('tr')?.querySelector('.name-line');let add=line?.querySelector('[data-add-description]');if(el.value){add?.remove();growOpis(el);}else{if(line&&!add){add=document.createElement('button');add.type='button';add.className='text-btn alt-link';add.setAttribute('data-add-description','');add.setAttribute('aria-label','Dodaj opis');add.textContent='+ Opis';line.insertBefore(add,line.querySelector('[data-add-alternative]'));}el.style.height='';}}
   else if(field==='uom')row.uom=el.value;
   else if(field==='vat')row.vat=parseAmount(el.value);
-  else{row[field]=parseAmount(el.value);if(field==='price'){row.priceSuggested=false;row.priceConfirmed=row[field]!=null;}}
+  else{row[field]=parseAmount(el.value);if(field==='price'){row.priceSuggested=false;row.priceConfirmed=row[field]!=null;if(row.sourceText)row.priceSource=row.priceConfirmed?'manual':null;}}
+  const proof=tr?.querySelector('.kb-evidence');
+  if(proof&&['name','uom','price'].includes(field))proof.outerHTML=evidence(row);
   el.closest('tr')?.classList.toggle('price-missing',row.price==null||row.price==='');
   paintAmounts();
   api.changed({rerender:false});
  }
- const exported={render,open,searchCatalog,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,parseAmount,lineNet,lineAmount,absorbSectionAlternatives,
+ const exported={render,open,searchCatalog,alternativeCatalogFields,fillAlternativeCatalog,resolveAlternativeName,lineName,lineDetail,sectionGroups,sectionSubtotals,moveLine,moveSectionBlock,placeEntry,fitLogoPixels,choiceGroups,applyConfiguration,configurationQuotes,appendSwapPreview,swapColumnHeaders,parseAmount,lineNet,lineAmount,absorbSectionAlternatives,
   init(config){api=config;
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('addSectionBtn')?.addEventListener('click',()=>{const section={id:crypto.randomUUID(),type:'section',name:'Sklop',desc:'Sklop'};api.items().push(section);api.changed();});
    $('itemsBody').onclick=e=>{
+    const remember=e.target.closest('[data-confirm-alias]');
+    if(remember){
+     const row=api.items()[Number(remember.closest('[data-item-index]').dataset.itemIndex)];
+     if(row?.manualSelection&&api.confirmAlias){
+      remember.disabled=true;
+      api.confirmAlias(row).finally(()=>{remember.disabled=false;});
+     }
+     return;
+    }
     if(e.target.closest('[data-add-item]')){api.items().push(blank());api.changed();return;}
     const up=e.target.closest('[data-section-up]');if(up){const index=Number(up.dataset.sectionUp);const row=api.items()[index];commitOrder(moveSectionBlock(api.items(), index, -1), row);return;}
     const down=e.target.closest('[data-section-down]');if(down){const index=Number(down.dataset.sectionDown);const row=api.items()[index];commitOrder(moveSectionBlock(api.items(), index, 1), row);return;}
@@ -504,6 +620,7 @@
     const drop=e.target.closest('[data-section-remove]');if(drop){api.items().splice(Number(drop.dataset.sectionRemove),1);api.changed();return;}
     const save=e.target.closest('[data-save-catalog]');if(save){api.saveTier?.(api.items()[Number(save.dataset.saveCatalog)]);return;}
     const remove=e.target.closest('[data-remove-item]');if(remove){api.items().splice(Number(remove.dataset.removeItem),1);api.changed();return;}
+    const addDescription=e.target.closest('[data-add-description]');if(addDescription){const el=addDescription.closest('tr')?.querySelector('[data-item-field="description"]');if(el){el.focus();growOpis(el);}return;}
     const addAlt=e.target.closest('[data-add-alternative]');if(addAlt){const index=Number(addAlt.dataset.addAlternative);if(!isSection(api.items()[index]))api.editAlternative?.(index);return;}
     const editAlt=e.target.closest('[data-edit-alternative]');if(editAlt){api.editAlternative?.(Number(editAlt.dataset.editAlternative),Number(editAlt.dataset.altIndex));return;}
     const dropAlt=e.target.closest('[data-remove-alternative]');if(dropAlt){const row=api.items()[Number(dropAlt.dataset.removeAlternative)];row?.alternatives?.splice(Number(dropAlt.dataset.altIndex),1);api.changed();return;}
@@ -517,7 +634,7 @@
    }
    $('itemsBody').oninput=onItemEdit;
    $('itemsBody').addEventListener('change',onItemEdit);
-   $('itemsBody').addEventListener('focusout',e=>{const el=e.target.closest?.('[data-item-field]');if(el&&['qty','price','discount'].includes(el.dataset.itemField))onItemEdit({target:el,type:'change'});});
+   $('itemsBody').addEventListener('focusout',e=>{const el=e.target.closest?.('[data-item-field]');if(el?.dataset.itemField==='description'&&!el.value)el.style.height='';if(el&&['qty','price','discount'].includes(el.dataset.itemField))onItemEdit({target:el,type:'change'});});
    $('itemsBody').addEventListener('dragstart',e=>{
     const handle=e.target.closest('[data-drag-handle]');
     if(!handle){e.preventDefault();return;}

@@ -1,0 +1,195 @@
+const PROFILES = {
+  ceo: 'ceo',
+  accounting: 'accounting', racunovodstvo: 'accounting',
+  individual: 'individual', posameznik: 'individual',
+  external: 'external', zunanji: 'external'
+};
+const GROUPS = {none: 'none', person: 'person', project: 'project', site: 'site', date: 'date'};
+const EXTERNAL_FLAGS = ['showHours', 'showMaterials', 'showPrices', 'showNotes', 'showPeopleNames'];
+
+function round(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+function fail(message) {
+  const error = new Error(message);
+  error.status = 400;
+  throw error;
+}
+function normalizeProfile(value) {
+  const key = String(value ?? '').trim().toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(PROFILES, key)) fail('Neznan profil.');
+  return PROFILES[key];
+}
+function normalizeGroup(value) {
+  const key = String(value ?? 'none').trim().toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(GROUPS, key)) fail('Neznano grupiranje.');
+  return GROUPS[key];
+}
+function clone(value) {
+  return JSON.parse(JSON.stringify(value && typeof value === 'object' ? value : {}));
+}
+function externalFlags(input) {
+  const source = input && typeof input === 'object' ? input : {};
+  const flags = {showHours: true, showMaterials: false, showPrices: false, showNotes: false, showPeopleNames: false};
+  for (const key of EXTERNAL_FLAGS) if (typeof source[key] === 'boolean') flags[key] = source[key];
+  return flags;
+}
+function matches(row, target) {
+  const email = String(target.email || '').trim().toLowerCase();
+  const name = String(target.name || '').trim();
+  const id = String(target.id || '').trim();
+  if (!email && !name && !id) return false;
+  const rowEmail = String(row.personEmail || row.email || '').trim().toLowerCase();
+  const rowName = String(row.person || row.name || '').trim();
+  const rowId = String(row.personId || '').trim();
+  if (email && rowEmail) return rowEmail === email;
+  if (id && rowId && rowId === id) return true;
+  if (name && rowName && rowName === name) return true;
+  return false;
+}
+function recompute(view) {
+  const hoursPurchase = round((view.hours || []).reduce((sum, row) => sum + Number(row.purchaseTotal || 0), 0));
+  const hoursSale = round((view.hours || []).reduce((sum, row) => sum + Number(row.saleTotal || 0), 0));
+  const materialPurchase = round((view.materials || []).reduce((sum, row) => sum + Number(row.purchaseTotal || 0), 0));
+  const materialSale = round((view.materials || []).reduce((sum, row) => sum + Number(row.saleTotal || 0), 0));
+  const additions = round((view.additions || []).reduce((sum, row) => sum + (row.kind === 'odbitek' ? -Number(row.amount) : Number(row.amount || 0)), 0));
+  const fixed = round((view.fixedPayments || []).reduce((sum, row) => sum + Number(row.amount || 0), 0));
+  const purchaseTotal = round(hoursPurchase + materialPurchase);
+  const saleTotal = round(hoursSale + materialSale);
+  return {hoursPurchase, hoursSale, materialPurchase, materialSale, additions, fixedPayments: fixed, purchaseTotal, saleTotal, margin: round(saleTotal - purchaseTotal)};
+}
+function dimension(row, groupBy) {
+  if (groupBy === 'person') return row.person || 'Brez osebe';
+  if (groupBy === 'project') return row.project || 'Brez projekta';
+  if (groupBy === 'site') return row.site || 'Brez objekta';
+  return row.date || 'Brez datuma';
+}
+function groupsOf(view, groupBy) {
+  if (groupBy === 'none') return [];
+  const map = new Map();
+  const touch = key => {
+    const name = key || 'Brez';
+    if (!map.has(name)) map.set(name, {key: name, hours: 0, sale: 0, additions: 0, fixed: 0, total: 0});
+    return map.get(name);
+  };
+  for (const row of view.hours || []) {
+    const group = touch(dimension(row, groupBy));
+    group.hours = round(group.hours + Number(row.hours || 0));
+    group.sale = round(group.sale + Number(row.saleTotal || 0));
+  }
+  for (const row of view.materials || []) {
+    const group = touch(dimension(row, groupBy));
+    group.sale = round(group.sale + Number(row.saleTotal || 0));
+  }
+  for (const row of view.additions || []) {
+    const group = touch(groupBy === 'person' ? (row.person || 'Brez osebe') : 'Ostalo');
+    group.additions = round(group.additions + (row.kind === 'odbitek' ? -Number(row.amount) : Number(row.amount || 0)));
+  }
+  for (const row of view.fixedPayments || []) {
+    const group = touch(groupBy === 'person' ? (row.person || 'Brez osebe') : 'Ostalo');
+    group.fixed = round(group.fixed + Number(row.amount || 0));
+  }
+  for (const group of map.values()) group.total = round(group.sale + group.additions + group.fixed);
+  return [...map.values()];
+}
+function project(record, options) {
+  const source = options && typeof options === 'object' ? options : {};
+  const profile = normalizeProfile(source.profile);
+  const groupBy = normalizeGroup(source.groupBy || 'none');
+  const view = clone(record);
+  view.hours = Array.isArray(view.hours) ? view.hours : [];
+  view.materials = Array.isArray(view.materials) ? view.materials : [];
+  view.additions = Array.isArray(view.additions) ? view.additions : [];
+  view.fixedPayments = Array.isArray(view.fixedPayments) ? view.fixedPayments : [];
+  const external = externalFlags(source.external);
+  const visibility = {
+    cost: profile === 'ceo' || profile === 'accounting',
+    spread: profile === 'ceo' || profile === 'accounting',
+    notes: profile === 'ceo' || (profile === 'external' && external.showNotes),
+    additions: profile !== 'external',
+    fixed: profile !== 'external',
+    prices: profile !== 'external' || external.showPrices,
+    hours: profile !== 'external' || external.showHours,
+    materials: profile !== 'external' || external.showMaterials,
+    peopleNames: profile !== 'external' || external.showPeopleNames
+  };
+  if (profile === 'individual') {
+    const target = source.person || {};
+    if (!String(target.email || target.name || target.id || '').trim()) fail('Izberi osebo.');
+    const keep = row => matches(row, target);
+    view.hours = view.hours.filter(keep);
+    view.materials = view.materials.filter(keep);
+    view.additions = view.additions.filter(keep);
+    view.fixedPayments = view.fixedPayments.filter(keep);
+    view.people = (view.people || []).filter(row => keep(row) || keep({person: row.name, personEmail: row.id}));
+  }
+  if (!visibility.hours) view.hours = [];
+  if (!visibility.materials) view.materials = [];
+  if (!visibility.additions) view.additions = [];
+  if (!visibility.fixed) view.fixedPayments = [];
+  if (!visibility.notes) view.notes = '';
+  if (!visibility.peopleNames) {
+    const hide = row => { row.person = ''; row.personEmail = ''; delete row.email; delete row.ownerName; };
+    [...view.hours, ...view.materials, ...view.additions, ...view.fixedPayments].forEach(hide);
+    view.people = [];
+  }
+  if (!visibility.prices) {
+    for (const row of [...view.hours, ...view.materials]) {
+      delete row.saleUnit; delete row.saleTotal; delete row.salePrice; delete row.prodajnaCena;
+    }
+  }
+  if (!visibility.cost) {
+    for (const row of [...view.hours, ...view.materials]) {
+      delete row.purchaseUnit; delete row.purchaseTotal; delete row.purchasePrice; delete row.nabavnaCena;
+    }
+  }
+  view.totals = recompute(view);
+  if (!visibility.cost) {
+    delete view.totals.hoursPurchase;
+    delete view.totals.materialPurchase;
+    delete view.totals.purchaseTotal;
+  }
+  if (!visibility.spread) delete view.totals.margin;
+  if (profile === 'external') {
+    delete view.createdBy;
+    delete view.updatedBy;
+    delete view.lockedBy;
+  }
+  view.groups = groupsOf(view, groupBy);
+  view.profile = profile;
+  view.groupBy = groupBy;
+  view.visibility = visibility;
+  return view;
+}
+function billableRows(record) {
+  return [...(record.hours || []).map(row => ({...row, kind: 'hours'})), ...(record.materials || []).map(row => ({...row, kind: 'material'}))];
+}
+function invoiceFrom(record, itemIds) {
+  const rows = billableRows(record);
+  const requested = Array.isArray(itemIds) ? itemIds.map(id => String(id)) : null;
+  let chosen = [];
+  if (requested) {
+    if (!requested.length) fail('Izberi vsaj eno zaračunljivo postavko.');
+    chosen = requested.map(id => {
+      const row = rows.find(item => item.id === id);
+      if (!row) fail('Izbrana postavka ne obstaja.');
+      if (row.billable !== true) fail('Izbrana postavka ni zaračunljiva.');
+      return row;
+    });
+  } else {
+    chosen = rows.filter(row => row.billable === true && row.selected === true);
+    if (!chosen.length) fail('Izberi vsaj eno zaračunljivo postavko.');
+  }
+  const items = chosen.map(row => ({
+    id: row.id,
+    desc: String(row.description || ''),
+    qty: row.kind === 'hours' ? Number(row.hours) : Number(row.qty),
+    uom: row.kind === 'hours' ? 'h' : (row.uom || 'kos'),
+    price: Number(row.saleUnit),
+    vat: 0,
+    billable: true
+  }));
+  const net = round(items.reduce((sum, item) => sum + item.qty * item.price, 0));
+  return {type: 'invoice', status: 'Osnutek', items, totals: {net, vat: 0, gross: net}, notes: ''};
+}
+module.exports = {project, invoiceFrom, normalizeProfile, normalizeGroup, recompute};

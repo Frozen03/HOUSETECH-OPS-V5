@@ -1,4 +1,5 @@
 const fs=require('fs'),path=require('path');
+const documentCheck=require('./legal/document-check');
 const types=['invoice','proforma','advance','credit','offer','internal'];
 function validateFiles(files){
  if(files.length>5)throw new Error('Izberi največ 5 datotek na pripravo.');
@@ -14,4 +15,10 @@ function validateFiles(files){
 async function prepare(){
  throw new Error('Funkcija ni na voljo brez zunanje AI.');
 }
-module.exports={prepare,validateFiles,types};
+function assessDocument(document){
+ return documentCheck.checkDocument(document,{purpose:'preview'});
+}
+function assertCanIssue(document){
+ return documentCheck.assertDocumentCanIssue(document);
+}
+module.exports={prepare,validateFiles,types,assessDocument,assertCanIssue};

@@ -90,12 +90,13 @@ test('TV zaslon can read only the kiosk projection and cannot write',async t=>{
   assert.deepEqual(promoted.data,{email:email('later'),name:'Kasneje',roles:['TV zaslon'],tvOnly:true});
   const mixed=await request('mixed','/auth/session');
   assert.equal(mixed.status,200);
-  assert.equal(mixed.data.tvOnly,undefined);
+  assert.equal(mixed.data.tvOnly,false);
   assert.deepEqual(mixed.data.roles,['TV zaslon','zaposlen']);
   const legacy=await request('oldtv','/tv/access');
   assert.equal(legacy.status,200);
   assert.equal(legacy.data.allowed,true);
-  assert.equal((await request('oldtv','/jobs')).status,200);
+  assert.equal((await request('oldtv','/jobs')).status,403);
+  assert.equal((await request('oldtv','/auth/session')).data.tvOnly,true);
   assert.equal((await request('hidden','/auth/session')).status,401);
   const listed=await request('tv','/projects');
   assert.equal(listed.status,200);

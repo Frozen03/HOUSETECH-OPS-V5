@@ -31,12 +31,13 @@ module.exports=function(access,getDriveId=()=>process.env.ONEDRIVE_DRIVE_ID){
   await walk(remote.itemId,'',0);return {name:remote.name,remote,files,truncated};
  }
  async function download(item,maxBytes=25*1024*1024){
-  if(item.size>maxBytes)throw new Error('Datoteka presega 25 MB.');
+  const tooLarge=()=>Object.assign(new Error('Datoteka presega '+Math.floor(maxBytes/1024/1024)+' MB.'),{code:'IMPORT_LIMIT'});
+  if(item.size>maxBytes)throw tooLarge();
   const response=await fetch('https://graph.microsoft.com/v1.0/drives/'+encodeURIComponent(item.driveId)+'/items/'+encodeURIComponent(item.id)+'/content',{headers:{Authorization:'Bearer '+await access()},signal:AbortSignal.timeout(120000)});
   if(!response.ok)throw new Error('Prenos OneDrive datoteke ni uspel ('+response.status+').');
-  if(Number(response.headers?.get?.('content-length'))>maxBytes)throw new Error('Datoteka presega 25 MB.');
-  const chunks=[];let size=0;if(response.body?.getReader){const reader=response.body.getReader();try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>maxBytes)throw new Error('Datoteka presega 25 MB.');chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});}}
-  else {const buffer=Buffer.from(await response.arrayBuffer());if(buffer.length>maxBytes)throw new Error('Datoteka presega 25 MB.');chunks.push(buffer);}return Buffer.concat(chunks);
+  if(Number(response.headers?.get?.('content-length'))>maxBytes){await response.body?.cancel?.();throw tooLarge();}
+  const chunks=[];let size=0;if(response.body?.getReader){const reader=response.body.getReader();try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>maxBytes)throw tooLarge();chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});}}
+  else {const buffer=Buffer.from(await response.arrayBuffer());if(buffer.length>maxBytes)throw tooLarge();chunks.push(buffer);}return Buffer.concat(chunks);
  }
  return {listSharedFolder,resolveFolder,download};
 };

@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "fallback": "deny-unverified",
+  "tenantOverrides": "company policy only; never override statutory rules",
+  "jurisdictions": {
+    "SI": {
+      "code": "SI",
+      "name": "Slovenia",
+      "status": "active",
+      "currency": "EUR",
+      "language": "sl",
+      "defaultCurrency": "EUR",
+      "defaultLanguage": "sl",
+      "packs": ["si-2026.json"],
+      "packFile": "si-2026.json",
+      "priority": 1
+    },
+    "AT": {
+      "code": "AT",
+      "name": "Austria",
+      "status": "unsupported",
+      "defaultCurrency": "EUR",
+      "defaultLanguage": "de",
+      "packFile": null,
+      "priority": 2
+    },
+    "HR": {
+      "code": "HR",
+      "name": "Croatia",
+      "status": "unsupported",
+      "defaultCurrency": "EUR",
+      "defaultLanguage": "hr",
+      "packFile": null,
+      "priority": 3
+    },
+    "IT": {
+      "code": "IT",
+      "name": "Italy",
+      "status": "unsupported",
+      "defaultCurrency": "EUR",
+      "defaultLanguage": "it",
+      "packFile": null,
+      "priority": 4
+    },
+    "DE": {
+      "code": "DE",
+      "name": "Germany",
+      "status": "unsupported",
+      "defaultCurrency": "EUR",
+      "defaultLanguage": "de",
+      "packFile": null,
+      "priority": 5
+    }
+  }
+}

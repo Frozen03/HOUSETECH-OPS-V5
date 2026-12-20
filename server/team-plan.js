@@ -106,6 +106,45 @@ function isTvScreen(user) {
   return roles.length === 1 && roles[0].trim().toLowerCase() === "tv zaslon";
 }
 
+const EXCLUDED_PURE_ROLES = new Set(["racunovodja", "računovodja", "finance", "admin", "tv", "tv zaslon"]);
+
+function roleNames(user) {
+  if (!Array.isArray(user?.roles)) return [];
+  return user.roles.filter(role => typeof role === "string").map(role => role.trim()).filter(Boolean);
+}
+
+function isEligibleWorker(user) {
+  if (!user || typeof user !== "object" || Array.isArray(user) || user.disabled || isTvScreen(user)) return false;
+  const roles = roleNames(user);
+  if (!roles.length) return false;
+  const lower = roles.map(role => role.toLowerCase());
+  if (lower.every(role => EXCLUDED_PURE_ROLES.has(role))) return false;
+  return roles.some(role => ROLE_SET.has(role));
+}
+
+function memberSet(teams) {
+  const members = new Set();
+  for (const team of teams || []) for (const email of team.members || []) members.add(email);
+  return members;
+}
+
+function eligibleDirectory(users, members) {
+  const source = users && typeof users === "object" ? users : {};
+  const rows = [];
+  const seen = new Set();
+  for (const key of Object.keys(source)) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+    const email = emailOf(key);
+    if (!email || seen.has(email)) continue;
+    const user = storedUser(source, email);
+    if (!isEligibleWorker(user)) continue;
+    seen.add(email);
+    rows.push({ email, inTeam: members.has(email) });
+  }
+  rows.sort((a, b) => a.email.localeCompare(b.email));
+  return rows;
+}
+
 function heldRoles(users, people) {
   const held = new Set();
   for (const email of people) {
@@ -269,6 +308,7 @@ function reviewTodos(projects, todos) {
     projectsById.set(id, project);
   }
   for (const todo of Array.isArray(todos) ? todos : []) {
+    if (todo && todo.audience === "accountant") continue;
     if (!isOpenTodo(todo) || todo.projectId == null) continue;
     const id = String(todo.projectId);
     const row = summary[id];
@@ -325,14 +365,22 @@ function todoCounts(summary, id) {
   return row || emptyTodoCounts();
 }
 
+function withTodoCounts(base, project, summary) {
+  const counts = todoCounts(summary, project.id);
+  if (counts.open <= 0) return base;
+  return base + " Odprti ToDo: " + counts.open + " (visoka " + counts.high + ", srednja " + counts.medium + ", nizka " + counts.low + ").";
+}
+
 function proposalReason(project, stayed, summary) {
   const deadline = deadlineOf(project);
   const base = stayed
     ? "Kontinuiteta ekipe na istem projektu."
     : "Prioriteta " + priorityOf(project) + (deadline ? ", rok " + deadline : "") + ".";
-  const counts = todoCounts(summary, project.id);
-  if (counts.open <= 0) return base;
-  return base + " Odprti ToDo: " + counts.open + " (visoka " + counts.high + ", srednja " + counts.medium + ", nizka " + counts.low + ").";
+  return withTodoCounts(base, project, summary);
+}
+
+function freeWorkerReason(project, summary) {
+  return withTodoCounts("Prosti delavec zunaj ekipe.", project, summary);
 }
 
 function sortProjects(projects, yesterday, summary) {
@@ -382,6 +430,7 @@ function propose(input, context) {
   const todoSummary = reviewed.summary;
   const teams = normalizeTeams(ctx.teams);
   const users = ctx.users && typeof ctx.users === "object" ? ctx.users : {};
+  const eligible = eligibleDirectory(users, memberSet(teams));
   const leaves = leaveIndex(ctx.leaves);
   const existing = keepExisting && ctx.existingDays && typeof ctx.existingDays === "object" ? ctx.existingDays : {};
   const warnings = [];
@@ -389,6 +438,7 @@ function propose(input, context) {
   const days = {};
   const unassigned = [];
   const booked = new Set();
+  const freeWorkers = {};
   let yesterday = new Map();
 
   function warnLeave(date, email) {
@@ -396,6 +446,29 @@ function propose(input, context) {
     if (warned.has(key)) return;
     warned.add(key);
     warnings.push({ code: "APPROVED_LEAVE", date, email, message: LEAVE_MESSAGE });
+  }
+
+  function meets(pool, crew, roles) {
+    const crewOk = crew > 0 ? pool.length >= crew : pool.length > 0;
+    return crewOk && covers(pool, roles, users);
+  }
+
+  function freeFill(date, pool, crew, roles) {
+    const picked = [];
+    const blocked = new Set(pool);
+    for (const worker of eligible) {
+      if (worker.inTeam) continue;
+      const email = worker.email;
+      if (blocked.has(email) || picked.includes(email) || booked.has(email + "|" + date)) continue;
+      if (onLeave(leaves, email, date)) {
+        warnLeave(date, email);
+        continue;
+      }
+      if (meets(pool.concat(picked), crew, roles)) break;
+      picked.push(email);
+      if (meets(pool.concat(picked), crew, roles)) break;
+    }
+    return picked;
   }
 
   function freeMembers(team, date) {
@@ -487,9 +560,16 @@ function propose(input, context) {
       }
       let pool = have.slice();
       for (const row of bundle) pool = pool.concat(row.available);
-      const crewOk = crew > 0 ? pool.length >= crew : pool.length > 0;
-      const rolesOk = covers(pool, roles, users);
-      if (!bundle.length || !crewOk || !rolesOk) {
+      let crewOk = crew > 0 ? pool.length >= crew : pool.length > 0;
+      let rolesOk = covers(pool, roles, users);
+      let freePeople = [];
+      if (!crewOk || !rolesOk) {
+        freePeople = freeFill(date, pool, crew, roles);
+        pool = pool.concat(freePeople);
+        crewOk = crew > 0 ? pool.length >= crew : pool.length > 0;
+        rolesOk = covers(pool, roles, users);
+      }
+      if ((!bundle.length && !freePeople.length) || !crewOk || !rolesOk) {
         const roleGap = roles.filter(role => !heldRoles(users, pool).has(role)).length;
         const crewGap = Math.max(0, (crew > 0 ? crew : 1) - pool.length);
         unassigned.push({
@@ -511,14 +591,24 @@ function propose(input, context) {
         if (!onProject.has(projectId)) onProject.set(projectId, []);
         onProject.get(projectId).push(...row.available);
       }
+      if (freePeople.length) {
+        for (const email of freePeople) booked.add(email + "|" + date);
+        const objectId = reviewed.objects.get(projectId) || null;
+        entries.push(assignment(null, projectId, objectId, freePeople, "Plan ekip", freeWorkerReason(project, todoSummary)));
+        if (!onProject.has(projectId)) onProject.set(projectId, []);
+        onProject.get(projectId).push(...freePeople);
+      }
     }
 
+    freeWorkers[date] = eligible
+      .filter(worker => !booked.has(worker.email + "|" + date) && !onLeave(leaves, worker.email, date))
+      .map(worker => ({ email: worker.email, inTeam: worker.inTeam }));
     if (entries.length) days[date] = entries;
     yesterday = today;
   }
 
   warnings.sort((a, b) => a.date.localeCompare(b.date) || String(a.email).localeCompare(String(b.email)));
-  return { from, to, days, unassigned, warnings, todoSummary };
+  return { from, to, days, unassigned, warnings, todoSummary, freeWorkers };
 }
 
 function normalizeMode(mode) {

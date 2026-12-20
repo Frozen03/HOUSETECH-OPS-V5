@@ -21,7 +21,10 @@ function settlementOptions(jobs, projects, users) {
   }
   return { projects:[...map.values()], people:[...people.values()] };
 }
-function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=[]}) {
+function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=[],confirmedRules=[]}) {
+  const knowledge=require('./knowledge-context').create({catalog,confirmedRules});
+  const payroll=require('./payroll-settings'),effective=payroll.present(settings.payroll,users);
+  const memberFor=email=>effective.members[email]||payroll.presentMember({},effective.defaults,users[email]);
   const kind = input.kind;
   if (!['projects','people'].includes(kind)) throw new Error('Izberi obračun projektov ali ljudi.');
   if (!dateValid(input.from) || !dateValid(input.to) || input.from > input.to) throw new Error('Izberi veljavno obdobje od-do.');
@@ -29,6 +32,7 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
   if(input.objectIds != null && (!projectId || !Array.isArray(input.objectIds) || !input.objectIds.length)) throw new Error('Izberi vsaj en objekt ali vse objekte.');
   if(kind==='people' && (projectId || input.objectIds!=null)) throw new Error('Obračun ljudi vključuje vse projekte izbranega obdobja.');
   const objects=input.objectIds == null?null:new Set(input.objectIds.map(String));
+  const scopeMode=kind==='projects'&&input.scopeMode==='sites'?'sites':kind;if(scopeMode==='sites'&&(!projectId||!objects?.size))throw new Error('Izberi projekt in vsaj en objekt.');
   const options=settlementOptions(jobs,projects,users), work=[], material=[], adjustments=[], issues=[];
   const selectedJobs=jobs.filter(j=>day(j)>=input.from&&day(j)<=input.to&&(!projectId||j.projectId===projectId)&&(!email||j.email===email));
   const personJobs=new Map();
@@ -37,11 +41,12 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
     if(!selected.length) continue;
     const p=options.projects.find(p=>p.id===j.projectId), person=options.people.find(p=>p.email===j.email);
     const common={jobId:j.id,date:day(j),projectId:j.projectId,project:p?.name||j.projectId,email:j.email,person:person?.name||j.employee||j.email,timeFrom:j.timeFrom||'',timeTo:j.timeTo||''};
-    const member=settings.payroll?.members?.[j.email]||{};
+    const member=memberFor(j.email);
+    if(kind==='people'&&member.active===false)continue;
     if(kind==='projects'){
       const operations=Array.isArray(input.workOverrides)?input.workOverrides.filter(o=>o.jobId===j.id&&selected.some(e=>(e.objectId||'')===String(o.objectId||''))).map(o=>({
         ...o,objectId:String(o.objectId||''),description:String(o.description||''),source:'predlog AI; preveri izvorni dnevnik'
-      })):require('./v5-core').workFromJournal({...j,objectEntries:selected},catalog);
+      })):require('./v5-core').workFromJournal({...j,objectEntries:selected},catalog,knowledge);
       if(Array.isArray(input.workOverrides)&&!input.workOverridesConfirmed)issues.push('Potrdi pregled razčlenjenih del in količin iz predloga AI.');
       const counts=new Map();
       for(const operation of operations){
@@ -50,7 +55,7 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
         const price=number(input.workPrices?.[key]??operation.price,'cena dela',{nullable:true});
         const qty=number(input.workQuantities?.[key]??operation.qty,'količina dela',{nullable:true});
         const object=p?.objects.find(o=>o.id===operation.objectId)?.name||'Brez objekta';
-        work.push({...common,key,object,description:operation.description,qty,uom:operation.uom,price,value:round((price||0)*(qty||0)),quantitySource:operation.source});
+        work.push({...common,key,object,description:operation.description,qty,uom:operation.uom,price,value:round((price||0)*(qty||0)),quantitySource:operation.source,...(operation.learningRuleId&&!input.workOverrides?{learningRuleId:operation.learningRuleId}:{})});
         if(qty==null||qty<=0)issues.push('Dopolni količino dela: '+operation.description+' / '+common.date);
         if(operation.source==='predlog iz porabe materiala'&&input.workQuantities?.[key]===undefined)issues.push('Potrdi predlagano količino iz materiala: '+operation.description);
         if(price==null) issues.push('Vnesi ceno dela: '+operation.description+' / '+common.date);
@@ -70,18 +75,21 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
       const override=input.materialPrices?.[key];
       const parentPrice=(j.materials||[]).find(p=>p.objectId===(e.objectId||'')&&p.name===m.name&&p.uom===m.uom)?.price;
       const price=number(override===undefined?(m.price??parentPrice):override,'cena materiala',{nullable:true});
+      // Keep actual costs and historical journal values authoritative.
+      const candidate=price==null&&!own&&kind==='projects'?knowledge.journalMaterial(m):null;
       const ownerEmail=own?(m.ownerEmail||j.email):'';
       const ownerName=own?(users[ownerEmail]?.name||options.people.find(p=>p.email===ownerEmail)?.name||ownerEmail):'HOUSETECH';
       material.push({...common,key,object:p?.objects.find(o=>o.id===(e.objectId||''))?.name||e.objectName||'Brez objekta',
+        ...(candidate?.suggestedPrice!=null?{suggestedPrice:candidate.suggestedPrice,suggestedCatalogId:candidate.suggestedCatalogId}:{}),
         description:m.name,qty:number(m.qty,'količina materiala'),uom:m.uom||'kos',price,value:round(number(m.qty,'količina materiala')*(price||0)),ownership:own?'own':'company',ownerEmail,ownerName});
       if(price==null && (kind==='projects'||own))issues.push('Vnesi ceno materiala: '+m.name+' / '+common.person);
     });
   }
-  if(kind==='people')for(const [mail,member] of Object.entries(settings.payroll?.members||{})){
+  if(kind==='people')for(const [mail,member] of Object.entries(effective.members)){
     if((!email||email===mail)&&member.active!==false&&!personJobs.has(mail)&&member.type==='monthly')personJobs.set(mail,[]);
   }
   if(kind==='people')for(const [mail,list] of personJobs){
-    const member=settings.payroll?.members?.[mail]||{},name=users[mail]?.name||list[0]?.employee||mail;
+    const member=memberFor(mail),name=users[mail]?.name||list[0]?.employee||mail;
     const fullMonth=input.from.endsWith('-01')&&input.to===new Date(Date.UTC(Number(input.from.slice(0,4)),Number(input.from.slice(5,7)),0)).toISOString().slice(0,10);
     const add=(description,value,category='extra')=>adjustments.push({email:mail,person:name,description,value:round(value),category});
     if(member.type==='monthly'){
@@ -92,18 +100,65 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
     if(b.meal)add(`Malica: ${b.mealDays} dni × ${b.mealRate} EUR`,b.meal,'meal');
     if(b.transport)add(`Prevoz: ${b.workDays} dni × ${b.distanceKm} km × 2 × ${b.kmRate} EUR/km = ${b.totalKm} km`,b.transport,'transport');
   }
+  const descriptions=input.workDescriptions||{};
+  for(const row of work)if(Object.hasOwn(descriptions,row.key)){
+    const value=descriptions[row.key];if(typeof value!=='string'||!value.trim()||value.length>4000)throw new Error('Preveri opis dela.');
+    row.description=value.trim();
+  }
+  if(kind==='people'&&input.monthlyAdjustments!=null){
+    if(!Array.isArray(input.monthlyAdjustments)||input.monthlyAdjustments.length>200)throw new Error('Neveljavni dodatki.');
+    for(const a of input.monthlyAdjustments){
+      if(!a||!personJobs.has(a.email)||!['addition','deduction'].includes(a.kind)||typeof a.description!=='string'||!a.description.trim()||a.description.length>300||a.amount==='')throw new Error('Dopolni mesečni dodatek ali odbitek.');
+      const value=number(a.amount,'mesečni dodatek');
+      adjustments.push({email:a.email,person:users[a.email]?.name||a.email,description:a.description.trim(),value:round(a.kind==='deduction'?-value:value),category:a.kind});
+    }
+  }
   const sum=rows=>round(rows.reduce((s,r)=>s+r.value,0));
   const companyMaterial=sum(material.filter(m=>m.ownership==='company')), ownMaterial=sum(material.filter(m=>m.ownership==='own'));
   const labour=round(sum(work)+sum(adjustments.filter(a=>a.category==='base'))), extras=sum(adjustments.filter(a=>a.category!=='base'));
   const totals={labour,companyMaterial,ownMaterial,adjustments:extras,total:round(labour+extras+ownMaterial+(kind==='projects'?companyMaterial:0)),hours:kind==='people'?round(work.reduce((s,r)=>s+r.qty,0)):null};
-  const byPerson=[...personJobs.keys()].map(mail=>({email:mail,name:users[mail]?.name||personJobs.get(mail)[0]?.employee||mail,benefits:require('./payroll-benefits').benefits(settings.payroll?.members?.[mail]||{},personJobs.get(mail),{leaves,email:mail}),
+  const byPerson=[...personJobs.keys()].map(mail=>({email:mail,name:users[mail]?.name||personJobs.get(mail)[0]?.employee||mail,benefits:require('./payroll-benefits').benefits(memberFor(mail),personJobs.get(mail),{leaves,email:mail}),
     hours:round(work.filter(w=>w.email===mail).reduce((s,w)=>s+w.qty,0)),labour:round(sum(work.filter(w=>w.email===mail))+sum(adjustments.filter(a=>a.email===mail&&a.category==='base'))),
     ownMaterial:sum(material.filter(m=>m.ownership==='own'&&m.ownerEmail===mail)),adjustments:sum(adjustments.filter(a=>a.email===mail&&a.category!=='base'))})).map(p=>({...p,total:round(p.labour+p.ownMaterial+p.adjustments)}));
   const project=options.projects.find(p=>p.id===projectId),singleObject=objects?.size===1?project?.objects.find(o=>objects.has(o.id)):null;
   const presentation={showObject:kind==='people'||(!singleObject&&(project?(project.objects||[]).filter(o=>o.id).length>1:new Set([...work,...material].map(r=>r.projectId+'|'+r.object)).size>1)),showPeople:kind==='people',scopeLabel:project?[project.name,singleObject?.name].filter(Boolean).join(' / '):'Vsi projekti'};
-  return {kind,from:input.from,to:input.to,filters:{projectId,email,objectIds:objects?[...objects]:null},presentation,
+  return {kind,scopeMode,from:input.from,to:input.to,filters:{projectId,email,objectIds:objects?[...objects]:null},presentation,pdfOptions:require('../web/settlement-layout').pdfOptions(input.pdfOptions),
     company:{name:settings.companyName||'HOUSETECH',address:settings.address||'',post:settings.post||'',vat:settings.companyVat||'',email:settings.email||''},
-    title:kind==='projects'?'Obračun projektov':'Obračun ljudi',work,material,adjustments,byPerson,totals,
+    title:scopeMode==='sites'?'Obračun objektov':kind==='projects'?'Obračun projektov':'Obračun ljudi',work,material,adjustments,byPerson,totals,
     issues:[...new Set(issues)],notes:kind==='projects'?'Delo je vrednoteno po posamezni postavki. Zneski so brez DDV.':'Interni obračun dela in lastnega materiala. Material HOUSETECH ni del izplačila.'};
 }
-module.exports={buildSettlement,settlementOptions};
+function reviewSettlement(input, context) {
+  const report = buildSettlement(input, context || {});
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  // The same server-side absences feed benefits and the legal review.
+  const relevant = new Set(report.byPerson.map(row=>row.email));
+  const supplied = Array.isArray(source.absences) ? source.absences : source.odsotnosti;
+  const leaves = Array.isArray(context?.leaves)
+    ? context.leaves.filter(row=>row && row.status==='approved' && (!row.email || relevant.has(row.email)))
+    : supplied || [];
+  const review = require('./legal/payroll-review').reviewPayroll({
+    kind: 'settlement',
+    ...Object.fromEntries(['jurisdiction','taxJurisdiction','companyId','currency','language'].filter(k=>Object.hasOwn(source,k)).map(k=>[k,source[k]])),
+    from:report.from, to:report.to,
+    date: report.from,
+    period: typeof source.period === 'string' ? source.period : String(report.from || '').slice(0, 7),
+    absences: leaves,
+    benefits: report.byPerson.map(person => person.benefits).filter(Boolean),
+    email: typeof source.email === 'string' ? source.email : '',
+    record: {
+      status: source.status,
+      archived: source.archived,
+      finalized: source.finalized,
+      locked: source.locked,
+      issued: source.issued,
+      immutable: source.immutable,
+      pdfArchive: source.pdfArchive
+    }
+  });
+  report.official=false;
+  report.informativeOnly=true;
+  report.legalLabel=review.legalLabel;
+  report.notes=review.legalLabel+' '+report.notes;
+  return {report, review};
+}
+module.exports={buildSettlement,settlementOptions,reviewSettlement};

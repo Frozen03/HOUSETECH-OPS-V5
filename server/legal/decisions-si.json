@@ -1,0 +1,17 @@
+{
+  "version": "SI-2026.2",
+  "jurisdiction": "SI",
+  "validFrom": "2026-01-01",
+  "validUntil": "2026-12-31",
+  "ratesBps": {
+    "STANDARD": [2200],
+    "REDUCED_95": [950],
+    "REDUCED_5": [500],
+    "REVERSE_CHARGE_76A": [2200, 950],
+    "EXEMPT": [0],
+    "OUT_OF_SCOPE": [0]
+  },
+  "socialAreaM2": {"flat": 120, "house": 250},
+  "privateRenovationMaxMaterialPct": 50,
+  "sources": ["SI-vat-rates-2026", "SI-vat-reduced-95-social-2026", "SI-vat-reduced-95-private-2026", "SI-reverse-charge-76a-2026", "SI-vat-5-locked-2026"]
+}

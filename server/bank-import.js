@@ -7,6 +7,15 @@ function collect(transactions,metadata=[],sourceFile='',fallback=null){
   if(t.accountId&&t.statementBalance!==undefined)snapshots.set(t.accountId+'|'+t.date,{id:t.accountId,date:t.date,amount:t.statementBalance});
   t.sourceFile=sourceFile;t.importFingerprint=imports.fingerprint(t);return t;
  });
+ const occurrences=new Map();
+ for(const t of rows){
+  if(t.transactionId){t.statementIndex=0;continue;}
+  const base=imports.fingerprint({...t,statementIndex:0});
+  const index=occurrences.get(base)||0;
+  occurrences.set(base,index+1);
+  t.statementIndex=index;
+  if(index>0)t.importFingerprint=imports.fingerprint(t);
+ }
  for(const s of snapshots.values()){const a=byId.get(s.id)||fallback;if(a)entries.push({...a,closingBalance:s.amount,balanceDate:s.date,sourceFile});}
  return {transactions:rows,accounts:entries};
 }

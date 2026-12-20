@@ -726,7 +726,7 @@ test('PLAN-2 Plan ekip controls render proposal text and project schedule fields
   const tabEnd=html.indexOf('id="planModal"', tabStart);
   assert.ok(tabStart>=0 && tabEnd>tabStart);
   const tab=html.slice(tabStart, tabEnd);
-  for(const marker of ['id="plan-team-wrap"','id="teamPlanFrom"','id="teamPlanTo"','id="teamPlanMode"','id="teamPlanProjects"','id="teamPlanPropose"','id="teamPlanApply"','id="teamPlanCancel"','id="teamPlanDraft"','Dopolni obstoječi razpored','Ustvari nov razpored','value="merge"','value="replace-range"','Pripravi predlog','Potrdi in shrani v Plan dela','Prekliči predlog','/workplan/team-plan/propose','/workplan/team-plan/apply']){
+  for(const marker of ['id="plan-team-wrap"','id="teamPlanFrom"','id="teamPlanTo"','id="teamPlanMode"','id="teamPlanProjects"','id="teamPlanPropose"','id="teamPlanApply"','id="teamPlanCancel"','id="teamPlanDraft"','Dopolni obstoječi plan','Pripravi na novo','value="merge"','value="replace-range"','Pripravi predlog','Potrdi in shrani v Plan dela','Prekliči predlog','/workplan/team-plan/propose','/workplan/team-plan/apply']){
     assert.ok(tab.includes(marker), marker);
   }
   const blockStart=html.indexOf('/* PLAN-2 */');
@@ -1273,10 +1273,12 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
   assert.match(kiosk, /Ta teden/);
   assert.match(kiosk, /Odjava/);
   assert.match(html, /setInterval\(\(\)=>\{ refreshTvKiosk\(\); \}, 300000\)/);
-  assert.match(html, /id="roleTvZaslon"/);
-  assert.match(html, />TV zaslon</);
-  assert.match(html, /roles\.push\('TV zaslon'\)/);
-  assert.match(html, /roleTvZaslon'\)\.checked/);
+  const control=fs.readFileSync(path.join(repo,'web/Control.html'),'utf8');
+  const admin=fs.readFileSync(path.join(repo,'web/manager-admin.js'),'utf8');
+  assert.match(control, /id="roleTvZaslon"/);
+  assert.match(control, />TV zaslon</);
+  assert.match(admin, /roles\.push\('TV zaslon'\)/);
+  assert.match(admin, /roleTvZaslon'\)\.checked/);
   const boot=slice(html, 'async function loadBootstrapData(){', 'async function startSignedInApp');
   assert.ok(boot.indexOf('return;')>=0 && boot.indexOf('return;')<boot.indexOf('/materials'));
   const startFn=slice(html, 'async function startSignedInApp', 'let tvKioskTimer');
@@ -1323,7 +1325,7 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
     return Array.from({length:6}, (_, index)=>{const day=new Date(monday); day.setDate(monday.getDate()+index); return day;});
   }
   const monday=dayKey(weekDays()[0]);
-  const store={};
+  const store={jwt:'token'};
   let loggedOut=false;
   const sandbox={
     document:{
@@ -1361,6 +1363,7 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
     }
   };
   sandbox.window=sandbox;
+  sandbox.location={reload(){}};
   sandbox.showLoggedOut=function(){
     loggedOut=true;
     sandbox.clearTvKioskTimers();
@@ -1369,11 +1372,13 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
   vm.createContext(sandbox);
   vm.runInContext(slice(html, 'function isTvKioskUser', 'function renderProjects(){'), sandbox);
   assert.equal(sandbox.isTvKioskUser({tvOnly:true, roles:['zaposlen']}), true);
+  assert.equal(sandbox.isTvKioskUser({tvOnly:true, roles:['TV']}), true);
   assert.equal(sandbox.isTvKioskUser({roles:['TV zaslon']}), true);
   assert.equal(sandbox.isTvKioskUser({roles:['TV ZASLON']}), true);
+  assert.equal(sandbox.isTvKioskUser({roles:['TV']}), true);
   assert.equal(sandbox.isTvKioskUser({roles:['TV zaslon', 'zaposlen']}), false);
-  assert.equal(sandbox.isTvKioskUser({roles:['TV']}), false);
   assert.equal(sandbox.isTvKioskUser({tvOnly:false, roles:['zaposlen']}), false);
+  assert.equal(sandbox.isTvKioskUser({tvOnly:false, roles:['TV']}), false);
   await sandbox.loadBootstrapData();
   await sandbox.startSignedInApp();
   const urls=calls.map(call=>call.method+' '+call.url);
@@ -1395,8 +1400,14 @@ test('EVI-TV2 opens a DOM-only TV zaslon kiosk and skips forbidden calls', async
   assert.match(joined, /08:00-16:00/);
   assert.match(joined, /V teku/);
   assert.doesNotMatch(joined, /<img src=x onerror=alert\(1\)>/);
+  sandbox.localStorage.setItem('jwt','token');
+  sandbox.localStorage.setItem('finance_token','finance-session');
+  sandbox.localStorage.setItem('me','{"email":"tv@example.invalid"}');
   await sandbox.tvKioskLogout();
   assert.equal(loggedOut, true);
+  assert.equal(sandbox.localStorage.getItem('jwt'), null);
+  assert.equal(sandbox.localStorage.getItem('finance_token'), null);
+  assert.equal(sandbox.localStorage.getItem('me'), null);
   assert.equal(calls.some(call=>call.method==='POST' && call.url==='/auth/logout'), true);
   assert.equal(sandbox.accessToken, null);
   assert.equal(sandbox.me, null);

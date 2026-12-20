@@ -234,7 +234,7 @@ function createUploader(destination, options = {}) {
     : (req, file, cb) => cb(null, destination);
   const instance = multer({
     storage: policyStorage(dest, options),
-    limits: { fileSize: MAX_FILE_BYTES, files: MAX_FILES },
+    limits: { fileSize: Math.min(options.fileSize ?? MAX_FILE_BYTES, MAX_FILE_BYTES), files: MAX_FILES },
     fileFilter
   });
   const wrap = middleware => (req, res, next) => middleware(req, res, err => {

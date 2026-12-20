@@ -258,8 +258,13 @@ input[type="checkbox"]:checked::after{
 .team-plan-range label,.team-plan-note span,.project-schedule-fields label{display:block;margin:0 0 .35rem;font-size:.85rem;font-weight:600}
 .team-plan-keep{display:flex;align-items:center;gap:.6rem;font-size:.9rem;font-weight:600}
 .team-plan-projects-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.85rem;font-weight:650}
-.team-plan-project-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:.35rem;max-height:168px;overflow:auto;padding:.45rem;border:1px solid var(--border);border-radius:.75rem;background:var(--panel)}
+.team-plan-project-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:.65rem;max-height:440px;overflow:auto;padding:.4rem;border-radius:.75rem;background:var(--panel)}
+.team-plan-project{display:grid;gap:.6rem;min-width:0;padding:.8rem;border:1px solid var(--border);background:var(--card);border-radius:12px}.team-plan-project:has(input[type=checkbox]:checked){border-color:#3b82f6;box-shadow:inset 0 0 0 1px #3b82f6}.team-plan-project>label:first-child{align-items:flex-start;font-weight:650}.team-plan-project input[type=checkbox]{width:20px;height:20px;min-height:20px;flex-shrink:0;margin-top:2px}.team-plan-project .team-plan-crew{border-top:1px solid var(--border);padding-top:.45rem;margin-top:auto}.team-plan-project .team-plan-crew input{width:4.75rem;text-align:center}
 .team-plan-project-list label{display:flex;align-items:center;gap:.45rem;min-height:36px;min-width:0;font-size:.85rem;font-weight:500}
+.team-plan-crew{justify-content:space-between;font-size:.75rem}
+.team-plan-crew input{width:4.5rem;min-height:32px}
+.team-plan-free{display:grid;gap:.2rem}
+.team-plan-free-list{margin:0;padding-left:1.1rem}
 .team-plan-project-list span,.team-plan-card h5,.team-plan-meta,.team-plan-reason,.team-plan-warning,.team-plan-gap{overflow-wrap:anywhere}
 .team-plan-actions,.team-plan-confirm,.team-plan-card-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5rem}
 .team-plan-status{min-height:1.25rem;margin:0;font-size:.85rem;line-height:1.45}
@@ -490,7 +495,11 @@ body:not(.dark-mode) .logo{background:none;-webkit-text-fill-color:#171512;color
 .tv-kiosk{position:fixed;inset:0;z-index:260;display:flex;flex-direction:column;gap:1.25rem;overflow:auto;padding:1.25rem 1.5rem 2rem;background:var(--bg);color:var(--text)}
 .tv-kiosk.hidden{display:none}
 body.tv-kiosk-active{overflow:hidden}
-body.tv-kiosk-active #appRoot,body.tv-kiosk-active #tvOverlay{display:none !important}
+body.tv-kiosk-active #appRoot{display:none !important}
+#tvRoot .tv-auto-scroll{min-height:0;overscroll-behavior:contain;scroll-behavior:auto;}
+#tvRoot:fullscreen,#tvRoot:-webkit-full-screen{width:100%;height:100%;background:var(--bg);}
+#tvRoot .tv-auto-scroll::-webkit-scrollbar{width:6px;}
+#tvRoot .tv-auto-scroll::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px;}
 .tv-kiosk-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;border-bottom:2px solid var(--text);padding-bottom:.75rem}
 .tv-kiosk-title{margin:0;font-size:clamp(2rem,4.2vw,3.6rem);font-weight:850;letter-spacing:.04em;line-height:1;color:var(--text)}
 .tv-kiosk-meta{display:flex;flex-direction:column;gap:.15rem;margin-top:.35rem;font-size:clamp(1.05rem,2vw,1.55rem);font-weight:650}
@@ -510,9 +519,9 @@ body.tv-kiosk-active #appRoot,body.tv-kiosk-active #tvOverlay{display:none !impo
 .tv-kiosk-empty{margin:.4rem 0 0;color:var(--muted);font-size:1.15rem}
 body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 </style>
-<link rel="stylesheet" href="./day-theme.css">
-<script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js"></script><script src="./team-admin.js"></script><script src="./missing-journals.js"></script>
-</head>
+<link rel="stylesheet" href="./day-theme.css?v=sky-initial">
+<script src="./app-session.js?v=stab01"></script><script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js?v=sky-initial"></script>
+<style>#projectScheduleCreate,#projectEditPriority,#projectEditDeadline,#projectEditRequiredCrew,label[for="projectEditPriority"],label[for="projectEditDeadline"],label[for="projectEditRequiredCrew"],#projectEditForm .team-plan-hint{display:none!important}.plan-calendar-scroll{overflow-x:auto;max-width:100%}.plan-calendar-scroll #calGrid{grid-template-columns:42px repeat(7,minmax(125px,1fr))!important;min-width:960px}.plan-calendar-scroll .cal-wn{display:flex!important}.plan-calendar-scroll .cal-cell{min-width:0;gap:6px;opacity:1}.plan-calendar-scroll .cal-item{border-style:solid;border-left-width:3px;padding:.5rem;overflow-wrap:anywhere;white-space:normal}.plan-project-name{white-space:normal;overflow-wrap:anywhere}.plan-calendar-scroll .cal-cell.cal-out{opacity:.35}#projPreview{z-index:1000!important}.tv-kiosk-active #tvOverlay{z-index:1000!important}</style></head>
 <body>
 <!-- Toast obvestilo o shranjevanju -->
 <div id="saveNotification" class="save-notification" role="status" aria-live="polite"></div>
@@ -540,8 +549,6 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
   </div>
   <!-- vrstica z informacijami o prijavljenem -->
   <p id="authInfo" class="text-sm mb-4" style="color:var(--muted)"></p>
-  <div id="journalAlertPreviewControls" class="journal-alert-preview-controls hidden"><strong>Lokalni predogled opozoril</strong><p>Izmišljeni primeri, ki se ne shranjujejo in niso na voljo online.</p><div><button type="button" class="btn btn-outline" onclick="previewJournalAlerts('personal')">Opozorilo sodelavcu</button><button type="button" class="btn btn-outline" onclick="previewJournalAlerts('organization')">Pregled CEO / Owner</button><button type="button" id="journalAlertPreviewClose" class="btn btn-outline hidden" onclick="closeJournalAlertPreview()">Zapri predogled</button></div></div>
-  <details id="missingJournalAlert" class="missing-journal-alert hidden" open><summary id="missingJournalTitle">Neoddani dnevniki</summary><p id="missingJournalDemo" class="hidden">TESTNI PREDOGLED – izmišljeni podatki</p><p id="missingJournalInfo"></p><ul id="missingJournalList"></ul><button type="button" id="missingJournalAction" class="btn btn-primary" onclick="openJournalReminder()">Vpiši dnevnik</button><button type="button" class="btn btn-outline" onclick="refreshMissingJournalAlert(true)">Osveži prikaz</button></details><details id="dismissedJournalAlerts" class="journal-dismissed-panel hidden"><summary id="dismissedJournalTitle">Prezrta opozorila</summary><ul id="dismissedJournalList"></ul></details>
   <div id="testRolePanel" class="hidden mb-4" style="border:1px solid var(--border);border-radius:12px;padding:12px">
     <label for="testRoleSelect" class="text-sm font-semibold">Testiranje vlog</label>
     <select id="testRoleSelect" onchange="switchTestRole(this)" style="width:100%;margin-top:8px;font-size:16px">
@@ -619,7 +626,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 
     <button id="tabBtnLeaves" data-tab="leaves" class="tab-btn tab-inactive hidden"><i class="fas fa-umbrella-beach mr-2"></i>Odsotnosti <span id="leavesTabBadge" class="ml-2 hidden" style="align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 .4rem;border-radius:999px;font-size:.75rem;font-weight:700;background:#FDE68A;color:#713F12;border:1px solid #FACC15;">0</span></button>
     <button id="tabBtnReports" data-tab="reports" class="tab-btn tab-inactive"><i class="far fa-chart-bar mr-2"></i>Poročila</button>
-<button id="tabBtnAdmin" data-tab="admin" class="tab-btn tab-inactive"><i class="fas fa-user-shield mr-2"></i>Admin</button>
+
     <a id="tabBtnFinance" href="./Finance.html" class="tab-btn tab-inactive finance-module-link"><i class="fas fa-money-bill-wave mr-2" aria-hidden="true"></i>Finance <i class="fas fa-arrow-up-right-from-square ml-2" aria-hidden="true"></i></a>
     <a id="tabBtnControl" href="./Control.html" class="tab-btn tab-inactive hidden"><i class="fas fa-chart-pie mr-2" aria-hidden="true"></i>Nadzorna plošča <i class="fas fa-arrow-up-right-from-square ml-2" aria-hidden="true"></i></a>
   </div>
@@ -825,7 +832,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
       <div class="project-edit-icon"><i class="fas fa-pen" aria-hidden="true"></i></div>
       <button type="button" class="project-edit-close" onclick="closeProjectEditor()" aria-label="Zapri urejanje">×</button>
       <h2 id="projectEditTitle">Uredi projekt</h2>
-      <p id="projectEditDescription">Posodobi naziv, lokacijo in razpored projekta.</p>
+      <p id="projectEditDescription">Posodobi naziv in lokacijo projekta.</p>
     </header>
     <div class="project-edit-fields">
       <label for="projectEditName">Naziv projekta <span aria-hidden="true">*</span></label>
@@ -938,12 +945,12 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
         <div>
           <label for="teamPlanMode">Način načrtovanja</label>
           <select id="teamPlanMode">
-            <option value="merge">Dopolni obstoječi razpored</option>
-            <option value="replace-range">Ustvari nov razpored</option>
+            <option value="merge">Dopolni obstoječi plan</option>
+            <option value="replace-range">Pripravi na novo</option>
           </select>
         </div>
       </div>
-      <p class="team-plan-hint" id="teamPlanModeHint">Ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.</p>
+      <p class="team-plan-hint" id="teamPlanModeHint">Dopolni obstoječi plan: ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.</p>
       <p class="team-plan-hint">Obdobje je lahko dolgo največ 31 dni.</p>
       <div>
         <div class="team-plan-projects-head">
@@ -994,7 +1001,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
     <button class="chip" data-cat="Servis">Servis</button>
   </div>
 
-<div id="calGrid" class="cal-grid"></div>
+<div class="plan-calendar-scroll"><div id="calGrid" class="cal-grid"></div></div>
 
 <div class="flex justify-end gap-2 mt-3">
   <button id="planSave" class="btn btn-primary"><i class="fas fa-save"></i> Shrani plan</button>
@@ -1395,7 +1402,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
       <div><h2 class="text-lg font-semibold"><i class="fas fa-umbrella-beach mr-2 text-blue-500"></i>Odsotnosti</h2><p>Pregled odsotnosti in obravnava prošenj.</p></div>
       <div class="leaves-toolbar"><button id="leavesNewRequest" type="button" class="btn btn-primary" onclick="openLeaveRequest('leave')">Prošnja za dopust</button><button id="leavesRefresh" type="button" class="btn btn-outline">Osveži</button></div>
     </div>
-    <div class="leaves-summary" aria-label="Povzetek prošenj"><div><span>V obravnavi</span><strong id="leavesPendingCount">0</strong></div><div><span>Odobreno</span><strong id="leavesApprovedCount">0</strong></div><div><span>Zavrnjeno</span><strong id="leavesRejectedCount">0</strong></div></div>
+    <div id="collectivePanel" class="hidden mb-4"><button id="collectiveNew" type="button" class="btn btn-primary">+ Kolektivni dopust</button><div id="collectiveGroups" class="space-y-2 mt-3"></div></div><div class="leaves-summary" aria-label="Povzetek prošenj"><div><span>V obravnavi</span><strong id="leavesPendingCount">0</strong></div><div><span>Odobreno</span><strong id="leavesApprovedCount">0</strong></div><div><span>Zavrnjeno</span><strong id="leavesRejectedCount">0</strong></div></div>
     <div class="leaves-filters">
       <label for="leavesStatusFilter">Status<select id="leavesStatusFilter"><option value="">Vsi statusi</option><option value="pending">V obravnavi</option><option value="approved">Odobreno</option><option value="rejected">Zavrnjeno</option></select></label>
       <label for="leavesTypeFilter">Vrsta<select id="leavesTypeFilter"><option value="">Dopust in bolniška</option><option value="leave">Dopust</option><option value="sick">Bolniška</option></select></label>
@@ -1415,6 +1422,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 
   
  <!-- ===== Poročila ===== -->
+<dialog id="collectiveDialog" class="project-edit-dialog" style="width:min(760px,94vw);max-height:90vh;overflow:auto;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:16px;padding:20px"><form id="collectiveForm"><h2 class="text-xl font-bold mb-3">Kolektivni dopust</h2><label>Naziv<input id="collectiveTitle" required maxlength="150"></label><div class="grid grid-cols-2 gap-3 my-3"><label>Od<input id="collectiveFrom" type="date" required></label><label>Do<input id="collectiveTo" type="date" required></label></div><div class="flex gap-2 flex-wrap mb-3"><button type="button" class="btn btn-outline" id="collectiveAll">Izberi vse zaposlene</button><button type="button" class="btn btn-outline" id="collectiveNone">Počisti izbor</button><select id="collectiveTeam"><option value="">Dodaj ekipo</option></select></div><div id="collectivePeople" style="display:grid;gap:8px;max-height:300px;overflow:auto"></div><p class="text-sm my-3" style="color:var(--muted)">Vikendi in prazniki se izključijo samodejno. Pri izbranih zaposlenih lahko navedeš datume izjem (YYYY-MM-DD, ločeno z vejico).</p><p id="collectiveError" role="alert" style="color:var(--danger)"></p><div class="flex gap-2 justify-end mt-4"><button type="button" class="btn btn-outline" id="collectiveCancel">Prekliči</button><button type="submit" class="btn btn-primary" id="collectiveSave">Potrdi dopust</button></div></form></dialog>
 <section id="tab-reports" class="hidden section-center">
   <div class="card">
     <!-- Export gumbi zgoraj – enako kot pri Dnevnikih -->
@@ -1477,6 +1485,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
         <button id="matNewBtn" class="btn btn-primary"><i class="fas fa-plus mr-1"></i> Dodaj / vrni zalogo</button>
         <button id="matOutBtn" class="btn btn-outline"><i class="fas fa-minus mr-1"></i> Odpis / poraba</button>
         <button id="matEditBtn" class="btn btn-outline"><i class="fas fa-pen mr-1"></i> Uredi material</button>
+        <button id="matInventoryBtn" class="btn btn-outline hidden"><i class="fas fa-clipboard-check mr-1"></i> Inventura</button>
         <button id="matTxBtn" class="btn btn-outline"><i class="fas fa-clock-rotate-left mr-1"></i> Zgodovina</button>
       </div>
     </div>
@@ -1707,53 +1716,11 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 
   
   <!-- ===== Admin ===== -->
-  <section id="tab-admin" class="hidden section-center">
-    <div class="admin-page-switch" role="group" aria-label="Admin pregled"><button type="button" class="btn btn-primary" id="adminUsersTab" onclick="adminShowPage('users')">Uporabniki</button><button type="button" class="btn btn-outline" id="adminTeamsTab" onclick="adminShowPage('teams')">Ekipe</button></div>
-    <div class="admin-columns">
-      <div class="card admin-users-panel">
-        <h2 class="text-lg font-semibold mb-3"><i class="fas fa-users-cog mr-2 text-blue-500"></i>Uporabniki</h2>
-        <div class="admin-user-form grid grid-cols-1 md:grid-cols-4 gap-2 mb-3">
-          <input id="admUserEmail" placeholder="email@domena.si" />
-          <input id="admUserName" placeholder="Ime in priimek" />
-          <div class="admin-user-roles flex flex-wrap gap-2 text-sm">
-            <label><input id="roleOwner" type="checkbox" class="mr-1">Owner</label>
-            <label><input id="roleCEO" type="checkbox" class="mr-1">CEO</label>
-            <label><input id="roleManager" type="checkbox" class="mr-1">vodja</label>
-            <label><input id="roleEmployee" type="checkbox" class="mr-1">zaposlen</label>
-            <label><input id="roleStudent" type="checkbox" class="mr-1">študent</label>
-            <label><input id="roleContractor" type="checkbox" class="mr-1">s.p. / zunanji sodelavec</label>
-            <label><input id="roleTV" type="checkbox" class="mr-1">TV</label>
-            <label><input id="roleTvZaslon" type="checkbox" class="mr-1">TV zaslon</label>
-            <label><input id="roleAccountant" type="checkbox" class="mr-1">računovodja</label>
-          </div>
-          <button id="admAddUser" class="btn btn-primary"><i class="fas fa-user-plus"></i> Shrani</button>
-        </div>
-        <ul id="admUserList" class="space-y-2 text-sm"></ul>
-      </div>
-      <div class="card admin-teams-panel">
-        <div class="admin-teams-heading"><div><h2 class="text-lg font-semibold"><i class="fas fa-people-group mr-2 text-blue-500"></i>Ekipe</h2><p>Vodja, člani in projekti posamezne ekipe.</p></div><button type="button" class="btn btn-primary" onclick="openTeamEditor()">+ Dodaj ekipo</button></div>
-        <p class="admin-team-note">Vsak sodelavec je član ene ekipe. Owner in CEO lahko v planu združita člane različnih ekip.</p>
-        <div id="adminTeamList" class="admin-team-list"></div>
-      </div>
-    </div>
-  </section>
+  
 
 
 <dialog id="journalDismissDialog" class="project-edit-dialog" aria-labelledby="journalDismissTitle"><form id="journalDismissForm"><header class="project-edit-header"><h2 id="journalDismissTitle">Prezri opozorilo</h2><p>Opozorilo skriješ samo zase. Plan in dnevniki ostanejo nespremenjeni. CEO/Owner lahko vidi razlog sodelavčevega prezrtja.</p></header><div class="project-edit-fields"><label for="journalDismissReason">Razlog *</label><textarea id="journalDismissReason" required minlength="3" maxlength="500" rows="3" placeholder="Npr. bil sem napačno vpisan v plan in na tem projektu nisem delal."></textarea><p id="journalDismissError" class="project-edit-error" role="alert" hidden></p></div><footer class="project-edit-footer"><button type="button" class="btn btn-outline" onclick="closeJournalDismiss()">Prekliči</button><button type="submit" class="btn btn-primary">Prezri opozorilo</button></footer></form></dialog>
-<dialog id="teamEditDialog" class="project-edit-dialog team-edit-dialog" aria-labelledby="teamEditTitle">
-  <form id="teamEditForm">
-    <header class="project-edit-header"><button type="button" class="project-edit-close" onclick="closeTeamEditor()" aria-label="Zapri">×</button><h2 id="teamEditTitle">Dodaj ekipo</h2><p>Določi vodjo, člane in dostop do projektov.</p></header>
-    <div class="project-edit-fields">
-      <label for="teamEditName">Ime ekipe *</label><input id="teamEditName" required maxlength="150" placeholder="Npr. Montaža 1" />
-      <label for="teamEditLeader">Vodja ekipe *</label><select id="teamEditLeader" required></select>
-      <p class="admin-team-note">Vodja potrebuje vlogo »vodja« in je samodejno član ekipe.</p>
-      <fieldset><legend>Člani ekipe</legend><div id="teamEditMembers" class="team-checklist"></div></fieldset>
-      <fieldset><legend>Dodeljeni projekti</legend><div id="teamEditProjects" class="team-checklist"></div></fieldset>
-      <p id="teamEditError" class="project-edit-error" role="alert" hidden></p>
-    </div>
-    <footer class="project-edit-footer"><button type="button" class="btn btn-outline" onclick="closeTeamEditor()">Prekliči</button><button id="teamEditSave" type="submit" class="btn btn-primary">Shrani ekipo</button></footer>
-  </form>
-</dialog>
+
   <footer id="appFooter" class="mt-10 text-xs text-center" style="color:var(--muted)">© HOUSETECH</footer>
 </div>
 
@@ -1767,6 +1734,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
         <div id="tvMeta" class="text-sm" style="color:var(--muted)"></div>
       </div>
       <div class="flex items-center gap-2">
+        <button id="tvFullscreenBtn" type="button" class="btn btn-outline" aria-pressed="false" title="Celozaslonski prikaz"><i class="fas fa-expand"></i> Fullscreen</button>
         <button id="tvRefreshBtn" class="btn btn-outline"><i class="fas fa-rotate"></i></button>
         <button id="tvExitBtn" class="btn btn-danger"><i class="fas fa-xmark"></i> Zapri</button>
       </div>
@@ -1775,7 +1743,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
     <!-- layout: levo ekipe, desno mesec + teden -->
     <div class="grid grid-cols-12 gap-4 h-[calc(100vh-92px)]">
       <!-- LEFT: ekipe -->
-      <div class="col-span-12 lg:col-span-4 overflow-auto">
+      <div class="col-span-12 lg:col-span-4 overflow-auto tv-auto-scroll">
         <div class="card mb-3">
           <div class="flex items-center justify-between">
             <h2 class="text-lg font-semibold"><i class="fas fa-people-group mr-2 text-blue-500"></i>Ekipe</h2>
@@ -1787,14 +1755,14 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 
       <!-- RIGHT: month + week -->
       <div class="col-span-12 lg:col-span-8 grid grid-rows-2 gap-4 overflow-hidden">
-        <div class="card overflow-auto">
+        <div class="card overflow-auto tv-auto-scroll">
           <div class="flex items-center justify-between mb-2">
             <h2 class="text-lg font-semibold"><i class="fas fa-calendar-alt mr-2 text-blue-500"></i>Mesečni plan</h2>
             <div id="tvMonthLabel" class="text-sm" style="color:var(--muted)"></div>
           </div>
           <div id="tvMonth" class="grid grid-cols-7 gap-2"></div>
         </div>
-        <div class="card overflow-auto">
+        <div class="card overflow-auto tv-auto-scroll">
           <div class="flex items-center justify-between mb-2">
             <h2 class="text-lg font-semibold"><i class="fas fa-calendar-week mr-2 text-blue-500"></i>Tedenski plan (vsi)</h2>
             <div id="tvWeekLabel" class="text-sm" style="color:var(--muted)"></div>
@@ -1810,7 +1778,7 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 
 <script>
 // Lock only explicit save/delete actions, including their complete async workflow.
-for(const name of ['saveMatNew','saveMatOut','saveMatEdit','qjSave','addProjectObject','renameProjectObject','deleteProjectObject','deleteProjectFile','deleteLog','deleteTodo','setTodoObject','toggleTodo','pmSaveTodo','pmDeleteTodo','submitLeave','setLeaveStatus','admToggleTv','admReset2fa','admDelUser','admToggleLock','admTogglePause','admToggleComplete','admDelProject','confirmNfcPending','cancelNfcPending']){
+for(const name of ['saveMatNew','saveMatOut','saveMatEdit','qjSave','addProjectObject','renameProjectObject','deleteProjectObject','deleteProjectFile','deleteLog','deleteTodo','setTodoObject','toggleTodo','pmSaveTodo','pmDeleteTodo','submitLeave','setLeaveStatus','admToggleLock','admTogglePause','admToggleComplete','admDelProject','confirmNfcPending','cancelNfcPending']){
   if(typeof window[name]==='function')window[name]=HTSaveGuard.wrap(window[name],'ops:'+name);
 }
 /* ===== Samodejna dnevna tema ===== */
@@ -1828,12 +1796,16 @@ const API_BASE = String(
 ).replace(/\/+$/, ""); // nastavitev za PWA / drug origin
 
 let accessToken = localStorage.getItem("jwt") || null;
-let me = localStorage.getItem("me") ? JSON.parse(localStorage.getItem("me")) : null;
+let me = null;
+try{me=JSON.parse(localStorage.getItem("me")||"null");}catch{}
+let sessionViaCookie = false;
 let usersDir = {}; let projects = [];
 let materialsCatalog = {}; let materials = [];
 
 const isOwner = () => (me?.roles||[]).includes('Owner');
 const isAccountant = () => (me?.roles||[]).includes('racunovodja');
+const canInventory = () => !isTvKioskUser(me)&&!(me?.roles||[]).some(r=>['racunovodja','računovodja','sp','s.p.'].includes(r))&&(me?.roles||[]).some(r=>['Owner','CEO','vodja','Admin','admin','zaposlen','student','študent'].includes(r));
+const canApproveLeaves = () => isOwnerOrCeo()||!!me?.canApproveLeaves;
 const isOwnerOrCeo = () => (me?.roles||[]).some(r => r==='Owner' || r==='CEO');
 const isOwnerCeoVodja = () => isOwnerOrCeo()||!!me?.canLeadTeam;
 const isEmployeeOrStudent = () => (me?.roles||[]).some(r => r==='zaposlen' || r==='študent' || r==='student' || r==='sp' || r==='s.p.' || (r==='vodja'&&!me?.canLeadTeam));
@@ -1847,6 +1819,7 @@ let planMonth = { days:{} }; // 'YYYY-MM-DD': [ {projectId, people:[email], note
 
 /* ===== Tabs ===== */
 function selectTab(name){
+  if(name==="leaves"&&!canApproveLeaves())return;
   ["time","projects","plan","todo","jobs","journals","reports","material","finance", "admin","leaves"].forEach(t=>{
     const sec = document.getElementById("tab-"+t);
     if (sec) sec.classList.add("hidden");
@@ -1861,7 +1834,7 @@ function selectTab(name){
   if(name==="todo"){ ensureTodoInit(); }
   if(name==="jobs"){ try{ renderMaterials(); renderMaterialsCatalogDatalist(); renderJobLogs(); }catch(e){} }
   if(name==="leaves"){ refreshLeavesPanel(); }
-  if(name==="admin"){ adminReload(); }
+
   if(name==="reports"){ prepareReportFilters(); renderReports(); }
   if(name==="material"){ try{ renderMaterialPanel(); }catch(e){} }
   if(name==="plan"){ renderPlan(); }
@@ -1895,7 +1868,9 @@ async function handleGoogleCredentialResponse(response){
       auth:false,
       body:{ credential: response.credential }
     });
+    clearClientSession();
     accessToken = data.access_token; me = data.user;
+    sessionViaCookie = false;
     localStorage.setItem("jwt", accessToken);
     localStorage.setItem("me", JSON.stringify(me));
 
@@ -1924,11 +1899,9 @@ function toast(message, isError=false) {
 }
 
 async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toastError=true } = {}) {
-  const h = { ...headers };
+  const h = applyAuthHeader({ ...headers }, auth);
   // Only these two create routes opt in to server-side replay protection.
   if(method==='POST'&&(/^\/projects$/.test(url)||/^\/projects\/[^/]+\/todos$/.test(url)))h['Idempotency-Key']=h['Idempotency-Key']||HTSaveGuard.key();
-  if (auth) h.Authorization = h.Authorization || ('Bearer ' + (accessToken || ''));
-  const finToken=localStorage.getItem('finance_token');if(finToken)h['X-Finance-Token']=finToken;
   let b = body;
   if (b && !(b instanceof FormData)) {
     h['Content-Type'] = h['Content-Type'] || 'application/json';
@@ -1945,8 +1918,7 @@ async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toast
   }
 
   if (res.status === 401) {
-    localStorage.removeItem('jwt'); localStorage.removeItem('me');
-    accessToken = null; me = null; showLoggedOut();
+    clearClientSession(); showLoggedOut();
     const err = new Error('Prijava je potekla. Prijavi se znova.');
     err.status = 401;
     if (toastError) toast(err.message, true);
@@ -2008,20 +1980,17 @@ function confirmJournalMaterials(conflicts){
 }
 
 async function fetchBlob(url, { method='GET', headers={}, body, auth=true, toastError=true } = {}) {
-  const h = { ...headers };
-  if (auth) h.Authorization = h.Authorization || ('Bearer ' + (accessToken || ''));
-  const finToken=localStorage.getItem('finance_token');if(finToken)h['X-Finance-Token']=finToken;
+  const h = applyAuthHeader({ ...headers }, auth);
   let res;
   try {
-    res = await fetch(apiUrl(url), { method, headers: h, body });
+    res = await fetch(apiUrl(url), { method, headers: h, body, credentials:'include' });
   } catch (e) {
     const err = new Error('Omrežna napaka: ' + (e.message || e));
     if (toastError) toast(err.message, true);
     throw err;
   }
   if (res.status === 401) {
-    localStorage.removeItem('jwt'); localStorage.removeItem('me');
-    accessToken = null; me = null; showLoggedOut();
+    clearClientSession(); showLoggedOut();
     const err = new Error('Prijava je potekla. Prijavi se znova.');
     err.status = 401;
     if (toastError) toast(err.message, true);
@@ -2094,11 +2063,12 @@ async function showNfcPendingModalIfAny(){
   renderNfcPendingModal(Array.isArray(pending) ? pending : []);
 }
 
+let nfcJournalEvents=[];
 function renderNfcPendingModal(items){
   const modal = document.getElementById('nfcPendingModal');
   const list = document.getElementById('nfcPendingList');
   if(!modal || !list) return;
-  const pending = (items || []).filter(x => x?.material);
+  const pending = (items || []).filter(x => x?.material);nfcJournalEvents=pending;
   if(!pending.length){ modal.classList.add('hidden'); document.body.classList.remove('overflow-hidden'); return; }
   document.body.classList.add('overflow-hidden');
   modal.classList.remove('hidden');
@@ -2120,11 +2090,36 @@ function renderNfcPendingModal(items){
         <div class="grid grid-cols-2 gap-2 mt-3">
           <button class="btn btn-primary w-full" onclick="confirmNfcPending('${ev.id}', ${qty})"><i class="fas fa-check"></i> Potrdi odvzem</button>
           <button class="btn btn-outline w-full" onclick="cancelNfcPending('${ev.id}')"><i class="fas fa-ban"></i> Nisem vzel</button>
+          <button class="btn btn-outline w-full col-span-2" onclick="openNfcJournalChoice('${ev.id}')"><i class="fas fa-book"></i> Dodaj v dnevnik</button>
+          <div class="col-span-2 hidden space-y-2" id="nfcJournal_${ev.id}"><label>Projekt<select data-nfc-project></select></label><label>Objekt<select data-nfc-object></select></label><button class="btn btn-primary w-full" onclick="nfcToJournal('${ev.id}',this)">Odpri dnevnik</button></div>
         </div>
       </div>`;
   }).join('');
 }
 
+function openNfcJournalChoice(id){
+ const box=document.getElementById('nfcJournal_'+id),project=box?.querySelector('[data-nfc-project]'),object=box?.querySelector('[data-nfc-object]');if(!box)return;
+ box.classList.remove('hidden');fillProjectChoices(project,'Izberi projekt');project.value=document.getElementById('logProject')?.value||'';
+ const refresh=()=>{object.replaceChildren(new Option('Brez objekta',''));for(const o of projectObjects(project.value))object.add(new Option(o.name,o.id));const selected=selectedObjectIds('log');if(project.value===document.getElementById('logProject')?.value&&selected.length===1)object.value=selected[0];};
+ project.onchange=refresh;refresh();project.focus();
+}
+async function nfcToJournal(id,button){
+ const ev=nfcJournalEvents.find(e=>e.id===id),box=document.getElementById('nfcJournal_'+id),pid=box?.querySelector('[data-nfc-project]').value,oid=box?.querySelector('[data-nfc-object]').value||'',qty=Number(document.getElementById('nfcQty_'+id)?.value);
+ if(!ev||!pid)return toast('Izberi projekt.',true);if(!Number.isFinite(qty)||qty<=0)return toast('Vnesi količino, ki jo želiš dodati v dnevnik.',true);
+ const selector=document.getElementById('logProject'),same=selector.value===pid,draft=editingLogId||Object.values(logObjectData).some(e=>(e.activity||'').trim()||(e.materials||[]).some(m=>(m.name||'').trim()));
+ if(!same&&draft&&!confirm('Nedokončani dnevnik je za drug projekt. Ga zamenjam?'))return;
+ if(same&&!oid&&selectedObjectIds('log').length)return toast('Izberi objekt iz odprtega dnevnika, da se obstoječi vnosi ohranijo.',true);
+ button.disabled=true;
+ try{
+  // Do not deduct stock here: saving the journal records the material movement.
+  await fetchJSON('/materials/nfc/confirm',{method:'POST',body:{pendingId:id,cancel:true}});
+  if(!same){resetLogForm();selector.value=pid;selector.dispatchEvent(new Event('change',{bubbles:true}));}
+  if(oid){const selected=[...new Set([...selectedObjectIds('log'),oid])];renderObjectPicker('log',pid,selected);}
+  const entry=logObjectData[oid]||=freshObjEntry();entry.materials=entry.materials.filter(m=>m.name||m.qty);entry.materials.push({name:ev.material.name,qty:String(qty),uom:ev.material.uom||'kos',materialId:ev.material.id,ownership:'company'});
+  await showNfcPendingModalIfAny();selectTab('jobs');syncObjectEntryCards('log');
+  document.getElementById('logObjectEntries')?.scrollIntoView({behavior:'smooth',block:'start'});toast('Material je dodan v dnevnik. Dopolni delo in shrani dnevnik.');
+ }catch(error){toast(error.message,true);}finally{button.disabled=false;}
+}
 async function confirmNfcPending(pendingId, currentQty){
   const qty = parseFloat(document.getElementById(`nfcQty_${pendingId}`)?.value || '0');
   const reason = document.getElementById(`nfcReason_${pendingId}`)?.value || '';
@@ -2256,6 +2251,7 @@ function initGoogle(){
   }catch(e){googleSignInError('Google prijave ni mogoče pripraviti: '+e.message);return false;}
 }
 window.addEventListener('load', async ()=>{
+  try{await reconcileClientSession();}catch(e){return HTSession.unavailable();}
   if(!isTvKioskUser(me))try{
     const response=await fetch(apiUrl('/auth/config'),{cache:'no-store'});
     if(!response.ok){const failure=await response.json().catch(()=>({}));throw new Error(failure.error||'/auth/config: HTTP '+response.status);}
@@ -2264,8 +2260,8 @@ window.addEventListener('load', async ()=>{
     GOOGLE_CLIENT_ID=id;
     let tries=0;const t=setInterval(()=>{if(initGoogle())clearInterval(t);else if(++tries>40){clearInterval(t);googleSignInError('Googlova knjižnica za prijavo se ni naložila. Preverite povezavo ali blokiranje accounts.google.com.');}},100);
   }catch(e){googleSignInError('Google prijava ni na voljo: '+e.message);}
-  if(accessToken && me){
-    loadBootstrapData().then(()=>startSignedInApp()).catch(()=>showLoggedOut());
+  if(me && (accessToken || sessionViaCookie)){
+    loadBootstrapData().then(()=>startSignedInApp()).catch(e=>e.status===503?HTSession.unavailable():showLoggedOut());
   } else {
     if (getNfcMaterialIdFromPath()) storeLocalPendingNfcMaterialId(getNfcMaterialIdFromPath());
     showLoggedOut();
@@ -2469,7 +2465,6 @@ function applyRoleUI(){
 
   // Vidnost tab gumbov
   const btnReports = document.getElementById('tabBtnReports');
-  const btnAdmin   = document.getElementById('tabBtnAdmin');
   const btnPlan    = document.getElementById('tabBtnPlan');
   const btnLeaves  = document.getElementById('tabBtnLeaves');
   const btnJrn     = document.getElementById('tabBtnJournals');
@@ -2479,23 +2474,21 @@ function applyRoleUI(){
 
   document.getElementById('tabBtnProjects')?.classList.remove('hidden');
 
-  if (btnLeaves) btnLeaves.classList.toggle('hidden', !(isOwner || isCEO || isVodja));
+  if (btnLeaves) btnLeaves.classList.toggle('hidden', !canApproveLeaves());
 
   if (btnReports) btnReports.classList.toggle('hidden', !(isOwner || isCEO || isAcc || isVodja));
-  if (btnAdmin){
-    // Admin naj bo viden le Owner/CEO (pri tebi je bilo včasih display namesto hidden)
-    btnAdmin.classList.toggle('hidden', !(isOwner || isCEO));
-  }
+
   if (btnPlan){
     // Plan je viden managerjem (mesečni) in zaposlenim/študentom (tedenski)
     btnPlan.classList.toggle('hidden', !(isMgr || isEmp));
   }
   const btnTodo = document.getElementById('tabBtnTodo');
   if (btnTodo) btnTodo.classList.remove('hidden');
-  document.getElementById('prAddWrap')?.classList.toggle('hidden', !isMgr);
+  document.getElementById('prAddWrap')?.classList.toggle('hidden', !(isOwner||isCEO));
+  document.getElementById('projectsManageTab')?.classList.toggle('hidden', !(isOwner||isCEO));
   syncProjectsCreateLayout();
-  document.getElementById('projectScheduleCreate')?.classList.toggle('hidden', !(isOwner || isCEO));
-  if(!isMgr)projectShowPage('overview');
+  document.getElementById('projectScheduleCreate')?.classList.add('hidden');
+  if(!(isOwner||isCEO))projectShowPage('overview');
   const todoControls = document.getElementById('todoManagerControls');
   if (todoControls) todoControls.classList.remove('hidden');
 
@@ -2524,6 +2517,7 @@ function applyRoleUI(){
   document.getElementById('matOutBtn')?.classList.toggle('hidden', !window.__canMatAddRemove);
   document.getElementById('matEditBtn')?.classList.toggle('hidden', !window.__canMatEdit);
   document.getElementById('matTxBtn')?.classList.toggle('hidden', !window.__canMatTx);
+  document.getElementById('matInventoryBtn')?.classList.toggle('hidden', !canInventory());
 
 
   // Accountant mode: pokaži samo Finance + Poročila (in skrij operativne module)
@@ -2555,7 +2549,7 @@ let __tvInterval = null;
 let __tvClockInterval = null;
 
 function isTvUser(){
-  return !!accessToken && !!me && (me.roles||[]).includes('TV');
+  return !!(accessToken||sessionViaCookie) && !!me && (isTvKioskUser(me)||(me.roles||[]).includes('TV'));
 }
 
 function tvTargetDayKey(){
@@ -2569,40 +2563,64 @@ function tvTargetDayKey(){
   return z0.toISOString().slice(0,10);
 }
 
+let tvScrollFrame=0,tvScrollLast=0,tvRefreshBusy=false,tvStatus='',tvEpoch=0;
+const tvScrollState=new WeakMap();
+function tvVisible(){return !document.getElementById('tvOverlay')?.classList.contains('hidden');}
+function tvSyncFullscreen(){
+ const button=document.getElementById('tvFullscreenBtn');if(!button)return;
+ const active=!!(document.fullscreenElement||document.webkitFullscreenElement);
+ button.innerHTML='<i class="fas '+(active?'fa-compress':'fa-expand')+'"></i> '+(active?'Izhod iz fullscreen':'Fullscreen');
+ button.setAttribute('aria-pressed',String(active));
+}
+async function tvToggleFullscreen(){
+ const el=document.getElementById('tvRoot');
+ try{
+  if(document.fullscreenElement||document.webkitFullscreenElement){const exit=document.exitFullscreen||document.webkitExitFullscreen;if(exit)await exit.call(document);}
+  else{const enter=el.requestFullscreen||el.webkitRequestFullscreen;if(!enter)throw Error('Brskalnik ne podpira fullscreen. Uporabi F11, če je na voljo.');await enter.call(el);}
+  tvSyncFullscreen();
+ }catch(e){tvStatus='Fullscreen ni na voljo: '+(e.message||'poskusi F11');tvSetMeta();}
+}
+function tvStopScroll(){if(tvScrollFrame)cancelAnimationFrame(tvScrollFrame);tvScrollFrame=0;tvScrollLast=0;}
+function tvStartScroll(){
+ tvStopScroll();
+ function tick(now){
+  if(!tvVisible()){tvStopScroll();return;}
+  const elapsed=tvScrollLast?Math.min(now-tvScrollLast,100):0;tvScrollLast=now;
+  for(const el of document.querySelectorAll('#tvRoot .tv-auto-scroll')){
+   const max=el.scrollHeight-el.clientHeight;
+   if(max<=2){tvScrollState.delete(el);continue;}
+   let state=tvScrollState.get(el);
+   if(!state){state={pos:el.scrollTop,dir:1,until:now+2500};tvScrollState.set(el,state);}
+   if(Math.abs(el.scrollTop-state.pos)>2){state.pos=el.scrollTop;state.until=now+3500;}
+   if(now<state.until)continue;
+   state.pos=Math.max(0,Math.min(max,state.pos+state.dir*elapsed*.018));
+   el.scrollTop=state.pos;
+   if(state.pos>=max){state.dir=-1;state.until=now+3000;}
+   else if(state.pos<=0){state.dir=1;state.until=now+3000;}
+  }
+  tvScrollFrame=requestAnimationFrame(tick);
+ }
+ tvScrollFrame=requestAnimationFrame(tick);
+}
 async function tvOpen(){
-  if(!isTvUser())return;
-  try{await fetchJSON('/tv/access');}catch{tvClose();return;}
-  const ov = document.getElementById('tvOverlay');
-  if (!ov) return;
-  ov.classList.remove('hidden');
-
-  // fullscreen (če browser dovoli)
-  try{
-    const el = document.getElementById('tvRoot') || document.documentElement;
-    if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen();
-  }catch(e){ /* ignore */ }
-
-  await tvRefresh();
-
-  // periodični refresh
-  clearInterval(__tvInterval);
-  __tvInterval = setInterval(()=>{ try{ tvRefresh(); }catch{} }, 5*60*1000);
-
-  // ura v headerju
-  clearInterval(__tvClockInterval);
-  __tvClockInterval = setInterval(()=>{ try{ tvSetMeta(); }catch{} }, 1000);
-  tvSetMeta();
+ if(!isTvUser())return;
+ const ov=document.getElementById('tvOverlay');if(!ov)return;
+ ov.classList.remove('hidden');tvStatus='Nalagam plan';tvSetMeta();tvSyncFullscreen();
+ clearInterval(__tvInterval);clearInterval(__tvClockInterval);
+ __tvInterval=setInterval(()=>{void tvRefresh();},5*60*1000);
+ __tvClockInterval=setInterval(()=>{tvSetMeta();},1000);
+ tvStartScroll();
+ await tvRefresh();
 }
-
 function tvClose(){
-  const ov = document.getElementById('tvOverlay');
-  if (ov) ov.classList.add('hidden');
-  clearInterval(__tvInterval); __tvInterval = null;
-  clearInterval(__tvClockInterval); __tvClockInterval = null;
-  try{ if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); }catch(e){}
+ tvEpoch++;
+ const ov=document.getElementById('tvOverlay');if(ov)ov.classList.add('hidden');
+ clearInterval(__tvInterval);__tvInterval=null;
+ clearInterval(__tvClockInterval);__tvClockInterval=null;
+ tvStopScroll();tvStatus='';
+ try{if(document.fullscreenElement&&document.exitFullscreen)Promise.resolve(document.exitFullscreen()).catch(()=>{});else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();}catch(e){}
 }
-
-function tvSetMeta(extra=''){
+function tvSetMeta(extra=tvStatus){
   const el = document.getElementById('tvMeta');
   if (!el) return;
   const now = new Date();
@@ -2647,7 +2665,7 @@ async function tvFetchMonth(yearMonthStart){
 async function tvFetchTodos(projectId){
   if (!projectId) return [];
   try {
-    const list = await fetchJSON(`/projects/${encodeURIComponent(projectId)}/todos`);
+    const list = await fetchJSON(isTvKioskUser(me)?'/tv/todos?projectId='+encodeURIComponent(projectId):`/projects/${encodeURIComponent(projectId)}/todos`);
     return Array.isArray(list) ? list : [];
   } catch (e) {
     return [];
@@ -2665,7 +2683,7 @@ function tvRenderTeams(dayItems){
   // group by leader
   const groups = {};
   dayItems.forEach(it=>{
-    const leader = tvFindLeader(it.people) || 'neznano';
+    const leader = (window.planningTeams||[]).find(t=>t.id===it.teamId)?.leaderEmail || tvFindLeader(it.people) || 'neznano';
     (groups[leader] ||= []).push(it);
   });
 
@@ -2837,27 +2855,38 @@ function tvRenderWeekAll(wp, dayKey){
 }
 
 async function tvRefresh(){
-  if(!isTvUser()){tvClose();return;}
-  try{await fetchJSON('/tv/access');}catch{tvClose();return;}
-  if (!accessToken || !me) return;
-  const dayKey = tvTargetDayKey();
-  const monthStart = dayKey.slice(0,7) + '-01';
-  tvSetMeta('osvežujem');
-  const wp = await tvFetchMonth(monthStart);
-  const dayItems = (wp.days && wp.days[dayKey]) || [];
-  tvRenderTeams(dayItems);
-  // ToDo (async po ekipah)
-  tvFillTodosForTeams(dayItems);
-  tvRenderMonth(wp, monthStart);
-  tvRenderWeekAll(wp, dayKey);
-  tvSetMeta();
+ if(tvRefreshBusy||!tvVisible())return;
+ if(!isTvUser()){tvClose();return;}
+ tvRefreshBusy=true;const epoch=tvEpoch;
+ try{
+  await fetchJSON('/tv/access',{toastError:false});
+  if(epoch!==tvEpoch||!isTvUser())return;
+  if(isTvKioskUser(me)){
+   const [people,items,teams]=await Promise.all(['/users','/projects','/teams'].map(url=>fetchJSON(url,{toastError:false})));
+   if(epoch!==tvEpoch||!isTvUser())return;
+   usersDir=people;projects=items;window.planningTeams=teams;
+  }
+  const dayKey=tvTargetDayKey(),monthStart=dayKey.slice(0,7)+'-01';
+  tvStatus='Osvežujem';tvSetMeta();
+  const monthKeys=[...new Set([monthStart,...tvWeekRangeFromKey(dayKey).map(d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,7)+'-01')])];
+  const months=await Promise.all(monthKeys.map(start=>fetchJSON('/workplan/month?'+new URLSearchParams({start}),{toastError:false})));
+  if(epoch!==tvEpoch||!isTvUser())return;
+  const wp={days:Object.assign({},...months.map(m=>m.days||{}))};
+  const items=wp.days[dayKey]||[];
+  tvRenderTeams(items);tvRenderMonth(wp,monthStart);tvRenderWeekAll(wp,dayKey);
+  void tvFillTodosForTeams(items).catch(()=>{});
+  tvStatus='';tvSetMeta();
+ }catch(e){if(epoch===tvEpoch&&isTvUser()){tvStatus='Napaka pri nalaganju: '+e.message;tvSetMeta();}}
+ finally{tvRefreshBusy=false;}
 }
-
 // gumbi
-document.getElementById('tvExitBtn')?.addEventListener('click', tvClose);
+document.getElementById('tvExitBtn')?.addEventListener('click', ()=>{if(isTvKioskUser(me))tvKioskLogout();else tvClose();});
+document.getElementById('tvFullscreenBtn')?.addEventListener('click',tvToggleFullscreen);
+document.addEventListener('fullscreenchange',tvSyncFullscreen);
+document.addEventListener('webkitfullscreenchange',tvSyncFullscreen);
 document.getElementById('tvRefreshBtn')?.addEventListener('click', ()=>{ try{ tvRefresh(); }catch{} });
 document.addEventListener('keydown', (e)=>{
-  if (e.key === 'Escape'){
+  if (e.key === 'Escape' && !isTvKioskUser(me)){
     const ov = document.getElementById('tvOverlay');
     if (ov && !ov.classList.contains('hidden')) tvClose();
   }
@@ -2883,7 +2912,6 @@ async function switchTestRole(select){
 }
 function showAppAfterLogin(){
   if(isTvKioskUser(me)) return;
-  document.getElementById('journalAlertPreviewControls')?.classList.toggle('hidden',!me?.canPreviewJournalAlerts);
   document.getElementById('testRolePanel')?.classList.toggle('hidden',!me?.canTestRoles);
   document.getElementById('testRoleSelect').value=me?.testRole||'';
   document.getElementById('testRoleNotice').textContent=me?.testRole
@@ -2924,14 +2952,13 @@ function showAppAfterLogin(){
   document.getElementById('todoObjectCard')?.classList.toggle('hidden', isAcc);
 }
 
-window.addEventListener('storage',e=>{if(e.key==='jwt'&&!e.newValue){accessToken=null;me=null;showLoggedOut();}});
+window.addEventListener('storage', onSessionStorage);
+window.addEventListener('pageshow', onSessionPageShow);
 function showLoggedOut(){
   if(typeof clearTvKioskTimers==='function') clearTvKioskTimers();
   document.body?.classList.remove('tv-kiosk-active');
   const kiosk=document.getElementById('tvKiosk');
   if(kiosk){kiosk.classList.add('hidden');kiosk.hidden=true;}
-  document.getElementById('missingJournalAlert')?.classList.add('hidden');
-  document.getElementById('journalAlertPreviewControls')?.classList.add('hidden');
   document.getElementById('testRolePanel')?.classList.add('hidden');
   document.getElementById('myHoursPanel')?.classList.add('hidden');
   document.getElementById('Prijava')?.classList.remove('hidden');
@@ -2961,11 +2988,10 @@ function showLoggedOut(){
 
 document.getElementById('signOut')?.addEventListener('click', async ()=>{
   const button=document.getElementById('signOut');button.disabled=true;
-  try{await fetchJSON('/auth/logout',{method:'POST'});}catch(e){toast('Odjava strežnika ni uspela: '+e.message,true);}finally{button.disabled=false;}
-  localStorage.removeItem('finance_token');window.google?.accounts?.id?.disableAutoSelect?.();
-  localStorage.removeItem('jwt');
-  localStorage.removeItem('me');
-  accessToken=null; me=null; showLoggedOut();
+  try{await fetchJSON('/auth/logout',{method:'POST'});}catch(e){if(e.status!==401){toast('Odjava strežnika ni uspela: '+e.message,true);return;}}finally{button.disabled=false;}
+  clearClientSession();
+  window.google?.accounts?.id?.disableAutoSelect?.();
+  showLoggedOut();
 });
 
 /* ===== Bootstrap data ===== */
@@ -2974,30 +3000,124 @@ function mapMaterialsToCatalog(list){
 }
 function isTvKioskUser(user){
   const person = user === undefined ? me : user;
-  if(person?.tvOnly === true) return true;
-  const roles = (person?.roles || []).filter(role => typeof role === 'string' && role.trim());
-  return roles.length === 1 && roles[0].trim().toLowerCase() === 'tv zaslon';
+  if (typeof person?.tvOnly === 'boolean') return person.tvOnly;
+  if(!Array.isArray(person?.roles)) return false;
+  const roles = person.roles.filter(role => typeof role === 'string' && role.trim());
+  return roles.length > 0 && roles.every(r => ['tv', 'tv zaslon'].includes(r.trim().toLowerCase()));
+}
+let sessionVerified=false;
+function clearClientSession(){
+  sessionVerified=false;
+  localStorage.removeItem('jwt');
+  localStorage.removeItem('finance_token');
+  localStorage.removeItem('me');
+  accessToken=null;
+  me=null;
+  sessionViaCookie=false;
+}
+function applyAuthHeader(h, auth){
+  if(auth && accessToken && !h.Authorization) h.Authorization='Bearer '+accessToken;
+  const finToken=localStorage.getItem('finance_token');
+  if(finToken) h['X-Finance-Token']=finToken;
+  return h;
+}
+function jwtSubject(token){
+  try{
+    const part=String(token||'').split('.')[1];
+    if(!part) return '';
+    const padded=part.replace(/-/g,'+').replace(/_/g,'/');
+    const pad=padded.length%4?padded+'='.repeat(4-(padded.length%4)):padded;
+    const json=JSON.parse(atob(pad));
+    return String(json.sub||'').trim().toLowerCase();
+  }catch{return '';}
+}
+function sessionRecord(raw){
+  try{
+    const user=JSON.parse(raw||'null');
+    if(!user||typeof user!=='object'||!user.email) return '';
+    const roles=Array.isArray(user.roles)?user.roles.filter(role=>typeof role==='string').map(role=>role.trim().toLowerCase()).join(','):'';
+    const tv=typeof user.tvOnly==='boolean'?String(user.tvOnly):'';
+    return String(user.email).trim().toLowerCase()+'|'+tv+'|'+roles;
+  }catch{return '';}
+}
+async function readCookieSession(){
+  if(typeof fetch!=='function'||typeof apiUrl!=='function') return null;
+  const res=await HTSession.read(apiUrl('/auth/session'),{Accept:'application/json'});
+  if(res.status===401)return null;
+  if(!res.ok)throw Object.assign(new Error('Preverjanje seje ni uspelo.'),{status:res.status});
+  const data=await res.json();
+  if(!data?.email)throw new Error('Neveljaven odgovor pri preverjanju seje.');
+  return data;
+}
+async function reconcileClientSession(){
+  sessionVerified=false;
+  const storedToken=localStorage.getItem('jwt')||'';
+  let storedUser=null;
+  try{storedUser=JSON.parse(localStorage.getItem('me')||'null');}catch{storedUser=null;}
+  if(!storedUser||typeof storedUser!=='object') storedUser=null;
+  const cookieUser=await readCookieSession();
+  if(storedToken!==(localStorage.getItem('jwt')||''))throw new Error('Seja se je spremenila.');
+  if(cookieUser&&cookieUser.email){
+    const cookieEmail=String(cookieUser.email).trim().toLowerCase();
+    const tokenEmail=jwtSubject(storedToken);
+    const storedEmail=storedUser&&storedUser.email?String(storedUser.email).trim().toLowerCase():'';
+    const switched=(!!tokenEmail&&tokenEmail!==cookieEmail)||(!!storedEmail&&storedEmail!==cookieEmail);
+    if(switched) clearClientSession();
+    accessToken=(!switched&&storedToken)?storedToken:null;
+    sessionViaCookie=!accessToken;
+    me=cookieUser;
+    sessionVerified=true;
+    const encoded=JSON.stringify(me);
+    if(localStorage.getItem('me')!==encoded) localStorage.setItem('me', encoded);
+    return me;
+  }
+  if(storedToken){
+    accessToken=storedToken;
+    sessionViaCookie=false;
+    me=storedUser;
+    return me;
+  }
+  clearClientSession();
+  return null;
+}
+let sessionReloadPending=false;
+function reloadSessionOnce(){
+  if(sessionReloadPending) return;
+  sessionReloadPending=true;
+  if(document.documentElement)document.documentElement.style.visibility='hidden';
+  location.reload();
+}
+function onSessionStorage(e){
+  // Finance 2FA is independent of the Evidenca login. Its token is read per request.
+  if(e?.key===null)return reloadSessionOnce();
+  if(!e||(e.key!=='jwt'&&e.key!=='me')) return;
+  if(e.key==='jwt'){
+    const before=jwtSubject(e.oldValue||''), after=jwtSubject(e.newValue||'');
+    if((before||after)&&before===after) return;
+    if(!before&&!after&&(e.oldValue||'')===(e.newValue||'')) return;
+  }else if(sessionRecord(e.oldValue)===sessionRecord(e.newValue)) return;
+  // A single account switch updates several storage keys: navigate only once.
+  reloadSessionOnce();
+}
+function onSessionPageShow(e){
+  if (e.persisted) { sessionReloadPending=false; reloadSessionOnce(); }
 }
 async function loadBootstrapData(){
-  me=await fetchJSON('/auth/session');localStorage.setItem('me',JSON.stringify(me));
-  if(isTvKioskUser(me)){
-    usersDir = await fetchJSON('/users');
-    window.planningTeams = await fetchJSON('/teams');
-    projects = await fetchJSON('/projects');
-    window.usersDir = usersDir;
-    window.projects = projects;
-    return;
-  }
+  if(!sessionVerified)await reconcileClientSession();
+  if(!sessionVerified)me=await fetchJSON('/auth/session');
+  if(me) localStorage.setItem('me', JSON.stringify(me));
+  if(isTvKioskUser(me))return; // TV refresh loads its own data and reports failures without leaving the display.
   usersDir = await fetchJSON("/users");
   window.planningTeams=await fetchJSON('/teams');
   projects = await fetchJSON("/projects");
 
   materialsCatalog = mapMaterialsToCatalog((await fetchJSON("/materials?page=1&limit=25")).items);
   window.usersDir = usersDir; window.projects = projects; window.materialsCatalog = materialsCatalog;
-  await renderProjects(); refreshLogTodos();; renderUsersAdmin(); renderProjectsAdmin(); renderMaterialsCatalogDatalist(); renderEmployeesFilter(); renderJournalsFilters();
+  await renderProjects(); refreshLogTodos();; renderProjectsAdmin(); renderMaterialsCatalogDatalist(); renderEmployeesFilter(); renderJournalsFilters();
 }
 async function startSignedInApp(){
   if(isTvKioskUser(me)){
+    document.body.classList.add('tv-kiosk-active');
     await enterTvKiosk();
     return;
   }
@@ -3244,7 +3364,7 @@ async function renderTvKiosk(){
   if(refreshed) refreshed.textContent='Zadnja osvežitev: '+new Date().toLocaleTimeString('sl-SI',{hour:'2-digit', minute:'2-digit'});
 }
 async function refreshTvKiosk(){
-  if(!isTvKioskUser(me) || !accessToken) return;
+  if(!isTvKioskUser(me) || (!accessToken && !sessionViaCookie)) return;
   try{
     usersDir=await fetchJSON('/users',{toastError:false});
     window.planningTeams=await fetchJSON('/teams',{toastError:false});
@@ -3255,32 +3375,20 @@ async function refreshTvKiosk(){
   await renderTvKiosk();
 }
 async function enterTvKiosk(){
-  document.body.classList.add('tv-kiosk-active');
-  const root=ensureTvKioskShell();
-  root.classList.remove('hidden');
-  root.hidden=false;
-  document.getElementById('tabsNav')?.classList.add('hidden');
-  document.getElementById('authCard')?.classList.add('hidden');
-  document.getElementById('appFooter')?.classList.add('hidden');
-  if(document.querySelector) document.querySelector('#appRoot > header')?.classList.add('hidden');
-  tvKioskTick();
-  clearTvKioskTimers();
-  tvKioskClock=setInterval(tvKioskTick, 1000);
-  tvKioskTimer=setInterval(()=>{ refreshTvKiosk(); }, 300000);
-  await refreshTvKiosk();
+ document.body.classList.add('tv-kiosk-active');
+ clearTvKioskTimers();
+ document.getElementById('tvExitBtn').innerHTML='<i class="fas fa-right-from-bracket"></i> Odjava';
+ await tvOpen();
 }
 async function tvKioskLogout(){
   clearTvKioskTimers();
-  const button=document.getElementById('tvKioskLogout');
+  const button=document.getElementById('tvExitBtn');
   if(button) button.disabled=true;
-  try{ await fetchJSON('/auth/logout',{method:'POST', toastError:false}); }catch(e){}
-  localStorage.removeItem('finance_token');
+  try{ await fetchJSON('/auth/logout',{method:'POST', toastError:false}); }catch(e){if(e.status!==401){if(button)button.disabled=false;tvSetMeta('Odjava ni uspela');return;}}
+  clearClientSession();
   try{ window.google?.accounts?.id?.disableAutoSelect?.(); }catch(e){}
-  localStorage.removeItem('jwt');
-  localStorage.removeItem('me');
-  accessToken=null;
-  me=null;
   showLoggedOut();
+  location.reload();
 }
 
 /* ===== Projekti (selecti) ===== */
@@ -3426,84 +3534,10 @@ async function renderMyHours(){
 
 
 /* ===== Admin (skrajšano) ===== */
-function renderUsersAdmin(){
-  const ul=document.getElementById('admUserList'); if(!ul) return;
-  const entries=Object.entries(usersDir).sort((a,b)=>(a[1].name||a[0]).localeCompare(b[1].name||b[0]));
-  ul.innerHTML=entries.map(([email,u])=>`
-    <li class="admin-user-row p-3 rounded-lg flex items-center justify-between" style="border:1px solid var(--border);">
-      <div class="admin-user-info min-w-0">
-        <div class="admin-user-name font-medium truncate"><i class="fas fa-user mr-2 text-blue-500"></i>${escapeHtml(u.name||email)}
-          <span style="color:var(--muted)">•</span> <span style="color:var(--muted)">${escapeHtml(email)}</span></div>
-        <div class="text-xs" style="color:var(--muted)">Vloge: ${escapeHtml((u.roles||[]).join(', ')||'—')}</div>${u.disabled?'<span class="admin-user-disabled">Onemogočen račun</span>':''}
-      </div>
-      <div class="admin-user-actions flex gap-2">
-        <button class="btn btn-outline text-xs" onclick="admToggleTv(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-tv"></i> ${(u.roles||[]).includes('TV')?'Odvzemi TV':'Dodeli TV'}</button>
-        <button class="btn btn-outline text-xs" onclick="admEditUser(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-pen"></i> Uredi</button>
-        <button class="btn btn-outline text-xs" onclick="admReset2fa(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-key"></i> Ponastavi 2FA${u.finance2faResetRequestedAt?' · PROŠNJA':''}</button><button class="btn btn-danger text-xs" onclick="admDelUser(${escapeHtml(JSON.stringify(email))})"><i class="fas fa-trash"></i> Izbriši</button>
-      </div>
-    </li>`).join('') || `<li class="text-center" style="color:var(--muted)">Ni uporabnikov.</li>`;
-}
-async function admToggleTv(email){
-  if(!isOwnerOrCeo())return;
-  const roles=[...(usersDir[email]?.roles||[])],has=roles.includes('TV');
-  await fetchJSON('/users/'+encodeURIComponent(email),{method:'PATCH',body:{roles:has?roles.filter(r=>r!=='TV'):[...roles,'TV']}});
-  await adminReload();
-}
-async function admReset2fa(email){
-  if(!isOwnerOrCeo()||!confirm('Ponastavim Finance 2FA in odjavim vse seje uporabnika '+email+'?'))return;
-  try{await fetchJSON('/users/'+encodeURIComponent(email)+'/finance-2fa/reset',{method:'POST',body:{}});toast('2FA ponastavljen. Uporabnik naj se ponovno prijavi.');await adminReload();}catch(e){toast('Ponastavitev ni uspela. Najprej potrdite svoj 2FA v Finance. '+e.message,true);}
-}
-function admEditUser(email){
-  const u=usersDir[email]||{};
-  document.getElementById('roleTV').checked=(u.roles||[]).includes('TV');
-  document.getElementById('roleTvZaslon').checked=(u.roles||[]).some(role=>String(role).trim().toLowerCase()==='tv zaslon');
-  document.getElementById('admUserEmail').value=email;
-  document.getElementById('admUserName').value=u.name||'';
-  document.getElementById('roleOwner').checked   =(u.roles||[]).includes('Owner');
-  document.getElementById('roleCEO').checked     =(u.roles||[]).includes('CEO');
-  document.getElementById('roleManager').checked =(u.roles||[]).includes('vodja');
-  document.getElementById('roleEmployee').checked=(u.roles||[]).includes('zaposlen');
-  document.getElementById('roleStudent').checked =(u.roles||[]).includes('študent');
-  document.getElementById('roleContractor').checked =(u.roles||[]).some(r=>r==='sp'||r==='s.p.');
-  document.getElementById('roleAccountant').checked =(u.roles||[]).includes('racunovodja');
-}
-document.getElementById('admAddUser')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
-  if(!isOwnerOrCeo()) return alert('Samo Owner/CEO');
-  const email=document.getElementById('admUserEmail').value.trim().toLowerCase();
-  const name =document.getElementById('admUserName').value.trim();
-  if(!email||!name) return alert('Vnesi email in ime');
-
-  const roles=[];
-  if(document.getElementById('roleTV').checked)roles.push('TV');
-  if(document.getElementById('roleTvZaslon').checked)roles.push('TV zaslon');
-  if(document.getElementById('roleOwner').checked) roles.push('Owner');
-  if(document.getElementById('roleCEO').checked) roles.push('CEO');
-  if(document.getElementById('roleManager').checked) roles.push('vodja');
-  if(document.getElementById('roleEmployee').checked) roles.push('zaposlen');
-  if(document.getElementById('roleStudent').checked) roles.push('študent');
-  if(document.getElementById('roleContractor').checked) roles.push('sp');
-  if(document.getElementById('roleAccountant').checked) roles.push('racunovodja');
-
-  await fetchJSON('/users', { method:'POST', body:{ email, name } });
-  await fetchJSON('/users/'+encodeURIComponent(email), { method:'PATCH', body:{ name, roles } });
-  await adminReload();
-  document.getElementById('admUserEmail').value=''; document.getElementById('admUserName').value='';
-  ['roleOwner','roleCEO','roleManager','roleEmployee','roleStudent','roleContractor','roleAccountant','roleTV','roleTvZaslon'].forEach(id=>document.getElementById(id).checked=false);
-},'ops:add-user'));
-async function admDelUser(email){
-  if(!isOwnerOrCeo()) return alert('Samo Owner/CEO');
-  if(!confirm('Res izbrišem uporabnika '+email+'?')) return;
-  try {
-    await fetchJSON('/users/'+encodeURIComponent(email), { method:'DELETE' });
-  } catch (e) {
-    if(e.status===403) return alert('Uporabnika z vlogo Owner ni mogoče izbrisati.');
-    return alert('Napaka pri brisanju uporabnika: ' + e.message);
-  }
-  await adminReload();
-}
 function renderProjectsAdmin(){
   const ul = document.getElementById('admProjectList');
   if (!ul) return;
+  if(!isOwnerOrCeo()){ul.replaceChildren();return;}
 
   const list = projects || [];
   if (!list.length){
@@ -3536,7 +3570,7 @@ function renderProjectsAdmin(){
             <span class="project-admin-status project-admin-status-${state}">${projectStatusLabel(state).text}</span>
             ${p.locked ? '<span class="project-admin-lock"><i class="fas fa-lock" aria-hidden="true"></i> Zaklenjen</span>' : ''}
             <span>${objectCount} ${objectLabel}</span>
-            <span>${escapeHtml(projectScheduleLabel(p))}</span>
+            
           </div>
         </div>
 
@@ -3682,7 +3716,7 @@ document.getElementById('projectEditForm').addEventListener('submit',async event
   const error=document.getElementById('projectEditError'),save=document.getElementById('projectEditSave');
   const schedule=readProjectSchedule('projectEdit');
   if(schedule.error){error.textContent=schedule.error;error.hidden=false;return;}
-  const id=projectEditId,body={name,address:document.getElementById('projectEditAddress').value.trim(),priority:schedule.priority,deadline:schedule.deadline,requiredCrew:schedule.requiredCrew};
+  const id=projectEditId,body={name,address:document.getElementById('projectEditAddress').value.trim()};
   error.hidden=true;
   projectEditSaving=true;
   save.disabled=true;save.textContent='Shranjujem …';
@@ -3717,10 +3751,35 @@ async function adminReload(){
   projects = await fetchJSON('/projects');
   materialsCatalog = mapMaterialsToCatalog((await fetchJSON('/materials?page=1&limit=25')).items);
   window.usersDir = usersDir; window.projects = projects; window.materialsCatalog = materialsCatalog;
-  renderUsersAdmin(); renderProjectsAdmin(); renderProjects(); renderMaterialsCatalogDatalist(); renderEmployeesFilter(); renderJournalsFilters(); applyRoleUI();
-  if(isOwnerOrCeo())await loadAdminTeams();
+  renderProjectsAdmin(); renderProjects(); renderMaterialsCatalogDatalist(); renderEmployeesFilter(); renderJournalsFilters(); applyRoleUI();
+  
 }
 
+document.getElementById('matInventoryBtn')?.addEventListener('click',async()=>{
+ if(!canInventory())return;
+ const button=document.getElementById('matInventoryBtn');button.disabled=true;
+ try{
+  const rows=await fetchJSON('/materials/inventory'),counts=new Map();
+  const dialog=document.createElement('dialog');dialog.className='project-edit-dialog';dialog.style.cssText='max-width:min(900px,96vw);width:100%;max-height:90vh;overflow:auto;color:var(--text);background:var(--card);padding:1.2rem';
+  dialog.innerHTML='<h2 class="text-lg font-bold">Inventura zaloge</h2><p>Vnesi samo fizično preštete količine. Prazne postavke ostanejo nespremenjene.</p><div class="flex flex-wrap gap-2 my-3"><input type="search" placeholder="Išči artikel" aria-label="Išči artikel v inventuri"><button type="button" class="btn btn-outline" data-inventory-nfc><i class="fas fa-wifi"></i> Skeniraj NFC</button><button type="button" class="btn btn-outline" data-inventory-all>Vsi artikli</button></div><div data-inventory-list style="max-height:55vh;overflow:auto"></div><p data-inventory-status role="status"></p><div class="flex gap-2"><button type="button" class="btn btn-outline" data-inventory-close>Zapri</button><button type="button" class="btn btn-primary" data-inventory-save>Potrdi inventuro</button></div>';
+  document.body.appendChild(dialog);const list=dialog.querySelector('[data-inventory-list]'),search=dialog.querySelector('input'),status=dialog.querySelector('[data-inventory-status]');
+  let selectedId='',scanAbort=null;const render=()=>{const q=search.value.toLowerCase();list.replaceChildren();for(const r of rows.filter(r=>selectedId?r.id===selectedId:[r.name,r.category].join(' ').toLowerCase().includes(q))){const label=document.createElement('label');label.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) minmax(75px,120px);gap:10px;padding:8px;border-bottom:1px solid var(--border);align-items:center';const name=document.createElement('span');name.textContent=r.name+' · Evidenčno: '+r.qty+' '+r.uom;const input=document.createElement('input');input.type='number';input.min='0';input.step='any';input.placeholder='Prešteto';input.value=counts.get(r.id)??'';input.oninput=()=>{if(input.value==='')counts.delete(r.id);else counts.set(r.id,input.value);status.textContent='Preštetih: '+counts.size;};label.append(name,input);list.append(label);}};
+  search.oninput=()=>{selectedId='';render();};render();
+  dialog.querySelector('[data-inventory-all]').onclick=()=>{selectedId='';search.value='';render();};
+  dialog.querySelector('[data-inventory-nfc]').onclick=async e=>{
+   if(!('NDEFReader' in window)){status.textContent='Ta brskalnik ne podpira branja NFC znotraj strani. Uporabi Android Chrome ali ročno iskanje.';return;}
+   if(scanAbort){scanAbort.abort();scanAbort=null;e.currentTarget.textContent='Skeniraj NFC';status.textContent='Skeniranje ustavljeno.';return;}
+   const scanButton=e.currentTarget,controller=new AbortController();scanAbort=controller;
+   try{const reader=new NDEFReader();await reader.scan({signal:controller.signal});scanButton.textContent='Ustavi NFC';status.textContent='Prisloni telefon k oznaki materiala.';
+    reader.onreading=event=>{for(const r of event.message.records){if(r.recordType!=='url'||!r.data)continue;try{const url=new URL(new TextDecoder().decode(r.data));if(url.origin!==location.origin)continue;const match=url.pathname.match(/^\/nfc\/material\/([^/]+)$/);if(!match)continue;const id=decodeURIComponent(match[1]),material=rows.find(m=>m.id===id);if(!material){status.textContent='Artikel ni v inventuri.';return;}selectedId=id;search.value=material.name;render();list.querySelector('input')?.focus();status.textContent='Najden artikel. Vnesi fizično prešteto količino.';return;}catch{}}status.textContent='Oznaka ni veljavna NFC povezava materiala.';};
+    reader.onreadingerror=()=>{status.textContent='Oznake ni mogoče prebrati. Poskusi ponovno.';};
+   }catch(error){scanAbort=null;scanButton.textContent='Skeniraj NFC';status.textContent='NFC ni dosegljiv ali dovoljen. Uporabi ročno iskanje.';}
+  };
+  dialog.querySelector('[data-inventory-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{scanAbort?.abort();dialog.remove();},{once:true});
+  dialog.querySelector('[data-inventory-save]').onclick=async e=>{const save=e.currentTarget,selected=rows.filter(r=>counts.has(r.id)).map(r=>({id:r.id,expectedQty:r.qty,counted:Number(counts.get(r.id))}));if(!selected.length||selected.some(r=>!Number.isFinite(r.counted)||r.counted<0)){status.textContent='Vnesi veljavne količine.';return;}if(!confirm('Potrdi fizično stanje '+selected.length+' artiklov? Spremembe bodo zapisane v zgodovino zaloge.'))return;save.disabled=true;try{const result=await fetchJSON('/materials/inventory',{method:'POST',body:{rows:selected,confirmed:true}});dialog.close();await renderMaterialPanel();toast('Inventura potrjena: '+result.checked+' artiklov.');}catch(error){status.textContent=error.message;}finally{save.disabled=false;}};
+  dialog.showModal();
+ }catch(e){toast(e.message,true);}finally{button.disabled=false;}
+});
 /* ===== Material panel (inventar) ===== */
 let matStock = [];
 let matStockAll = [];
@@ -4315,7 +4374,7 @@ function updatePresenceButtons(entries){
 // === Projekti ===
 let prCache = [];            // seznam projektov
 function projectShowPage(page){
-  const manage=page==='manage'&&isOwnerCeoVodja();document.getElementById('tab-projects').classList.toggle('projects-show-manage',manage);
+  const manage=page==='manage'&&isOwnerOrCeo();document.getElementById('tab-projects').classList.toggle('projects-show-manage',manage);
   for(const [id,active]of [['projectsOverviewTab',!manage],['projectsManageTab',manage]]){const button=document.getElementById(id);button.classList.toggle('btn-primary',active);button.classList.toggle('btn-outline',!active);button.setAttribute('aria-pressed',String(active));}
 }
 function syncProjectsCreateLayout(){
@@ -4841,6 +4900,7 @@ async function openProjectPreview(item){
   if (download) download.classList.add('hidden');
   if (openBtn) openBtn.classList.add('hidden');
   if (title) title.textContent = 'Predogled';
+  document.body.appendChild(modal);modal.style.zIndex='1000';
   modal.classList.remove('hidden');
   const showFile = (message) => {
     const box = document.createElement('div');
@@ -6249,9 +6309,9 @@ function drawCalendar(){
 
         return `
         <div class="cal-item ${colorCls}" onclick="openPlanDetails('${key}', ${idx})">
-          <div class="font-semibold truncate">${escapeHtml(projName)}</div>
+          <div class="font-semibold plan-project-name">${escapeHtml(projName)}</div>
           <div class="text-[11px]" style="color:var(--muted)">${it.time ? escapeHtml(it.time) + ' • ' : ''}${escapeHtml(peopleNames.join(', ') || '—')}</div>
-          ${it.note ? `<div class="text-[11px] italic mt-0.5 truncate">${escapeHtml(it.note)}</div>` : ''}
+          ${it.note ? `<div class="text-[11px] italic mt-0.5 plan-project-name">${escapeHtml(it.note)}</div>` : ''}
           ${planMaterialsSummary(it)}
           ${statusLine}
           ${isOwnerCeoVodja()&&!it.teamShared ? `
@@ -6925,12 +6985,22 @@ function ensureTeamPlanDates(){
   from.value = range.from;
   to.value = range.to;
 }
+function teamPlanStoredCrew(project){
+  const crew = project && project.requiredCrew;
+  return Number.isInteger(crew) && crew >= 0 && crew <= 50 ? crew : 0;
+}
 function fillTeamPlanProjects(){
   const box = document.getElementById('teamPlanProjects');
   if (!box) return;
   const selected = new Set();
+  const crews = new Map();
   if (box.querySelectorAll) {
     for (const input of box.querySelectorAll('input[type="checkbox"]:checked')) selected.add(input.value);
+    for (const input of box.querySelectorAll('input')) {
+      if (!input || input.type !== 'number' || !input.getAttribute) continue;
+      const id = input.getAttribute('data-project-id');
+      if (id) crews.set(id, input.value);
+    }
   }
   box.textContent = '';
   if (!isOwnerOrCeo()) return;
@@ -6940,15 +7010,49 @@ function fillTeamPlanProjects(){
     return;
   }
   for (const project of open) {
+    const projectId = String(project.id);
+    const row = teamPlanNode('div', 'team-plan-project');
     const label = teamPlanNode('label');
     const input = document.createElement('input');
     input.type = 'checkbox';
-    input.value = String(project.id);
+    input.value = projectId;
     input.checked = selected.has(input.value);
     label.appendChild(input);
     label.appendChild(teamPlanNode('span', '', project.name ? String(project.name) : 'Projekt'));
-    box.appendChild(label);
+    const crewLabel = teamPlanNode('label', 'team-plan-crew');
+    crewLabel.appendChild(teamPlanNode('span', '', 'Potrebno št. ljudi'));
+    const crew = document.createElement('input');
+    crew.type = 'number';
+    crew.min = '0';
+    crew.max = '50';
+    crew.step = '1';
+    crew.setAttribute('data-project-id', projectId);
+    crew.setAttribute('aria-label', 'Potrebno št. ljudi');
+    const preserved = crews.has(projectId) ? crews.get(projectId) : String(teamPlanStoredCrew(project));
+    crew.value = preserved == null ? String(teamPlanStoredCrew(project)) : String(preserved);
+    crewLabel.appendChild(crew);
+    row.appendChild(label);
+    row.appendChild(crewLabel);
+    box.appendChild(row);
   }
+}
+function teamPlanCrewOverrides(){
+  const box = document.getElementById('teamPlanProjects');
+  if (!box || !box.querySelectorAll) return null;
+  const overrides = {};
+  const open = teamPlanOpenProjects();
+  for (const input of box.querySelectorAll('input')) {
+    if (!input || input.type !== 'number' || !input.getAttribute) continue;
+    const id = input.getAttribute('data-project-id');
+    if (!id || id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
+    const project = open.find(item => item && String(item.id) === id);
+    const value = Number(input.value);
+    if (!Number.isInteger(value) || value < 0 || value > 50) continue;
+    if (value === teamPlanStoredCrew(project)) continue;
+    overrides[id] = value;
+    if (Object.keys(overrides).length >= 100) break;
+  }
+  return Object.keys(overrides).length ? overrides : null;
 }
 function selectedTeamPlanProjects(){
   const box = document.getElementById('teamPlanProjects');
@@ -7000,13 +7104,30 @@ function teamPlanNormalizeDraft(data){
     if (clean.length) days[date] = clean;
   }
   const rows = value => Array.isArray(value) ? value.filter(row => row && typeof row === 'object') : [];
-  return {
+  const freeWorkers = {};
+  const rawFree = source.freeWorkers && typeof source.freeWorkers === 'object' && !Array.isArray(source.freeWorkers) ? source.freeWorkers : null;
+  if (rawFree) {
+    for (const date of Object.keys(rawFree).sort()) {
+      if (!teamPlanIsoParts(date) || !Array.isArray(rawFree[date])) continue;
+      const clean = [];
+      for (const row of rawFree[date]) {
+        if (!row || typeof row !== 'object') continue;
+        const email = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
+        if (!email) continue;
+        clean.push({ email, inTeam: row.inTeam === true });
+      }
+      freeWorkers[date] = clean;
+    }
+  }
+  const draft = {
     from: typeof source.from === 'string' ? source.from : '',
     to: typeof source.to === 'string' ? source.to : '',
     days,
     unassigned: rows(source.unassigned),
     warnings: rows(source.warnings)
   };
+  if (rawFree) draft.freeWorkers = freeWorkers;
+  return draft;
 }
 function teamPlanDraftDates(draft){
   const dates = new Set();
@@ -7016,7 +7137,33 @@ function teamPlanDraftDates(draft){
   for (const row of [...(draft.warnings || []), ...(draft.unassigned || [])]) {
     if (row && teamPlanIsoParts(row.date)) dates.add(row.date);
   }
+  if (draft.freeWorkers && typeof draft.freeWorkers === 'object') {
+    for (const date of Object.keys(draft.freeWorkers)) if (teamPlanIsoParts(date)) dates.add(date);
+  }
   return [...dates].sort();
+}
+function teamPlanFreeLabel(row){
+  const email = row && row.email != null ? String(row.email) : '';
+  const name = teamPlanPersonName(email);
+  if (row && row.inTeam === true) return name + ' — v ekipi';
+  return name + ' — brez ekipe, neuvrščen v ekipo';
+}
+function teamPlanFreeList(rows){
+  const box = teamPlanNode('div', 'team-plan-free');
+  box.appendChild(teamPlanNode('p', 'team-plan-meta', 'Prosti delavci'));
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) {
+    box.appendChild(teamPlanNode('p', 'team-plan-empty', 'Ni prostih delavcev.'));
+    return box;
+  }
+  const ul = teamPlanNode('ul', 'team-plan-free-list');
+  for (const row of list) {
+    const li = document.createElement('li');
+    li.textContent = teamPlanFreeLabel(row);
+    ul.appendChild(li);
+  }
+  box.appendChild(ul);
+  return box;
 }
 function teamPlanWarning(warning){
   const box = teamPlanNode('p', 'team-plan-warning');
@@ -7099,6 +7246,7 @@ function renderTeamPlanDraft(){
     for (const gap of unassigned) if (gap && gap.date === date) day.appendChild(teamPlanGap(gap));
     const items = Array.isArray(dayMap[date]) ? dayMap[date] : [];
     for (const item of items) day.appendChild(teamPlanCard(date, item));
+    if (draft.freeWorkers && Array.isArray(draft.freeWorkers[date])) day.appendChild(teamPlanFreeList(draft.freeWorkers[date]));
     root.appendChild(day);
   }
   for (const warning of warnings) if (warning && !teamPlanIsoParts(warning.date)) root.appendChild(teamPlanWarning(warning));
@@ -7115,6 +7263,8 @@ function teamPlanReadRange(){
 function teamPlanProposeBody(range, mode, projectIds){
   const body = { from: range.from, to: range.to, mode };
   if (Array.isArray(projectIds) && projectIds.length) body.projectIds = projectIds.slice(0, 100);
+  const crewByProject = teamPlanCrewOverrides();
+  if (crewByProject) body.crewByProject = crewByProject;
   return body;
 }
 function teamPlanApplyBody(draft, mode){
@@ -7228,8 +7378,8 @@ document.getElementById('teamPlanMode')?.addEventListener('change', () => {
   const mode = document.getElementById('teamPlanMode')?.value;
   const hint = document.getElementById('teamPlanModeHint');
   if (hint) hint.textContent = mode === 'replace-range'
-    ? 'Pripravi nov razpored za celotno izbrano obdobje. Ob potrditvi se obstoječi razpored nadomesti.'
-    : 'Ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.';
+    ? 'Pripravi na novo: nov razpored za celotno izbrano obdobje. Ob potrditvi se obstoječi razpored nadomesti.'
+    : 'Dopolni obstoječi plan: ohrani obstoječe termine in razporedi delo v proste termine ter proste delavce.';
   if (teamPlanDraft) cancelTeamPlan();
 });
 document.getElementById('teamPlanPropose')?.addEventListener('click', () => { prepareTeamPlan(); });
@@ -7363,7 +7513,6 @@ function openMaterialFromAlert(){
 
 async function refreshAuthKpis(){
   if(!accessToken || isTvKioskUser(me)) return;
-  refreshMissingJournalAlert();
 
   // uporabi filter 'Moje ure' (če obstaja); drugače 5->5
   let fEl=document.getElementById('mhFrom'), tEl=document.getElementById('mhTo');
@@ -7456,10 +7605,10 @@ function renderLeavesRows(){
   const labels={pending:'V obravnavi',approved:'Odobreno',rejected:'Zavrnjeno'};
   for(const [key,id]of [['pending','leavesPendingCount'],['approved','leavesApprovedCount'],['rejected','leavesRejectedCount']])document.getElementById(id).textContent=leavesPanelRows.filter(row=>row.status===key).length;
   document.getElementById('leavesResultInfo').textContent='Prikazanih '+visibleRows.length+' od '+rows.length+' ustreznih prošenj';
-  const manager=(me?.roles||[]).some(role=>['Owner','CEO','vodja'].includes(role));
+  const manager=canApproveLeaves();
   table.innerHTML=visibleRows.map(row=>`<tr class="leave-row">
     <td class="leave-person" data-label="Zaposleni"><strong>${escapeHtml(row.name||row.email)}</strong><small>${escapeHtml(row.email||'')}</small></td>
-    <td data-label="Vrsta">${row.type==='leave'?'Dopust':'Bolniška'}</td>
+    <td data-label="Vrsta">${row.collectiveId?'Kolektivni dopust':row.type==='leave'?'Dopust':'Bolniška'}</td>
     <td class="leave-period" data-label="Obdobje"><span>${leaveDateLabel(row.from)}</span><span>do ${leaveDateLabel(row.to||row.from)}</span></td>
     <td class="leave-reason" data-label="Opomba">${escapeHtml(row.reason||'—')}</td>
     <td data-label="Status"><span class="leave-status leave-status-${['pending','approved','rejected'].includes(row.status)?row.status:'pending'}">${labels[row.status]||'V obravnavi'}</span></td>
@@ -7467,6 +7616,7 @@ function renderLeavesRows(){
   </tr>`).join('')||'<tr class="leave-empty"><td colspan="6">Ni prošenj za izbrane filtre.</td></tr>';
 }
 async function refreshLeavesPanel(){
+  if(!canApproveLeaves())return;
   const version=refreshLeavesPanel.version=(refreshLeavesPanel.version||0)+1;
   const table=document.getElementById('leavesTable');if(!table)return;
   if(!leavesPanelInitialized){
@@ -7484,11 +7634,40 @@ async function refreshLeavesPanel(){
   const people=[...new Map(leavesPanelRows.map(row=>[row.email,row.name||row.email])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
   select.innerHTML='<option value="">Vsi zaposleni</option>'+people.map(([email,name])=>`<option value="${escapeHtml(email)}">${escapeHtml(name)}</option>`).join('');select.value=people.some(([email])=>email===previous)?previous:'';
   renderLeavesRows();
+  refreshCollectivePanel().catch(e=>toast(e.message,true));
 }
 async function setLeaveStatus(id,status){
   try{await fetchJSON('/leaves/'+encodeURIComponent(id),{method:'PATCH',body:{status}});toast(status==='approved'?'Prošnja je odobrena.':'Prošnja je zavrnjena.');await Promise.allSettled([refreshLeavesPanel(),refreshAuthKpis(),refreshLeavesBadge()]);}
   catch(error){toast(error.message||'Sprememba statusa ni uspela.',true);}
 }
+
+
+let collectiveData={people:[],groups:[],teams:[]},collectiveEditing=null;
+const collectiveEl=id=>document.getElementById(id);
+async function refreshCollectivePanel(){
+ const allowed=isOwnerOrCeo();collectiveEl('collectivePanel').classList.toggle('hidden',!allowed);if(!allowed)return;
+ collectiveData=await fetchJSON('/collective-leaves');const root=collectiveEl('collectiveGroups');root.replaceChildren();
+ for(const group of collectiveData.groups){const row=document.createElement('div');row.className='card flex items-center justify-between gap-2 flex-wrap';const label=document.createElement('span');label.textContent=group.title+' · '+group.from+' – '+group.to+' · '+group.people.length+' oseb';row.append(label);
+ for(const [label,action] of [['Uredi',()=>openCollective(group)],['Prekliči dopust',async()=>{if(!confirm('Prekličem celoten kolektivni dopust?'))return;try{await fetchJSON('/collective-leaves/'+encodeURIComponent(group.id),{method:'DELETE'});await refreshLeavesPanel();await refreshAuthKpis();}catch(e){toast(e.message,true);}}]]){const b=document.createElement('button');b.type='button';b.className='btn btn-outline';b.textContent=label;b.onclick=action;row.append(b);}root.append(row);}
+}
+function openCollective(group=null){
+ collectiveEditing=group?.id||null;collectiveEl('collectiveTitle').value=group?.title||'';collectiveEl('collectiveFrom').value=group?.from||leaveToday();collectiveEl('collectiveTo').value=group?.to||leaveToday();collectiveEl('collectiveError').textContent='';
+ const root=collectiveEl('collectivePeople');root.replaceChildren();
+ for(const p of collectiveData.people){const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--border);padding:10px;border-radius:10px';const check=document.createElement('input');check.type='checkbox';check.value=p.email;check.checked=group?group.people.includes(p.email):true;check.style.cssText='width:18px;height:18px;min-height:18px';const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:8px;flex:1';label.append(check,document.createTextNode(p.name));const dates=document.createElement('input');dates.placeholder='Datumi izjem';dates.value=(group?.exceptions?.[p.email]||[]).join(', ');dates.style.cssText='width:min(260px,100%)';dates.disabled=!check.checked;check.onchange=()=>dates.disabled=!check.checked;row.append(label,dates);root.append(row);}
+ const team=collectiveEl('collectiveTeam');team.replaceChildren(new Option('Dodaj ekipo',''));for(const t of collectiveData.teams)team.add(new Option(t.name,t.id));collectiveEl('collectiveDialog').showModal();
+}
+function collectiveSelect(predicate){for(const c of collectiveEl('collectivePeople').querySelectorAll('input[type=checkbox]')){c.checked=predicate(c);c.onchange();}}
+collectiveEl('collectiveAll').onclick=()=>collectiveSelect(()=>true);
+collectiveEl('collectiveNone').onclick=()=>collectiveSelect(()=>false);
+collectiveEl('collectiveTeam').onchange=e=>{const t=collectiveData.teams.find(t=>t.id===e.target.value);if(t)collectiveSelect(c=>c.checked||t.members.includes(c.value));e.target.value='';};
+collectiveEl('collectiveNew').onclick=()=>openCollective();
+collectiveEl('collectiveCancel').onclick=()=>collectiveEl('collectiveDialog').close();
+collectiveEl('collectiveForm').onsubmit=async e=>{e.preventDefault();const button=collectiveEl('collectiveSave');if(button.disabled)return;button.disabled=true;const error=collectiveEl('collectiveError');error.textContent='';
+ const body={title:collectiveEl('collectiveTitle').value,from:collectiveEl('collectiveFrom').value,to:collectiveEl('collectiveTo').value,people:[],exceptions:{}};
+ for(const row of collectiveEl('collectivePeople').children){const [check,dates]=row.querySelectorAll('input');if(check.checked){body.people.push(check.value);body.exceptions[check.value]=dates.value.split(',').map(s=>s.trim()).filter(Boolean);}}
+ const url='/collective-leaves'+(collectiveEditing?'/'+encodeURIComponent(collectiveEditing):''),method=collectiveEditing?'PUT':'POST';
+ try{let result;try{result=await fetchJSON(url,{method,body,toastError:false});}catch(err){if(err.status!==409||!confirm('V obdobju obstaja planirano delo. Potrdi dopust brez brisanja plana?'))throw err;result=await fetchJSON(url,{method,body:{...body,confirmConflicts:true}});}collectiveEl('collectiveDialog').close();toast('Kolektivni dopust shranjen: '+result.count+' dni. Že evidentiranih: '+result.skipped.length);await refreshLeavesPanel();await refreshAuthKpis();}catch(err){error.textContent=err.message;}finally{button.disabled=false;}
+};
 
 /* ===== Leaves badge (pending) ===== */
 async function refreshLeavesBadge(){
@@ -7497,7 +7676,7 @@ async function refreshLeavesBadge(){
   const badge = document.getElementById('leavesTabBadge');
   if(!btn || !badge || !accessToken) return;
   // samo za Owner/CEO je ta tab viden — njim prikažemo pending št.
-  if(!(isOwnerOrCeo && isOwnerOrCeo())) { badge.classList.add('hidden'); return; }
+  if(!canApproveLeaves()) { badge.classList.add('hidden'); return; }
   try{
     const list = await fetchJSON('/leaves?status=pending', { toastError:false });
     const n = Array.isArray(list) ? list.length : 0;

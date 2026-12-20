@@ -1,16 +1,8 @@
-(async function(){
-const gate=document.getElementById('gate'),workspace=document.getElementById('workspace');
-const headers=()=>{const token=localStorage.getItem('jwt');return token?{Authorization:'Bearer '+token}:{}};
-try{
-const response=await fetch('/auth/session',{headers:headers(),credentials:'include',cache:'no-store'});
-if(!response.ok)throw Error('Prijava je potrebna.');
-const user=await response.json();
-if(!(user.roles||[]).some(role=>role==='Owner'||role==='CEO'))throw Error('Nadzorna plošča je namenjena direktorjem.');
-gate.hidden=true;workspace.hidden=false;
-}catch(e){gate.textContent=e.message;return;}
-document.getElementById('logout').onclick=async function(){
-if(!confirm('Se želiš odjaviti iz HOUSETECH OPS?'))return;
-this.disabled=true;
-try{const r=await fetch('/auth/logout',{method:'POST',headers:headers(),credentials:'include'});if(!r.ok&&r.status!==401)throw Error('Odjava ni uspela.');['jwt','me','finance_token'].forEach(k=>localStorage.removeItem(k));location.replace('./index.html');}catch(e){document.getElementById('notice').textContent=e.message;this.disabled=false;}
-};
-})();
+(async function(){const $=id=>document.getElementById(id);HTSession.watch();try{managerUser=await HTSession.restore();if(!isOwnerOrCeo())throw Error('Manager PRO je namenjen direktorjem.');$('userBadge').textContent=managerUser.name||managerUser.email||'';$('gate').hidden=true;$('appShell').classList.remove('hidden');}catch(e){if(e.status===503)return HTSession.unavailable();$('gateMessage').textContent=e.message;return;}
+const nav=$('sideNav'),sidebar=$('managerSidebar'),menu=$('financeMenuToggle'),toggle=$('sidebarToggle'),shell=$('appShell'),admin=$('adminSub');
+function open(view){const btn=[...nav.querySelectorAll('[data-view]')].find(b=>b.dataset.view===view);if(!btn)return;const isAdmin=view==='users'||view==='teams';document.querySelectorAll('.view').forEach(el=>el.classList.toggle('active',el.id==='view-'+(isAdmin?'admin':view)));nav.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b===btn);if(b===btn)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});admin.querySelector('summary').classList.toggle('active',isAdmin);if(isAdmin){admin.open=true;adminShowPage(view);adminReload().catch(e=>toast(e.message,true));}if(view==='payroll-settings')window.managerPayroll?.load();if(view==='compliance'){Promise.resolve().then(()=>window.managerCompliance?.load?.()).catch(e=>toast((e&&e.message)||'Skladnosti ni mogoče naložiti.',true));}$('viewTitle').textContent=view==='dashboard'?'Nadzorna plošča':btn.textContent.trim();sidebar.classList.remove('mobile-menu-open');menu.setAttribute('aria-expanded','false');}
+nav.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>open(b.dataset.view));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>open(b.dataset.go));
+function collapse(on){shell.classList.toggle('sidebar-collapsed',on);toggle.setAttribute('aria-expanded',String(!on));toggle.setAttribute('aria-label',on?'Razširi navigacijo':'Zoži navigacijo');toggle.title=toggle.getAttribute('aria-label');toggle.querySelector('i').className='fa-solid '+(on?'fa-angles-right':'fa-angles-left');}
+collapse(localStorage.getItem('managerSidebarCollapsed')==='true');toggle.onclick=()=>{const on=!shell.classList.contains('sidebar-collapsed');collapse(on);localStorage.setItem('managerSidebarCollapsed',String(on));};menu.onclick=()=>menu.setAttribute('aria-expanded',String(sidebar.classList.toggle('mobile-menu-open')));
+$('logout').onclick=async function(){if(!confirm('Se želiš odjaviti iz HOUSETECH OPS?'))return;this.disabled=true;try{await fetchJSON('/auth/logout',{method:'POST'});}catch(e){if(e.status!==401){toast(e.message,true);this.disabled=false;return;}}['jwt','me','finance_token'].forEach(k=>localStorage.removeItem(k));location.replace('./index.html');};
+window.addEventListener('unhandledrejection',e=>{toast(e.reason?.message||'Operacija ni uspela.',true);});adminReload().catch(e=>toast(e.message,true));if(location.hash==='#payroll-settings')open('payroll-settings');})();

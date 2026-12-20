@@ -1,0 +1,30 @@
+{
+  "version": "SI-2026.2",
+  "sha256": "ab5a3217855bd376f1e2268ea24770e18c4e93ef5709c850f8c15cf863d1e7ce",
+  "changes": {
+    "base": "aee6585f705e",
+    "added": [
+      "SI-absence-2026",
+      "SI-fiscal-2026",
+      "SI-interest-basis-2026",
+      "SI-pay-slip-2026",
+      "SI-rek-o-2026",
+      "SI-retention-86-2026"
+    ],
+    "changed": [
+      "SI-2027-pending",
+      "SI-advance-33-2026",
+      "SI-credit-note-39-2026",
+      "SI-cross-border-draft-2026",
+      "SI-invoice-fields-82-2026",
+      "SI-reverse-charge-76a-2026",
+      "SI-rounding-139-2026",
+      "SI-small-business-94-2026",
+      "SI-vat-5-locked-2026",
+      "SI-vat-rates-2026",
+      "SI-vat-reduced-95-private-2026",
+      "SI-vat-reduced-95-social-2026"
+    ],
+    "removed": []
+  }
+}

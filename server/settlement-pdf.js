@@ -1,0 +1,246 @@
+const fs = require('fs');
+const path = require('path');
+const {jsPDF} = require('jspdf');
+const autoTable = require('jspdf-autotable').autoTable;
+
+const fontBase64 = fs.readFileSync(path.join(__dirname, '../web/vendor/fonts/DejaVuSans.ttf')).toString('base64');
+const navy = [21, 43, 66];
+const teal = [13, 120, 110];
+const muted = [93, 111, 128];
+const line = [186, 196, 204];
+const width = 297;
+const height = 210;
+const footerY = 202;
+
+function round(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+function money(value) {
+  return new Intl.NumberFormat('sl-SI', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(round(value)) + ' EUR';
+}
+function qty(value) {
+  return new Intl.NumberFormat('sl-SI', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(round(value));
+}
+function visible(record, key) {
+  return !record.visibility || record.visibility[key] !== false;
+}
+function closingSummary(record, stats) {
+  const parts = [];
+  if (visible(record, 'cost')) parts.push('Nabavni znesek ' + money(stats.purchase));
+  if (visible(record, 'prices')) parts.push('Prodajni znesek ' + money(stats.sale));
+  parts.push('Skupaj ' + money(stats.grand));
+  if (visible(record, 'spread')) parts.push('Marža ' + money(stats.margin));
+  return parts.join(' · ');
+}
+function figures(record) {
+  const totals = record.totals || {};
+  const hours = round((record.hours || []).reduce((sum, row) => sum + Number(row.hours || 0), 0));
+  const purchase = round(totals.purchaseTotal || 0);
+  const sale = round(totals.saleTotal || 0);
+  const margin = round(totals.margin || 0);
+  const additions = round(totals.additions || 0);
+  const fixed = round(totals.fixedPayments || 0);
+  return {hours, purchase, sale, margin, additions, fixed, grand: round(sale + additions + fixed)};
+}
+function peopleRows(record) {
+  const names = [];
+  const push = name => { const label = String(name || 'Brez osebe'); if (!names.includes(label)) names.push(label); };
+  (record.hours || []).forEach(row => push(row.person));
+  (record.additions || []).forEach(row => push(row.person));
+  (record.fixedPayments || []).forEach(row => push(row.person));
+  const rows = names.map(name => {
+    const hours = (record.hours || []).filter(row => String(row.person || 'Brez osebe') === name);
+    const worked = round(hours.reduce((sum, row) => sum + Number(row.hours || 0), 0));
+    const sale = round(hours.reduce((sum, row) => sum + Number(row.saleTotal || 0), 0));
+    const purchase = round(hours.reduce((sum, row) => sum + Number(row.purchaseTotal || 0), 0));
+    const extras = round((record.additions || []).filter(row => String(row.person || 'Brez osebe') === name).reduce((sum, row) => sum + (row.kind === 'odbitek' ? -Number(row.amount) : Number(row.amount)), 0));
+    const fixed = round((record.fixedPayments || []).filter(row => String(row.person || 'Brez osebe') === name).reduce((sum, row) => sum + Number(row.amount || 0), 0));
+    return {name, hours: worked, rate: worked ? round(sale / worked) : 0, purchase, sale, extras, fixed, total: round(sale + extras + fixed)};
+  });
+  if ((record.materials || []).length) {
+    const sale = round(record.materials.reduce((sum, row) => sum + Number(row.saleTotal || 0), 0));
+    const purchase = round(record.materials.reduce((sum, row) => sum + Number(row.purchaseTotal || 0), 0));
+    rows.push({name: 'Material', hours: 0, rate: 0, purchase, sale, extras: 0, fixed: 0, total: sale});
+  }
+  return rows;
+}
+function filename(number, ext) {
+  const stem = String(number || 'obracun').replace(/[^A-Za-z0-9._-]+/g, '').replace(/^\.+/, '').slice(0, 80) || 'obracun';
+  return stem + '.' + String(ext || 'pdf').replace(/[^a-z0-9]+/g, '');
+}
+function contentDisposition(mode, name) {
+  const kind = mode === 'inline' ? 'inline' : 'attachment';
+  const safe = String(name || 'obracun.pdf').replace(/[^A-Za-z0-9._-]+/g, '') || 'obracun.pdf';
+  return kind + '; filename="' + safe + '"';
+}
+function issuer(record, company) {
+  const source = company && typeof company === 'object' ? company : (record.company || {});
+  return {
+    name: String(source.name || 'HOUSETECH'),
+    address: String(source.address || ''),
+    post: String(source.post || ''),
+    vat: String(source.vat || ''),
+    email: String(source.email || '')
+  };
+}
+function draw(record, company, reserve) {
+  const doc = new jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4', compress: true});
+  doc.addFileToVFS('DejaVuSans.ttf', fontBase64);
+  doc.addFont('DejaVuSans.ttf', 'Report', 'normal');
+  doc.setFont('Report', 'normal');
+  const who = issuer(record, company);
+  const stats = figures(record);
+  const number = String(record.number || '');
+  function header() {
+    doc.setFillColor(...navy);
+    doc.rect(0, 0, width, 3, 'F');
+    doc.setFont('Report', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(...navy);
+    doc.text(who.name, 12, 12);
+    doc.setFontSize(8);
+    doc.setTextColor(...muted);
+    doc.text(number || 'Predogled', width - 12, 12, {align: 'right'});
+  }
+  header();
+  doc.setTextColor(...teal);
+  doc.setFontSize(18);
+  doc.text(String(record.title || 'Obračun'), 12, 24);
+  doc.setTextColor(...muted);
+  doc.setFontSize(9);
+  doc.text('Obdobje ' + String(record.periodFrom || '') + ' – ' + String(record.periodTo || ''), 12, 31);
+  const address = [who.address, who.post, who.vat, who.email].filter(Boolean).join(' | ');
+  if (address) doc.text(doc.splitTextToSize(address, 270), 12, 37);
+  const cards = [['Ure', qty(stats.hours)]];
+  if (visible(record, 'cost')) cards.push(['Nabavni znesek', money(stats.purchase)]);
+  if (visible(record, 'prices')) cards.push(['Prodajni znesek', money(stats.sale)]);
+  cards.push(['Skupaj', money(stats.grand)]);
+  cards.forEach(([label, value], index) => {
+    const x = 12 + index * 71;
+    const last = label === 'Skupaj';
+    doc.setFillColor(...(last ? navy : [239, 246, 245]));
+    doc.roundedRect(x, 46, 67, 22, 1.5, 1.5, 'F');
+    doc.setFontSize(8);
+    doc.setTextColor(...(last ? [255, 255, 255] : muted));
+    doc.text(label, x + 3, 54);
+    doc.setFontSize(11);
+    doc.setTextColor(...(last ? [255, 255, 255] : navy));
+    doc.text(value, x + 3, 63);
+  });
+  doc.setFontSize(8);
+  doc.setTextColor(...muted);
+  if (visible(record, 'spread')) doc.text('Marža ' + money(stats.margin), 12, 74);
+  let y = 82;
+  const margin = {top: 18, bottom: 16 + reserve, left: 12, right: 12};
+  function table(title, head, body, columnStyles) {
+    doc.setFont('Report', 'normal');
+    doc.setFontSize(11);
+    doc.setTextColor(...teal);
+    doc.text(title, 12, y);
+    autoTable(doc, {
+      startY: y + 2,
+      margin,
+      head: [head],
+      body: body.length ? body : [['Ni postavk.']],
+      showHead: 'everyPage',
+      rowPageBreak: 'avoid',
+      styles: {font: 'Report', fontStyle: 'normal', fontSize: 7.4, cellPadding: 1.3, overflow: 'linebreak', valign: 'top', textColor: navy, lineColor: line, lineWidth: 0.1},
+      headStyles: {fillColor: navy, textColor: [255, 255, 255], fontStyle: 'normal', fontSize: 7.4, lineColor: line, lineWidth: 0.1},
+      alternateRowStyles: {fillColor: [246, 248, 250]},
+      columnStyles,
+      didDrawPage: () => header()
+    });
+    y = doc.lastAutoTable.finalY + 8;
+  }
+  const people = peopleRows(record);
+  if (people.length) {
+    const body = people.map(row => [row.name, qty(row.hours), money(row.rate), money(row.sale), money(row.total)]);
+    body.push(['Skupaj', qty(round(people.reduce((sum, row) => sum + row.hours, 0))), '', money(round(people.reduce((sum, row) => sum + row.sale, 0))), money(round(people.reduce((sum, row) => sum + row.total, 0)))]);
+    table('Povzetek po osebah', ['Oseba', 'Ure', 'Prodajna postavka', 'Prodaja dela', 'Skupaj'], body, {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}});
+  }
+  if ((record.groups || []).length) table('Grupiranje', ['Skupina', 'Ure', 'Prodaja', 'Dodatki', 'Fiksno', 'Skupaj'], record.groups.map(row => [row.key, qty(row.hours), money(row.sale), money(row.additions), money(row.fixed), money(row.total)]), {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}, 5: {halign: 'right'}});
+  if (visible(record, 'hours')) {
+    const head = ['Datum', 'Oseba', 'Projekt / objekt', 'Opis dela', 'Ure'];
+    const purchase = visible(record, 'cost');
+    const prices = visible(record, 'prices');
+    if (purchase) head.push('Nabavna cena', 'Nabava');
+    if (prices) head.push('Prodajna cena', 'Prodaja');
+    table('Popis opravljenega dela', head, (record.hours || []).map(row => {
+      const cells = [row.date, row.person, [row.project, row.site].filter(Boolean).join(' / '), row.description, qty(row.hours)];
+      if (purchase) cells.push(money(row.purchaseUnit), money(row.purchaseTotal));
+      if (prices) cells.push(money(row.saleUnit), money(row.saleTotal));
+      return cells;
+    }), {});
+  }
+  if (visible(record, 'materials') && (record.materials || []).length) {
+    const head = ['Material', 'Količina', 'Enota'];
+    const purchase = visible(record, 'cost');
+    const prices = visible(record, 'prices');
+    if (purchase) head.push('Nabavna cena', 'Nabava');
+    if (prices) head.push('Prodajna cena', 'Prodaja');
+    table('Material', head, record.materials.map(row => {
+      const cells = [row.description, qty(row.qty), row.uom];
+      if (purchase) cells.push(money(row.purchaseUnit), money(row.purchaseTotal));
+      if (prices) cells.push(money(row.saleUnit), money(row.saleTotal));
+      return cells;
+    }), {});
+  }
+  const adjustments = [
+    ...(record.additions || []).map(row => [row.person, row.kind === 'odbitek' ? 'Odbitek' : 'Dodatek', row.description, money(row.kind === 'odbitek' ? -row.amount : row.amount)]),
+    ...(record.fixedPayments || []).map(row => [row.person, 'Fiksno plačilo', row.description, money(row.amount)])
+  ];
+  if (adjustments.length) table('Fiksna plačila, dodatki in odbitki', ['Oseba', 'Vrsta', 'Opis', 'Znesek'], adjustments, {3: {halign: 'right'}});
+  const summary = closingSummary(record, stats);
+  const noteLines = visible(record, 'notes') ? doc.splitTextToSize(String(record.notes || ''), 270) : [];
+  const block = ['Opombe', summary, ...noteLines];
+  const noteHeight = block.length * 4 + 2;
+  const fits = y + noteHeight <= footerY - 6;
+  if (fits) {
+    doc.setFont('Report', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...muted);
+    block.forEach(lineText => { doc.text(lineText, 12, y); y += 4; });
+  }
+  return {doc, fits, noteHeight};
+}
+function paintFooters(doc, company, record) {
+  const who = issuer(record, company);
+  const number = String(record.number || '');
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page += 1) {
+    doc.setPage(page);
+    doc.setDrawColor(...line);
+    doc.setLineWidth(0.1);
+    doc.line(12, 196, width - 12, 196);
+    doc.setFont('Report', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...muted);
+    doc.text(who.name + ' | ' + number, 12, footerY);
+    doc.text('Stran ' + page + ' / ' + pages, width - 12, footerY, {align: 'right'});
+  }
+}
+function create(record, company) {
+  const source = record && typeof record === 'object' ? record : {};
+  const first = draw(source, company, 0);
+  const chosen = first.fits ? first : draw(source, company, first.noteHeight + 6);
+  if (!chosen.fits) {
+    const doc = chosen.doc;
+    const stats = figures(source);
+    const summary = closingSummary(source, stats);
+    doc.addPage();
+    doc.setFont('Report', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...muted);
+    doc.text(summary, 12, 22);
+    const lines = doc.splitTextToSize(String(source.notes || ''), 270);
+    let y = 28;
+    ['Opombe', ...lines].forEach(lineText => {
+      if (y > footerY - 8) { doc.addPage(); doc.text(summary, 12, 22); y = 28; }
+      doc.text(lineText, 12, y);
+      y += 4;
+    });
+  }
+  paintFooters(chosen.doc, company, source);
+  return chosen.doc;
+}
+module.exports = {create, figures, peopleRows, filename, contentDisposition};
