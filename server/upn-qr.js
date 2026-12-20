@@ -299,4 +299,4 @@ function si00Reference(doc) {
   return null;
 }
 
-module.exports = { buildUpnQr, si00Reference, encodeIso88592, isValidReference, qrSegments, QR_OPTIONS, qrMatrix };
+module.exports = { normalizeIban, buildUpnQr, si00Reference, encodeIso88592, isValidReference, qrSegments, QR_OPTIONS, qrMatrix };

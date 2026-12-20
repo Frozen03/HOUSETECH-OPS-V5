@@ -11,8 +11,48 @@ function decimal(raw){
  const v=s.includes(',')&&s.lastIndexOf(',')>s.lastIndexOf('.')?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');
  return /^-?\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v))?Number(v):null;
 }
+function checkStructure(doc){
+ const all=(n,k)=>n.children.filter(v=>v.name===k);
+ const need=(n,k)=>{if(!n||all(n,k).length!==1)throw Error('UBL · manjka ali se podvaja '+k+'.');return one(n,k);};
+ const currency=field(doc,'DocumentCurrencyCode');
+ const total=one(doc,'LegalMonetaryTotal');
+ const coded=field(doc,'CustomizationID').startsWith('urn:cen.eu:en16931:2017');
+ function walk(n,scope){
+  const next={...scope,...n.attrs};
+  if(n.full.includes(':')){
+   const prefix=n.full.split(':')[0],ns=next['xmlns:'+prefix];
+   if(n!==doc&&!['urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2','urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2'].includes(ns))throw Error('UBL · neznan imenski prostor.');
+  }
+  if(n.attrs.currencyID&&n.attrs.currencyID!==currency)throw Error('Zneski XML imajo različne valute.');
+  if(n.name.endsWith('Amount')&&(!/^-?\d+(?:\.\d+)?$/.test(n.text.trim())||!Number.isFinite(Number(n.text))))throw Error('UBL · neveljaven znesek.');
+  for(const child of n.children)walk(child,next);
+ }
+ walk(doc,{});
+ for(const key of ['ID','IssueDate','AccountingSupplierParty','DocumentCurrencyCode','TaxTotal','LegalMonetaryTotal'])need(doc,key);
+ if(!field(doc,'ID')||!validDate(field(doc,'IssueDate'))||!/^[A-Z]{3}$/.test(currency))throw Error('UBL · preveri številko, datum in valuto računa.');
+ const cents=(node,key)=>{const s=need(node,key).text.trim();if(!/^-?\d{1,12}(?:\.\d{1,2})?$/.test(s))throw Error('UBL · preveri znesek '+key+'.');return Math.round(Number(s)*100);};
+ const net=cents(total,'TaxExclusiveAmount'),vat=cents(one(doc,'TaxTotal'),'TaxAmount'),gross=cents(total,'TaxInclusiveAmount');
+ if(net+vat!==gross)throw Error('UBL · osnova in DDV se ne ujemata s skupnim zneskom.');
+ const lines=all(doc,'InvoiceLine');
+ if(!coded)return;
+ need(doc,'AccountingCustomerParty');need(doc,'InvoiceTypeCode');
+ if(!lines.length||field(doc,'InvoiceTypeCode')!=='380')throw Error('UBL · pričakovan račun s postavkami.');
+ const ids=new Set();
+ const amount=lines.reduce((sum,line)=>{
+  const id=need(line,'ID').text.trim(),quantity=need(line,'InvoicedQuantity');
+  if(!id||ids.has(id)||!quantity.attrs.unitCode||!(Number(quantity.text)>0)||!field(need(line,'Item'),'Name'))throw Error('UBL · preveri številko, količino, enoto in naziv postavke.');
+  ids.add(id);need(need(line,'Price'),'PriceAmount');
+  return sum+cents(line,'LineExtensionAmount');
+ },0);
+ const optional=k=>all(total,k).length?cents(total,k):0;
+ if(amount!==cents(total,'LineExtensionAmount')||amount-optional('AllowanceTotalAmount')+optional('ChargeTotalAmount')!==net||
+    gross-optional('PrepaidAmount')+optional('PayableRoundingAmount')!==cents(total,'PayableAmount'))throw Error('UBL · postavke ali znesek za plačilo se ne ujemajo.');
+ const rates=all(one(doc,'TaxTotal'),'TaxSubtotal');
+ if(!rates.length||rates.reduce((a,r)=>a+cents(r,'TaxAmount'),0)!==vat||rates.reduce((a,r)=>a+cents(r,'TaxableAmount'),0)!==net)throw Error('UBL · razčlenitev DDV se ne ujema z vsotami.');
+}
 function ubl(text){
  const doc=require('./import-files').xmlRoot(text),party=one(one(doc,'AccountingSupplierParty'),'Party');
+ checkStructure(doc);
  const total=one(doc,'LegalMonetaryTotal'),tax=one(doc,'TaxTotal'),payment=one(doc,'PaymentMeans');
  const currency=field(doc,'DocumentCurrencyCode');
  const amount=(node,key)=>{
@@ -29,7 +69,7 @@ function ubl(text){
  });
  return {sourceFormat:'UBL',documentKind:'invoice',supplier:field(party,'PartyLegalEntity','RegistrationName')||field(party,'PartyName','Name'),
   vatId:field(party,'PartyTaxScheme','CompanyID'),no:field(doc,'ID'),date:field(doc,'IssueDate'),dueDate:field(doc,'DueDate')||field(payment,'PaymentDueDate'),
-  serviceDate:field(doc,'Delivery','ActualDeliveryDate'),currency,net:amount(total,'TaxExclusiveAmount'),vatAmount:amount(tax,'TaxAmount'),
+  serviceDate:field(doc,'Delivery','ActualDeliveryDate')||field(doc,'InvoicePeriod','EndDate'),currency,net:amount(total,'TaxExclusiveAmount'),vatAmount:amount(tax,'TaxAmount'),
   amount:amount(total,'TaxInclusiveAmount'),balanceDue:amount(total,'PayableAmount'),reference:field(payment,'PaymentID'),
   iban:field(payment,'PayeeFinancialAccount','ID'),items};
 }

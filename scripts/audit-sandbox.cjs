@@ -840,3 +840,25 @@ test('FIN-X03 • confirm 10.35 USD as 9.20 EUR and settle 9.29 EUR in the bank'
  assert.equal((await owner.put('/finance/received',{data:[]})).status(),409);
  assert.equal((await owner.put('/finance/transactions',{data:before})).status(),409);
 });
+
+test('FIN-X04 • issue once, download UBL from the document list and validate it on import',async t=>{
+  const owner=await session(t,'owner'),worker=await session(t,'worker');
+  const before=await (await owner.get('/finance/docs')).json();
+  const doc={id:'fx04-test',date:'2026-05-04',dueDate:'2026-05-20',serviceDate:'2026-05-04',type:'invoice',status:'Izdano',projectId:'',
+    customer:{id:'x4-c',name:'Kupec',address:'Cesta 1',post:'1000 Ljubljana'},
+    settingsSnapshot:{companyName:'Primer',address:'Testna 1',post:'1000 Ljubljana',companyVat:'SI12345678',iban:'SI59191000000000000'},
+    taxProfile:{issuerStatus:'regular-si',recipientStatus:'consumer',country:'SI'},
+    items:[{id:'p',desc:'Delo',qty:1,price:100,uom:'h',vat:22,discount:0,taxCategory:'service'}]};
+  const issued=await owner.put('/finance/docs',{data:[...before,doc]});
+  assert.equal(issued.status(),200,issued.ok()?'':await issued.text());
+  const saved=(await issued.json()).find(d=>d.id===doc.id),endpoint='/finance/docs/'+doc.id+'/ubl';
+  assert.equal((await worker.get(endpoint)).status(),403);
+  const page=await newPage(t);await login(page,'owner');await finance(page);await selectTab(page,'invoice');
+  const result=page.waitForResponse(r=>r.url().endsWith(endpoint));
+  await page.click('[data-ubl="fx04-test"]');
+  const response=await result;
+  assert.equal(response.status(),200,response.ok()?'':await response.text());
+  const xml=await response.body(),batch=await (await owner.post('/finance/v5/imports/local',{multipart:{purpose:'received',file:{name:'primer.xml',mimeType:'application/xml',buffer:xml}}})).json();
+  assert.equal(batch.rows.length,1,JSON.stringify(batch.errors));assert.equal(batch.rows[0].amount,122);assert.equal(batch.rows[0].no,saved.no);
+  assert.equal((await (await owner.get('/finance/docs')).json()).length,before.length+1);
+});
