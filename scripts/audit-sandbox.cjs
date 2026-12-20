@@ -717,3 +717,26 @@ test('FIN-F5 • statement replay and omitted booking ID do not double a payment
   await upload('');await page.check('[data-distinct]');assert.equal(await save(),1);
   assert.equal((await upload('')).transactions[0].duplicateKind,'exact');
 });
+
+test('SKY • first visible frame uses the current local evening on all three pages',async t=>{
+  const page=await newPage(t);await login(page,'owner');
+  await page.clock.setFixedTime(new Date('2026-12-20T18:30:00Z'));
+  await page.addInitScript(()=>{
+    localStorage.setItem('theme','auto');
+    window.firstSky=new Promise(resolve=>{
+      function check(){
+        if(!document.body)return requestAnimationFrame(check);
+        const css=getComputedStyle(document.body);
+        resolve([document.body.classList.contains('auto-evening'),css.backgroundPositionX,css.transitionDuration]);
+      }
+      requestAnimationFrame(check);
+    });
+  });
+  for(const path of ['/','/Finance.html','/Control.html']){
+    await page.goto(path);
+    assert.deepEqual(await page.evaluate(()=>window.firstSky),[true,'81.25%','0s'],path);
+    assert.equal(await page.evaluate(()=>document.body.getAnimations().some(a=>a.transitionProperty==='background-position-x')),false);
+  }
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await page.evaluate(()=>{window.houseDayTheme(new Date('2026-12-20T18:45:00Z'));return getComputedStyle(document.body).transitionDuration;}),'0s');
+});
