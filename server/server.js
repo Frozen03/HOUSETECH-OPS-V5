@@ -4030,15 +4030,21 @@ function catalogKey(x){return String(x.name||'').toLowerCase().normalize('NFKC')
 function syncCatalogFromLegacy(updatePrices=false){
   for(const [kind,list]of [['MATERIAL',materials],['STORITVE',finServices]])for(const row of list||[]){
     const field=kind==='MATERIAL'?'materialId':'serviceId';
-    let c=centralCatalog.items.find(x=>x[field]===row.id||(!x[field]&&x.kind===kind&&x.name===row.name&&x.uom===row.uom));
-    const price=parseMoneySI(kind==='MATERIAL'?(finMaterialPrices.byId[row.id]??row.price??0):(row.price??0));
-    if(!c){c={id:crypto.randomUUID(),[field]:row.id,name:row.name,category:row.category||kind,kind,uom:row.uom||'kos',activePrice:price,vat:row.vat??22,priceHistory:[],createdAt:Date.now()};centralCatalog.items.push(c);}
+    const identity=require('./item-identity');
+    let c=centralCatalog.items.find(x=>x[field]===row.id);
+    if(!c){
+      const possible=centralCatalog.items.filter(x=>!x[field]&&x.kind===kind&&x.name===row.name&&x.uom===row.uom&&!identity.conflictsIn([row,x]).length);
+      if(possible.length===1)c=possible[0];
+    }
+    const rawPrice=kind==='MATERIAL'?(finMaterialPrices.byId[row.id]??row.price):row.price;
+    const price=rawPrice==null||!String(rawPrice).trim()?null:parseMoneySI(rawPrice);
+    if(!c){c={...identity.properties(row),id:crypto.randomUUID(),[field]:row.id,name:row.name,category:row.category||kind,kind,uom:row.uom||null,activePrice:price,vat:row.vat??22,priceHistory:[],createdAt:Date.now()};centralCatalog.items.push(c);}
     else {c[field]=row.id;c.priceHistory ||= [];if(updatePrices){if(Number.isFinite(price)&&c.activePrice!==price)c.priceHistory.push({price:c.activePrice,at:Date.now(),source:'manual-previous'});Object.assign(c,{name:row.name,category:row.category||c.category,uom:row.uom||c.uom,activePrice:price,vat:row.vat??c.vat});}else{row.price=c.activePrice;if(kind==='MATERIAL')finMaterialPrices.byId[row.id]=c.activePrice;}}
   }
   const defaultRate=centralCatalog.items.find(c=>c.defaultWorkRate);if(defaultRate&&finSettings.hourlyRate!==defaultRate.activePrice){finSettings.hourlyRate=defaultRate.activePrice;saveFinSettings();}
   saveCatalog();
 }
-function catalogMaterial(m){const c=centralCatalog.items.find(x=>x.materialId===m.id);const listed=c?.activePrice??finMaterialPrices.byId[m.id]??m.price;return {...m,price:Number.isFinite(Number(listed))?Number(listed):null,catalogId:c?.id};}
+function catalogMaterial(m){const c=centralCatalog.items.find(x=>x.materialId===m.id);const listed=c?.activePrice??finMaterialPrices.byId[m.id]??m.price;return {...m,price:require('./knowledge-matching').price({activePrice:listed}),catalogId:c?.id};}
 if(!fs.existsSync(finCatalog)){
   const migrationBackup=path.join(DATA_DIR,'backups','before-central-catalog-v2');fs.mkdirSync(migrationBackup,{recursive:true});
   for(const file of [P.materials,FIN.services,FIN.materialPrices,FIN.docs,FIN.settings])if(fs.existsSync(file)&&!fs.existsSync(path.join(migrationBackup,path.basename(file))))fs.copyFileSync(file,path.join(migrationBackup,path.basename(file)));
@@ -4271,9 +4277,9 @@ require('./v5-routes')(app,{
     if(!item){item={id:crypto.randomUUID(),priceHistory:[],createdAt:Date.now()};centralCatalog.items.push(item);}
     item.priceHistory||=[];item.priceHistory.push({at:Date.now(),previous:item.activePrice,price:Number(row.proposedPrice),source:'v5-confirmed-reference',by:email,sourceFile:row.sourceFile,sourceSheet:row.sourceSheet,sourceRow:row.sourceRow});
     Object.assign(item,{name:row.name.trim(),description:row.description||'',kind:row.kind,uom:row.uom,category:row.category||row.kind,activePrice:Number(row.proposedPrice),vat:item.vat??22});
-    for(const key of ['brand','manufacturer','model','modelNumber','modelId','modelCode','sku','articleNumber','partNumber','manufacturerPartNumber','gtin','ean','barcode','voltage','power','resolution','ipRating','dimensions','size','materialType','protocol'])if((typeof row[key]==='string'||typeof row[key]==='number')&&String(row[key]).trim())item[key]=String(row[key]).trim().slice(0,200);
+    Object.assign(item,require('./item-identity').properties(row));
     rememberRule({type:'catalog-confirmation',from:row.originalName||row.name,to:row.name,price:Number(row.proposedPrice),uom:row.uom,category:row.category||row.kind},email);
-    if(item.kind==='MATERIAL'){let m=materials.find(m=>m.id===item.materialId);if(!m){m={id:crypto.randomUUID(),qty:0};materials.push(m);item.materialId=m.id;}Object.assign(m,{name:item.name,uom:item.uom,price:item.activePrice,category:item.category});finMaterialPrices.byId[m.id]=item.activePrice;}
+    if(item.kind==='MATERIAL'){let m=materials.find(m=>m.id===item.materialId);if(!m){m={id:crypto.randomUUID(),qty:0};materials.push(m);item.materialId=m.id;}Object.assign(m,require('./item-identity').properties(item),{name:item.name,uom:item.uom,price:item.activePrice,category:item.category});finMaterialPrices.byId[m.id]=item.activePrice;}
     else{let service=finServices.find(x=>x.id===item.serviceId);if(!service){service={id:crypto.randomUUID()};finServices.push(service);item.serviceId=service.id;}Object.assign(service,{name:item.name,uom:item.uom,price:item.activePrice,vat:item.vat,category:item.category});}
   }saveCatalog();saveMaterials();saveFinMaterialPrices();saveFinServices();return {published:rows.length};},
   leaves:()=>leaves,

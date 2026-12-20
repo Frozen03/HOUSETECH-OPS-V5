@@ -67,3 +67,61 @@ test('existing service categories continue matching without selecting materials'
  assert.equal(rows(result)[0].catalogId,'work');
  assert.equal(rows(result)[0].price,25);
 });
+
+test('KB-02 a selector has to match one compatible company record, including unit and explicit evidence',()=>{
+ const cat=[product('a','Kamera',98,{brand:'Primer',sku:'P-18',model:'ABC'}),product('b','Kamera',52,{sku:'P-22',model:'DEF'})];
+ const pick=s=>rows(prepare(s,cat))[0];
+ assert.equal(pick('2× Kamera SKU:P-18').price,98);
+ assert.equal(pick('2x SKU: P-22').catalogId,'b');
+ assert.equal(pick('2 kos Kamera model:ABC znamka:Primer').catalogId,'a');
+ for(const s of ['2 kos Kamera','2 m Kamera SKU:P-18','2 kos Kamera SKU:P-18 model:DEF','Kamera SKU:P-18 SKU:P-22','Kamera SKU:P-18 znamka:Druga','Kamera (8 MP)']){
+  assert.equal(pick(s).price,null,s);assert.equal(pick(s).catalogId,'',s);
+ }
+ assert.equal(pick('Kamera').suggestions.length,2);
+ assert.equal(Object.hasOwn(pick('Kamera').suggestions[0],'price'),false);
+ assert.equal(rows(prepare('Kamera',[product('c','Kamera',' ')]))[0].price,null);
+ assert.equal(rows(prepare('Kamera',[product('c','Kamera',0)]))[0].price,0);
+ assert.ok(identity.compare({name:'Trak 24V'},{name:'Trak',voltage:12}).conflicts.includes('voltage'));
+ assert.ok(identity.compare('Ajax MotionProtect Jeweller','Ajax MotionProtect Fibra').conflicts.length);
+ assert.ok(identity.compare('KNX tipka','DALI tipka').conflicts.length);
+ assert.throws(()=>identity.assertNoConflicts([{name:'Kabel',coreCount:3},{name:'Kabel',coreCount:5}]),/identitet/);
+});
+test('KB-02 explicit quantities do not consume ratings, cable sizes or missing units',()=>{
+ for(const s of ['3x1,5 NYM-J','3 × 2,5 mm²','8 MP kamera','24 V napajalnik','LED trak','Kamera 5 MP','Ajax kamera, model ni določen']){
+  const item=rows(prepare(s))[0];assert.equal(item.qty,null,s);assert.equal(item.uom,null,s);assert.equal(item.price,null,s);
+ }
+ for(const [s,n,u] of [['4,5 tekoči meter LED trak',4.5,'m'],['10× Doza',10,'kos'],['Kabel 3x2,5 12 metrov',12,'m'],['Predpriprava za EV polnilnico 2x',2,'kos']]){
+  const item=rows(prepare(s))[0];assert.equal(item.qty,n,s);assert.equal(item.uom,u,s);
+ }
+ assert.ok(prepare('LED trak').questions.some(q=>q.includes('metrih')));
+ assert.ok(!prepare('20 m LED trak 24 V IP65').questions.some(q=>q.includes('metrih')));
+});
+test('KB-02 preserve original clauses, alternatives, repeated notes and non-billable work',()=>{
+ const text='1× Kamera 6/8 MP\n1 kos Kamera 6 MP\nOpcijsko: 3 kos alarm\nPredlog:\n2x domofon';
+ const cat=[product('a','Kamera 6 MP',20),product('b','Kamera 8 MP',30)];
+ const result=prepare(text,cat),main=rows(result);
+ assert.equal(main.length,2);assert.ok(main.every(i=>i.possibleDuplicate&&i.confirmed===false));
+ assert.ok(result.questions.some(s=>/dvojnik/.test(s)));
+ assert.equal(main[0].sourceText,'1× Kamera 6/8 MP');assert.equal(main[0].sourceLine,1);
+ assert.equal(main[0].alternatives[0].status,'alternative');
+ assert.equal(main[0].alternatives[0].price,30);
+ const chosen=require('../web/document-items').applyConfiguration(main,{0:0});
+ assert.equal(chosen[0].catalogId,'b');assert.equal(chosen[0].price,30);
+ assert.deepEqual(result.optionalItems.map(i=>[i.status,i.qty]),[['optional',3],['proposed',2]]);
+ assert.equal(rows(prepare('Montaža žaluzij\nPriprava inštalacije za kamere\nPriprava za EV')).length,3);
+ assert.ok(prepare('KNX aktuator\nDALI driver').questions.some(s=>s.includes('prehod')));
+ assert.ok(!prepare('KNX aktuator\nDALI driver\nKNX-DALI gateway').questions.some(s=>s.includes('potrebujeta')));
+ assert.ok(!prepare('KNX aktuator ali DALI driver').questions.some(s=>s.includes('potrebujeta')));
+ assert.equal(rows(prepare('1 kos Doza (črna)',[product('a','Doza',3)]))[0].price,null);
+});
+test('KB-02 technical evidence survives approved inventory updates and never turns a blank price into zero',()=>{
+ const stock=[{id:'m',name:'Kabel',qty:11,coreCount:3,crossSection:'1,5',uom:'m',price:'   ',privateNote:'ignore'}];
+ const proposal=material.proposals(material.exactGroups(stock,[]),stock,[]);
+ assert.equal(proposal[0].price,null);
+ const result=material.apply(proposal,{materials:stock,catalog:[],prices:{}},'test');
+ assert.equal(result.catalog[0].coreCount,'3');
+ assert.equal(result.catalog[0].crossSection,'1,5');
+ assert.equal(result.catalog[0].privateNote,undefined);
+ assert.equal(result.catalog[0].activePrice,null);
+ assert.throws(()=>require('../server/catalog-review-core').validatePublication([{name:'LED trak 24 V',voltage:12,kind:'MATERIAL',uom:'m',proposedPrice:1}],[]),/identitet/);
+});

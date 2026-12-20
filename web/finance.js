@@ -463,7 +463,7 @@
     const vatMode = $("#vatMode").value;
     return {
       id: editingDocId || formDoc.id || uid(),
-      type, personEmail, preparationQuestions:formDoc.preparationQuestions||[], preparationMode:(()=>{const radios=document.querySelectorAll('[name="documentMode"]'); const picked=radios.length?window.HTDocumentWorkflow?.mode?.():""; if(picked==='manual'||picked==='auto') return picked; return formDoc.preparationMode==='manual'?'manual':'auto';})(), status: $("#docStatus").value, no: $("#docNo").value.trim(), date: $("#docDate").value || today(),
+      type, personEmail, ...(formDoc.optionalItems?.length?{optionalItems:formDoc.optionalItems}:{}), preparationQuestions:formDoc.preparationQuestions||[], preparationMode:(()=>{const radios=document.querySelectorAll('[name="documentMode"]'); const picked=radios.length?window.HTDocumentWorkflow?.mode?.():""; if(picked==='manual'||picked==='auto') return picked; return formDoc.preparationMode==='manual'?'manual':'auto';})(), status: $("#docStatus").value, no: $("#docNo").value.trim(), date: $("#docDate").value || today(),
       dueDate: type==="advance"?"":($("#dueDate").value || ""), dueDateManual:formDoc.dueDateManual===true, paidDate:type==="advance"?($("#advancePaidDate").value||""):formDoc.paidDate, serviceDate: type==="advance"?"":($("#serviceDate").value || ""),
       serviceRangeOn:formDoc.serviceRangeOn===true, serviceRange:{ from: $("#serviceDate").value || "", to: formDoc.serviceRangeOn===true?($("#serviceTo").value || ""):"" },
       issuePlace: $("#issuePlace").value || "", payMethod: "TRR", propertyAddress:$("#propertyAddress")?.value||"", paymentDays:$("#paymentDays")?.value||"", advancePercent:$("#advancePercent")?.value||formDoc.advancePercent||"",
@@ -962,7 +962,7 @@
   function applyPreparedDocument(prepared){
     if(!prepared.items?.length)return toast('Ni postavk za prenos.',true);
     if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Zamenjam trenutne postavke s pripravljenim predlogom?'))return false;
-    const {items,...fields}=prepared;formDoc={...collectForm(),preparationQuestions:[],...fields,preparationMode:"manual"};
+    const {items,...fields}=prepared;formDoc={...collectForm(),optionalItems:[],preparationQuestions:[],...fields,preparationMode:"manual"};
     state.items=items.map(i=>({...i,id:uid()}));
     $('#builderTaxManual').checked=false;formDoc.taxManualConfirmed=false;
     renderBuilderRefs();renderBuilder();scheduleDraft();$('#docForm').scrollIntoView({behavior:'smooth'});toast('Predlog je pripravljen. Preglej podatke in postavke.');return true;

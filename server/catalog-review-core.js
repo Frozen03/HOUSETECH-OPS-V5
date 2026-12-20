@@ -28,6 +28,7 @@ function validatePublication(rows,current){
   assertReview('catalog',raw);
   if(typeof raw.name!=='string'||typeof raw.uom!=='string')throw new Error('Naziv in enota morata biti besedilo.');
   const row={...raw,name:raw.name.trim(),uom:raw.uom.trim()};
+  identity.assertNoConflicts([row]);
   const candidates=current.filter(c=>sameSlot(c,row));
   if(candidates.length>1||candidates.some(c=>!exact(c,row)))throw new Error('Nepotrjena identiteta v ceniku: '+row.name+'. Najprej razreši konflikt modela, šifre ali enote.');
   if(row.existingId&&(!candidates.length||candidates[0].id!==row.existingId))throw new Error('Cenik se je spremenil ali izbrana identiteta ni pravilna: '+row.name+'. Ponovi pregled.');

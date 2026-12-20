@@ -19,7 +19,7 @@ function proposals(raw,materials,catalog){
   itemIdentity.assertNoConflicts([...records,{name}]);
   if(r.priceCatalogId&&!cats.some(c=>c.id===r.priceCatalogId))throw new Error('Predlagana cena nima veljavnega izvora.');
   const chosen=cats.find(c=>c.id===r.priceCatalogId)||cats[0];
-  const price=chosen?.activePrice??mats[0]?.price??null;
+  const price=require('./knowledge-matching').price({activePrice:chosen?.activePrice??mats[0]?.price});
   return {id:crypto.randomUUID(),materialIds,catalogIds,name,uom:records[0].uom||'kos',category:String(r.category||records[0].category||'MATERIAL').slice(0,100),
    price:price==null?null:Number(price),priceCatalogId:chosen?.id||null,reason:String(r.reason||'Preglej naziv in povezavo s cenikom.').slice(0,1500),
    variants:records.map(x=>({id:x.id,name:x.name,qty:x.qty??null,price:x.activePrice??x.price??null})),qty:mats.reduce((s,m)=>s+Number(m.qty||0),0),selected:false};
@@ -90,6 +90,8 @@ function apply(rows,{materials,catalog,prices},email){
   const oldQty=mats.reduce((s,x)=>s+Number(x.qty||0),0),qty=row.countedQty??oldQty;if(typeof qty!=='number'||!Number.isFinite(qty)||qty<0)throw new Error('Neveljavna prešteta zaloga.');
   const price=row.price;if(price!=null&&(!Number.isFinite(price)||price<0))throw new Error('Neveljavna cena.');
   const m=mats[0]||{id:crypto.randomUUID(),qty:0,lastFullQty:0},c=cats[0]||{id:crypto.randomUUID(),kind:'MATERIAL',vat:22};
+  const attributes=Object.assign({},...[...mats,...cats].map(itemIdentity.properties));
+  Object.assign(m,attributes);Object.assign(c,attributes);
   const aliasNames=[...new Set(mats.flatMap(x=>[x.name,...(x.aliasNames||[])]))].filter(n=>n!==row.name);
   const aliasIds=[...new Set(mats.flatMap(x=>[x.id,...(x.aliasIds||[])]))].filter(id=>id!==m.id);
   Object.assign(m,{name:row.name,uom:row.uom,category:row.category,price,qty,lastFullQty:mats.reduce((s,x)=>s+Number(x.lastFullQty||0),0),aliasNames,aliasIds,updatedAt:Date.now()});

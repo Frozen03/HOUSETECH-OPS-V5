@@ -159,6 +159,9 @@ test('FIN-F4 • edit and reopen one draft without adding optional equipment', a
   await newQuote(page);
   const field = name => page.locator('#itemsBody [data-item-field=' + name + ']');
   assert.equal(await field('name').count(), 1);
+  const evidence=page.locator('#itemsBody .kb-evidence').first();
+  assert.match(await evidence.textContent(), /3 m LED trak/);
+  assert.equal(await field('description').inputValue(), '');
   assert.equal(await field('price').inputValue(), '');
   await field('price').fill('12');
   await field('qty').fill('4');
@@ -169,11 +172,15 @@ test('FIN-F4 • edit and reopen one draft without adding optional equipment', a
   const docs = await response.json();
   assert.equal(docs.length, 1);
   assert.equal(docs[0].status, 'Osnutek');
+  assert.equal(docs[0].optionalItems[0].status,'optional');
+  assert.equal(docs[0].items.find(i=>i.type!=='section').sourceText,'3 m LED trak');
   await finance(page);
   await selectTab(page, 'proforma');
   await page.locator('#docsBody [data-edit]').click();
   assert.equal(await field('qty').inputValue(), '4');
   assert.equal(await field('price').inputValue(), '12');
+  assert.match(await evidence.textContent(), /ročna cena/);
+  assert.match(await evidence.textContent(), /3 m LED trak/);
 });
 
 test('OBR-01 • contextual add distinguishes invoices and settlements', async t => {

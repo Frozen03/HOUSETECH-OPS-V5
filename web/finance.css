@@ -630,3 +630,9 @@ body.dark-mode .legal-check .legal-clause,body.dark-mode .legal-check h3{color:#
 .settle-pdf-grid label{display:flex;align-items:center;gap:8px;line-height:1.35}
 .settle-pdf-grid input[type="checkbox"]{width:18px;height:18px;flex-shrink:0;margin:0}
 .settle-pdf-options p{margin:12px 0 0}
+
+.document-items-table .kb-evidence{margin:.25rem 0 0;font-size:.78rem;line-height:1.45;overflow-wrap:anywhere;white-space:normal;text-align:left}
+.document-items-table .kb-evidence summary{cursor:pointer;opacity:.85}
+.document-items-table .kb-evidence[open]{padding:.4rem .55rem;border-inline-start:2px solid currentColor}
+.document-items-table .kb-evidence div{margin-top:.35rem}
+.document-items-table .kb-evidence ul{margin:.2rem 0 0;padding-inline-start:1.3rem}

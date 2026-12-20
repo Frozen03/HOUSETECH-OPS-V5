@@ -136,15 +136,15 @@ module.exports=function installV5(app,c){
   if(!['offer','proforma'].includes(req.body.type))throw new Error('Spisek načrtovanih del je namenjen ponudbi ali predračunu.');
   const pzi=req.body.pziId?space.pzi.find(p=>p.id===req.body.pziId):null;
   if(req.body.pziId&&!pzi)throw new Error('Izbrani PZI ne obstaja.');
-  let items,planQuestions=[],analysis;
+  let items,planQuestions=[],optionalItems=[],analysis;
   if(pzi)items=core.cleanItems(pzi.items).map((i,index)=>({...i,sourcePziId:pzi.id,sourcePziLineId:pzi.items[index].id,source:'Načrtovani popis PZI: '+pzi.name}));
   else{
    const text=String(req.body.text||'').trim();if(!text)throw new Error('Vnesi spisek načrtovanih del ali izberi PZI.');
    if(text.length>100000)throw new Error('Razdeli spisek na manjše dele.');
-   const proposed=intelligence.analyze('document-plan',{text},{catalog:context().catalog,materials:c.materials(),confirmedRules:space.confirmedAliases});const plan=proposed.result;items=plan.items;planQuestions=plan.questions;analysis=proposed.analysis;
+   const proposed=intelligence.analyze('document-plan',{text},{catalog:context().catalog,materials:c.materials(),confirmedRules:space.confirmedAliases});const plan=proposed.result;items=plan.items;planQuestions=plan.questions;optionalItems=plan.optionalItems;analysis=proposed.analysis;
   }
   if(!items.length)throw new Error('V izbranem popisu ni postavk.');
-  res.json({legalAdvisory:safeLegal('proforma',req.body,req.body.taxProfile),type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,...(analysis?{analysis}:{}),questions:[...new Set([...planQuestions,...(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null))?['Dopolni manjkajoče načrtovane količine in cene.']:[])])]});
+  res.json({legalAdvisory:safeLegal('proforma',req.body,req.body.taxProfile),type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,optionalItems,...(analysis?{analysis}:{}),questions:[...new Set([...planQuestions,...(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null))?['Dopolni manjkajoče načrtovane količine in cene.']:[])])]});
  }));
  router.post('/document-prepare',c.upload.array('files',5),(req,res)=>{
   for(const f of req.files||[])try{fs.unlinkSync(f.path);}catch{}

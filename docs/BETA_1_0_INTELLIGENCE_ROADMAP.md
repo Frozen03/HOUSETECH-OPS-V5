@@ -3,6 +3,7 @@
 ## 2026-12-20 · Strokovna baza na beta_vAi
 
 - [x] [KB-01](KB.md) dopolnjene tehnične razlike, izrazi in preverjanje odvisnosti. Lokalni sandbox in ciljni testi uspešni.
+- [x] [KB-02](KB.md) identiteta, enote, izvor cen, opozorila o dvojnikih in preizkus ponovnega odprtja osnutka.
 
 ## 2026-12-20 · STAB02 in LEG na beta_vAi
 

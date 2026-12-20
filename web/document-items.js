@@ -142,6 +142,14 @@
   return rest;
  }
  function blank(){return {id:crypto.randomUUID(),refKind:'manual',refId:'',name:'',desc:'',description:'',detail:'',qty:1,uom:'kos',price:null,discount:0,vat:api.defaultVat(),taxCategory:''};}
+ function evidence(row){
+  if(!row.sourceText)return '';
+  const source=row.matchSource==='confirmed-alias'?'Potrjena povezava podjetja':row.matchSource==='company-material'?'Material podjetja':row.matchSource==='company-catalog'?'Cenik podjetja':'Ročni pregled';
+  const suggestions=(Array.isArray(row.suggestions)?row.suggestions:[]).slice(0,3).map(item=>[item.name,item.model,item.sku,item.uom].filter(Boolean).join(' · '));
+  const title=[row.possibleDuplicate?'Možen dvojnik':'',source,row.priceSource==='manual'?'ročna cena':row.priceSource==='company-catalog'?'cena iz cenika':''].filter(Boolean).join(' · ');
+  return '<details class="kb-evidence"><summary>'+esc(title)+'</summary><div>Vrstica '+esc(row.sourceLine)+' · '+esc(row.sourceText)+'</div>'+
+    (suggestions.length?'<div>Možnosti iz kataloga</div><ul>'+suggestions.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':'')+'</details>';
+ }
  function render(){
   const rows=api.items();
   const lineCount=rows.filter(row=>!isSection(row)).length;
@@ -164,7 +172,7 @@
    return `<tr class="document-item-row${missing?' price-missing':''}${suggested?' price-suggested':''}" data-item-index="${i}">
     <td class="col-drag" data-label="Premakni"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni postavko" title="Premakni postavko">⋮⋮</button></td>
     <td class="item-no" data-label="Zap.">${zap}</td>
-    <td class="item-name-cell" data-label="Postavka"><div class="name-line"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">${detail?'':`<button type="button" class="text-btn alt-link" data-add-description aria-label="Dodaj opis">+ Opis</button>`}${alts.add}</div><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea>${alts.chips?`<div class="alt-list">${alts.chips}</div>`:''}</td>
+    <td class="item-name-cell" data-label="Postavka"><div class="name-line"><input data-item-field="name" value="${esc(lineName(row))}" placeholder="Postavka" aria-label="Postavka" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">${detail?'':`<button type="button" class="text-btn alt-link" data-add-description aria-label="Dodaj opis">+ Opis</button>`}${alts.add}</div><textarea class="item-opis${detail?' has-text':''}" data-item-field="description" rows="1" placeholder="Opis" aria-label="Opis">${esc(detail)}</textarea>${alts.chips?`<div class="alt-list">${alts.chips}</div>`:''}${evidence(row)}</td>
     <td data-label="Količina"><input data-item-field="qty" inputmode="decimal" value="${row.qty??''}" aria-label="Količina"></td>
     <td data-label="EM"><input data-item-field="uom" value="${esc(row.uom||'')}" aria-label="Enota"></td>
     <td data-label="Cena"><input data-item-field="price" inputmode="decimal" value="${row.price??''}" placeholder="Cena" aria-label="Cena"></td>
@@ -310,6 +318,10 @@
   row.detail=row.description;row.catalogId=option.catalogId||'';
   row.uom=option.uom||row.uom||'kos';
   row.price=pick.price==null||pick.price===''?null:Number(pick.price);
+  if(row.sourceText){
+   delete row.learningRuleId;row.matchSource='company-catalog';row.suggestions=[];
+   row.priceSource=row.price==null?null:'company-catalog';
+  }
   row.priceSuggested=row.price!=null;
   row.priceConfirmed=false;
   row.vat=api.zeroVat?.()?0:(option.vat??row.vat);
@@ -452,7 +464,11 @@
    const alt=group.options[choice];
    const row=list[group.index]||{};
    if(isSection(row)) return;
-   list[group.index]={...row, name:alt.name, desc:alt.name, description:alt.description||'', qty:alt.qty, price:alt.price, discount:alt.discount};
+   const option=row.alternatives?.find(a=>a.id===alt.id)||row.alternatives?.[choice];
+   list[group.index]={...row, name:alt.name, desc:alt.name, description:alt.description||'', detail:alt.description||'', qty:alt.qty, price:alt.price, discount:alt.discount,
+    catalogId:option?.catalogId||'',refId:option?.refId||'',uom:option?.uom||row.uom,
+    matchSource:option?.matchSource||null,priceSource:option?.priceSource||null,
+    learningRuleId:option?.learningRuleId,suggestions:option?.suggestions||[]};
   });
   list.forEach(row=>{if(row) delete row.alternatives;});
   return list;
@@ -559,11 +575,22 @@
  function readItemField(el){
   const row=api.items()[Number(el.closest('[data-item-index]')?.dataset.itemIndex)];if(!row)return;
   const field=el.dataset.itemField;
+  const tr=el.closest('tr');
+  if(row.sourceText&&((field==='name'&&fold(el.value)!==fold(lineName(row)))||(field==='uom'&&fold(el.value)!==fold(row.uom)))){
+   if(row.priceSource==='company-catalog'){
+    row.price=null;row.priceSource=null;
+    const price=tr?.querySelector('[data-item-field="price"]');if(price)price.value='';
+   }
+   row.refKind='manual';row.refId='';row.catalogId='';row.matchSource=null;row.suggestions=[];
+   delete row.learningRuleId;
+  }
   if(field==='name'){const previous=lineName(row);row.name=el.value;row.desc=el.value;if(row.refId&&fold(el.value)!==fold(previous)){row.refKind='manual';row.refId='';}if(el===document.activeElement)openPicker(el, el.value, 'row', Number(el.closest('[data-item-index]').dataset.itemIndex));}
   else if(field==='description'){row.description=el.value;row.detail=el.value;el.classList.toggle('has-text',!!el.value);const line=el.closest('tr')?.querySelector('.name-line');let add=line?.querySelector('[data-add-description]');if(el.value){add?.remove();growOpis(el);}else{if(line&&!add){add=document.createElement('button');add.type='button';add.className='text-btn alt-link';add.setAttribute('data-add-description','');add.setAttribute('aria-label','Dodaj opis');add.textContent='+ Opis';line.insertBefore(add,line.querySelector('[data-add-alternative]'));}el.style.height='';}}
   else if(field==='uom')row.uom=el.value;
   else if(field==='vat')row.vat=parseAmount(el.value);
-  else{row[field]=parseAmount(el.value);if(field==='price'){row.priceSuggested=false;row.priceConfirmed=row[field]!=null;}}
+  else{row[field]=parseAmount(el.value);if(field==='price'){row.priceSuggested=false;row.priceConfirmed=row[field]!=null;if(row.sourceText)row.priceSource=row.priceConfirmed?'manual':null;}}
+  const proof=tr?.querySelector('.kb-evidence');
+  if(proof&&['name','uom','price'].includes(field))proof.outerHTML=evidence(row);
   el.closest('tr')?.classList.toggle('price-missing',row.price==null||row.price==='');
   paintAmounts();
   api.changed({rerender:false});
