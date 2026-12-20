@@ -3,6 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {isDeepStrictEqual}=require('node:util');
 const guard=require('../server/sandbox-guard.cjs');
+const company=require('../server/legal/company');
 const {putCollection,ensureSchema}=require('./sandbox-init.cjs');
 const fail=message=>{throw new Error(message);};
 const repo=fs.realpathSync(path.resolve(__dirname,'..'));
@@ -66,6 +67,7 @@ async function exportDatabase(db,target,sandbox){
 }
 async function recover({action,source,destination,checksum,env=process.env,Client}){
   if(!['backup','restore'].includes(action)||!source||!destination)fail('Uporaba: backup <vir> <nova mapa> ali restore <kopija> <nova mapa> <sha256>');
+  const scope=company.configuration(env);
   const sandbox=String(env.HT_SANDBOX).trim()==='true',pg=env.DATA_BACKEND==='postgres';
   if(sandbox)guard.assertInit(env);
   if(!['local-json','postgres'].includes(env.DATA_BACKEND)||pg&&!env.DATABASE_URL)fail('Izrecno nastavi vrsto shrambe.');
@@ -90,11 +92,14 @@ async function recover({action,source,destination,checksum,env=process.env,Clien
     if(backup){
       const files=await inventory(from,true);
       assertMarker(from,sandbox);
+      company.checkDirectory(from,scope,false);
+      if(pg)await company.checkDatabase(db,scope,false);
       fs.mkdirSync(root,{mode:0o700});
       copyFiles(from,root,files);
       check(await inventory(root),files);
       const collections=pg?await exportDatabase(db,root,sandbox):[];
       assertMarker(root,sandbox);
+      company.checkDirectory(root,scope,false);
       check(await inventory(from,true),files);
       manifest={version:1,sandbox,backend:env.DATA_BACKEND,at:new Date().toISOString(),collections,entries:await inventory(root)};
       const file=path.join(stage,'manifest.json');
@@ -109,6 +114,7 @@ async function recover({action,source,destination,checksum,env=process.env,Clien
       copyFiles(data,stage,manifest.entries);
       check(await inventory(stage),manifest.entries);
       assertMarker(stage,sandbox);
+      company.checkDirectory(stage,scope,false);
       if(pg){
         await ensureSchema(db);
         if((await db.query('SELECT 1 FROM ht_collections LIMIT 1')).rows.length)fail('Ciljna baza mora biti prazna.');

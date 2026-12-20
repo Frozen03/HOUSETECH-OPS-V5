@@ -716,7 +716,7 @@ function checkDocument(document, options) {
   const scope = resolveLegalScope(scopeInput);
   const jurisdictionCode = !detected.invalid && typeof scope.jurisdiction === 'string' && /^[A-Z]{2}$/.test(scope.jurisdiction)
     ? scope.jurisdiction
-    : detected.code;
+    : scope.supported?detected.code:scope.taxJurisdiction;
   const date = dateOf(input);
   const documentKind = kindOf(input);
 
@@ -901,6 +901,7 @@ function checkDocument(document, options) {
     });
   }
 
+  if(!scope.supported||jurisdictionCode!=='SI')clauseIds.clear();
   const legalClauses = Array.from(clauseIds).sort().map(copyClause).filter(Boolean);
   const legalText = legalClauses.map(clause => clause.clauseText).join('\n');
   const totals = computed ? {

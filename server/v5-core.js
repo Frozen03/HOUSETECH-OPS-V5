@@ -59,6 +59,8 @@ function composeQuote(rows,{includeLabour,recipes=[],catalog=[]}){
  return {items:result,questions,includeLabour};
 }
 function taxForLine(item,profile){
+ const company=require('./legal/company').current;
+ if(company&&(company.taxJurisdiction!=='SI'||company.currency!=='EUR'))return {vat:null,mode:'review',reason:'Podjetje nima potrjenega davčnega paketa.'};
  const supply=profile?.supplyType;
  // A selected overall supply classifies unclassified lines; individually classified
  // lines remain authoritative for genuinely mixed supplies.

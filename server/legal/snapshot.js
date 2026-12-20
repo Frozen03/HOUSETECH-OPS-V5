@@ -591,7 +591,12 @@ function getComplianceOverview() {
   }
   rules.sort((left, right) => compareText(left.id, right.id));
   pending.sort((left, right) => compareText(left.kind + ':' + (left.id || left.code), right.kind + ':' + (right.id || right.code)));
-  const knownPack = jurisdictions.some(row => Array.isArray(row.packs) && row.packs.indexOf(PACK_FILE) !== -1);
+  const deployment=require('./company').current;
+  if(deployment&&deployment.taxJurisdiction!=='SI'){
+    rules.length=0;
+    for(let i=pending.length-1;i>=0;i--)if(pending[i].kind==='rule')pending.splice(i,1);
+  }
+  const knownPack = rules.length>0&&jurisdictions.some(row => Array.isArray(row.packs) && row.packs.indexOf(PACK_FILE) !== -1);
   const packs = knownPack ? [{
     file: PACK_FILE,
     jurisdiction: 'SI',
@@ -602,7 +607,7 @@ function getComplianceOverview() {
   return deepFreeze({
     schemaVersion: SCHEMA_VERSION,
     approvalMode: 'git_only',
-    release: release.current,
+    release: knownPack?release.current:null,
     approverRoles: ['owner', 'ceo'],
     requires2FA: true,
     liveActivationAllowed: false,

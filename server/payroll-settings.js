@@ -774,7 +774,8 @@ function buildPreview({from, to, jobs, leaves, payroll, users}) {
   }
   const legalReview = payrollReview.reviewPayroll({
     kind: 'settlement',
-    jurisdiction: 'SI',
+    jurisdiction: require('./legal/company').current?.taxJurisdiction||'SI',
+    ...(require('./legal/company').current||{}),
     date: range.from, from: range.from, to: range.to,
     absences: reviewAbsences,
     benefits: reviewBenefits

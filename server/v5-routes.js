@@ -15,8 +15,8 @@ module.exports=function installV5(app,c){
  if(!space.referenceReviewVersion&&fs.existsSync(referenceReview)){space.referenceReview=JSON.parse(fs.readFileSync(referenceReview,'utf8')).items;space.referenceReviewVersion=5;c.writeJSON(file,space);}
  const save=()=>c.writeJSON(file,space),wrap=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){res.status(400).json({error:e.message});}};
  function legalCallOptions(body,profile){
-  const options={jurisdiction:'SI'};
-  for(const key of ['taxJurisdiction','currency','language','context'])if(Object.hasOwn(body||{},key))options[key]=body[key];
+  const options={jurisdiction:require('./legal/company').current?.taxJurisdiction||'SI'};
+  for(const key of ['companyId','taxJurisdiction','currency','language','context'])if(Object.hasOwn(body||{},key))options[key]=body[key];
   const country=profile&&typeof profile.country==='string'?profile.country:(body&&typeof body.country==='string'?body.country:'');
   if(country)options.jurisdiction=country;
   if(Object.hasOwn(body||{},'jurisdiction'))options.jurisdiction=country&&country!==body.jurisdiction?'XX':body.jurisdiction;
@@ -59,6 +59,7 @@ module.exports=function installV5(app,c){
   await c.drive.personal.complete({state:String(req.query.state||''),code:typeof req.query.code==='string'?req.query.code:'',cookieState:cookie});res.redirect('/Finance.html?onedrive=connected');
  }));
  router.use(c.auth,c.finance);
+ router.use(['/tax-preview','/document-check','/document-issue','/payroll-review','/payroll-issue','/document-plan','/quote-document'],require('./legal/company').scopeRequest);
  router.post('/onedrive/connect',wrap(async(req,res)=>{
   if(!req.user.roles.some(r=>['Owner','CEO'].includes(r)))return res.sendStatus(403);
   const result=c.drive.personal.begin();res.cookie('ht_onedrive_state',result.state,{path:'/finance/onedrive',httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',maxAge:600000});res.set('Cache-Control','no-store');res.json({url:result.url});
@@ -181,7 +182,8 @@ module.exports=function installV5(app,c){
  }));
  router.post('/tax-preview',wrap(async(req,res)=>{
   const profile=req.body.taxProfile||{};
-  const items=core.evaluateTax(req.body.items||[],profile);
+  const scope=require('./legal/registry').resolveLegalScope(legalCallOptions(req.body,profile));
+  const items=scope.ok?core.evaluateTax(req.body.items||[],profile):(req.body.items||[]).map(row=>({...row,vat:null,tax:{vat:null,mode:'review',reason:'Za izbrano pristojnost ali valuto ni potrjene stopnje.'}}));
   res.json({items,legalAdvisory:safeLegal(legalKind(profile),req.body,profile),documentCheck:safeDocumentCheck(previewDocument(req.body,items,profile))});
  }));
  router.post('/document-check',wrap(async(req,res)=>{
@@ -287,6 +289,7 @@ module.exports=function installV5(app,c){
   const issuedOn=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const project=c.projects().find(p=>p.id===projectId),doc={id:crypto.randomUUID(),type,status:'Osnutek',no:'',date:issuedOn,customer:{...customer},projectId,project:project?.name||'',items:rows,totals,sourceKey,taxProfile,
    taxReview:evaluated.some(i=>i.tax.vat==null),vatMode:'mixed',ddvClause:core.taxClause(rows.map(i=>({...i,vat:i.tax.vat??0}))),settingsSnapshot:c.settings(),createdBy:req.user.email,ts:Date.now(),...(type==='advance'?{paidDate:issuedOn}:{})};
+  Object.assign(doc,require('./legal/company').applyScope(doc));
   await c.addDoc(doc);return doc;
  }
  router.post('/pzi/:id/document',wrap(async(req,res)=>{

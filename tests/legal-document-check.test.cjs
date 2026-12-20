@@ -337,7 +337,8 @@ test('foreign jurisdictions and statutory interest fail closed without invented 
     assertClosed(foreign);
     assert.ok(codes(foreign).includes('foreign-jurisdiction'));
     assert.ok(codes(foreign).includes('unsupported-jurisdiction'));
-    assert.equal(foreign.legalText, clause('SI-cross-border-draft-2026'));
+    assert.equal(foreign.legalText, '');
+    assert.deepEqual(foreign.legalClauses, []);
     assert.equal(foreign.legalText.includes(jurisdiction), false);
     assert.equal(foreign.advisory.canIssue, false);
   }

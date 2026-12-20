@@ -3,6 +3,7 @@
 // Render starts the new instance before SIGTERM reaches the old one. The new instance waits and
 // takes the lock only from an idle housetech-v5-writer session. A ready instance never steals it back.
 const fs=require('fs'),path=require('path'),{AsyncLocalStorage}=require('async_hooks');
+const companyScope=require('./legal/company');
 const context=new AsyncLocalStorage();
 let client,ClientCtor,root,failed=null,startup=new Map(),ready=false,dead=false,opening=null,inSession=false,superseded=false;
 const LOCK_KEY=725005001,WRITER_APP_NAME='housetech-v5-writer';
@@ -64,6 +65,7 @@ async function takeoverIdleHolder(created){
   const pid=idleWriterPid(row);
   if(pid==null||seen.has(pid))continue;
   seen.add(pid);
+  await companyScope.checkDatabase(created,companyScope.current,false);
   await created.query('SELECT pg_terminate_backend($1)',[pid]);
  }
 }
@@ -93,10 +95,12 @@ async function openSession({allowTakeover=false}={}){
   if(marker.rows[0]?.payload!==true)throw new Error('Manjka oznaka sandbox v bazi.');
  }
 
+  const initial=!ready&&process.env.DATABASE_IMPORT_LOCAL==='true';
   if(!await acquireLock(created,allowTakeover===true)){
    if(ready)superseded=true;
    throw singleWriterError();
   }
+  await companyScope.checkDatabase(created,companyScope.current,initial);
   dead=false;
  }catch(e){if(client===created){client=null;dead=true;}try{await created.end();}catch(_){}throw e;}
 }
@@ -125,7 +129,7 @@ async function withSession(fn){
  throw last;
 }
 async function connect(dataRoot,options={}){
- root=path.resolve(dataRoot);if(!active())return;
+ root=path.resolve(dataRoot);companyScope.checkDirectory(root);if(!active())return;
  const guard=require('./sandbox-guard.cjs');
  const sandbox=String(process.env.HT_SANDBOX).trim()==='true';
  if(sandbox)guard.assertInit(process.env);

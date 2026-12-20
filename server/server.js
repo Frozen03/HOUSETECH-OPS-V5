@@ -32,6 +32,8 @@ app.use(durable.middleware);
 // ---- config ----
 const PORT = process.env.PORT || 8787;
 const PRODUCTION=process.env.NODE_ENV==='production';
+const companyScope=require('./legal/company');
+const tokenScope=companyScope.current?{audience:'company:'+companyScope.current.companyId}:{};
 const JWT_SECRET = process.env.JWT_SECRET || "dev-secret";
 const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
 const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
@@ -65,7 +67,7 @@ app.use((req,res,next)=>{
     const hdr=req.headers.authorization||'';
     const token=hdr.startsWith('Bearer ')?hdr.slice(7):cookieToken(req,'housetech_session');
     if(!token) return next();
-    const payload=jwt.verify(token,JWT_SECRET,{algorithms:['HS256']});
+    const payload=jwt.verify(token,JWT_SECRET,{...tokenScope,algorithms:['HS256']});
     const current=users[payload.sub];
     if(!current||current.disabled||(payload.scope&&payload.scope!=='access')||(payload.ver||0)!==(current.authVersion||0)) return next();
     const user={email:payload.sub,roles:testRole.effective(current,payload.testRole)};
@@ -86,6 +88,7 @@ app.use('/workplan/month',(req,res,next)=>{const start=req.query.start||req.body
 const DATA_DIR = process.env.DATA_DIR || path.resolve(__dirname, "./data");
 const WEB_DIR  = process.env.WEB_DIR  || path.resolve(__dirname, "../web");
 
+companyScope.checkDirectory(DATA_DIR);
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(path.join(DATA_DIR, "uploads"), { recursive: true });
 // Sandbox is decided only from the environment and the data-store marker.
@@ -156,7 +159,7 @@ if (!GOOGLE_CLIENT_ID) console.warn("âš ď¸Ź GOOGLE_CLIENT_ID manjka â€�
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
 // ---- JWT/helperji ----
-function signJWT(email, roles) { return jwt.sign({ sub: email, roles: roles || [],scope:'access',ver:users[email]?.authVersion||0 }, JWT_SECRET, { expiresIn: "12h",algorithm:'HS256' }); }
+function signJWT(email, roles) { return jwt.sign({ sub: email, roles: roles || [],scope:'access',ver:users[email]?.authVersion||0 }, JWT_SECRET, { ...tokenScope, expiresIn: "12h",algorithm:'HS256' }); }
 function cookieToken(req,name){const part=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));return part?decodeURIComponent(part.slice(name.length+1)):null;}
 function setSessionCookie(res,token){res.cookie('housetech_session',token,{httpOnly:true,secure:PRODUCTION,sameSite:'lax',maxAge:12*60*60*1000,path:'/'});}
 require('./sandbox-auth.cjs').mount(app,{
@@ -234,7 +237,7 @@ function authRequired(req, res, next) {
     const hdr = req.headers.authorization || "";
     const token = hdr.startsWith("Bearer ") ? hdr.slice(7) : cookieToken(req,'housetech_session');
     if (!token) return res.status(401).json({ error: "AUTH_REQUIRED" });
-    const payload = jwt.verify(token, JWT_SECRET,{algorithms:['HS256']});
+    const payload = jwt.verify(token, JWT_SECRET,{...tokenScope,algorithms:['HS256']});
     const current=users[payload.sub];
     if(!current||current.disabled|| (payload.scope&&payload.scope!=='access') || (payload.ver||0)!==(current.authVersion||0))return res.status(401).json({error:'AUTH_REQUIRED'});
     req.user = { email: payload.sub, roles: testRole.effective(current,payload.testRole) };
@@ -577,13 +580,13 @@ function verifyTotp(secretB32, token, windowSteps=1){
   return false;
 }
 function signFinanceToken(email){
-  return jwt.sign({ sub: email, scope: "finance",ver:users[email]?.authVersion||0 }, JWT_SECRET, { expiresIn: "30m",algorithm:'HS256' });
+  return jwt.sign({ sub: email, scope: "finance",ver:users[email]?.authVersion||0 }, JWT_SECRET, { ...tokenScope, expiresIn: "30m",algorithm:'HS256' });
 }
 function finance2faRequired(req,res,next){
   try{
     const fin = req.headers["x-finance-token"]||cookieToken(req,'housetech_finance');
     if(!fin) return res.status(401).json({ error: "Finance 2FA ni potrjen (manjka X-Finance-Token)" });
-    const p = jwt.verify(String(fin), JWT_SECRET);
+    const p = jwt.verify(String(fin), JWT_SECRET,{...tokenScope,algorithms:['HS256']});
     if(p.scope !== "finance") return res.status(401).json({ error: "Neveljaven finance token" });
     if(p.sub !== req.user.email) return res.status(401).json({ error: "Finance token ni za tega uporabnika" });
     if((p.ver||0)!==(users[p.sub]?.authVersion||0))return res.status(401).json({error:'FINANCE_2FA_REQUIRED'});
@@ -600,7 +603,7 @@ app.get("/auth/2fa/status", authRequired, (req,res)=>{
   try{
     const fin = req.headers["x-finance-token"]||cookieToken(req,'housetech_finance');
     if(fin){
-      const p = jwt.verify(String(fin), JWT_SECRET);
+      const p = jwt.verify(String(fin), JWT_SECRET,{...tokenScope,algorithms:['HS256']});
       verified = (p.scope==="finance" && p.sub===req.user.email&&(p.ver||0)===(u.authVersion||0));
     }
   }catch{}
@@ -702,7 +705,7 @@ app.post('/auth/test-role',authRequired,(req,res)=>{
   const role=req.body.role;
   const chosen=testRole.canonical(role);
   if(role!==null&&!testRole.roles.includes(chosen))return res.status(400).json({error:'Neveljavna testna vloga.'});
-  const token=jwt.sign({sub:req.user.email,scope:'access',ver:current.authVersion||0,...(chosen?{testRole:chosen}:{})},JWT_SECRET,{expiresIn:'12h',algorithm:'HS256'});
+  const token=jwt.sign({sub:req.user.email,scope:'access',ver:current.authVersion||0,...(chosen?{testRole:chosen}:{})},JWT_SECRET,{...tokenScope,expiresIn:'12h',algorithm:'HS256'});
   req.user.roles=testRole.effective(current,chosen);req.testRole=chosen;
   setSessionCookie(res,token);res.json({access_token:token,user:sessionUser(req)});
 });
@@ -3393,7 +3396,19 @@ app.delete('/finance/docs/:id', authRequired, financeAccess, (req,res,next)=>wit
 }).catch(next));
 app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanceWrite(async()=>{
   if(!Array.isArray(req.body)) return res.status(400).json({error:'Pričakovan seznam dokumentov.'});
+  if(req.body.some(d=>!d||typeof d!=='object'||Array.isArray(d)))return res.status(400).json({error:'Neveljaven dokument.'});
   const incoming = normalizeFinanceDocs(req.body);
+  for(const d of incoming){
+    const old=finDocs.find(x=>x.id===d.id);
+    try{
+      const trusted=companyScope.applyScope(d);
+      if(!old||finDocDraft(old))Object.assign(d,trusted);
+    }catch(error){return res.status(403).json({error:error.message});}
+    if(companyScope.current&&(!old||finDocDraft(old))&&!finDocDraft(d)&&!d.external&&
+       (companyScope.current.taxJurisdiction!=='SI'||d.currency!=='EUR')){
+      return res.status(400).json({error:'LEGAL_BLOCKED',documentCheck:documentCheck.checkDocument(d)});
+    }
+  }
   if(new Set(incoming.map(d=>d.id)).size!==incoming.length)return res.status(400).json({error:'Podvojeni ID dokumenta.'});
   if(finDocs.some(old=>!incoming.some(d=>d.id===old.id)))return res.status(400).json({error:'Seznam dokumentov se je spremenil. Osveži Finance pred shranjevanjem.'});
   const lockedFiscal=old=>old&&!finDocDraft(old)&&(['invoice','credit','advance'].includes(normalizeFinDocType(old.type))||documentCheck.isImmutableDocument(old));
@@ -3775,14 +3790,14 @@ try { workSettlements=fs.existsSync(settlementFile)?JSON.parse(fs.readFileSync(s
 catch(e){throw new Error('Obračunov ni mogoče prebrati: '+e.message);}
 app.get('/finance/work-settlements/options',authRequired,financeAccess,(req,res)=>res.json(settlementOptions(jobs,projects,users)));
 app.get('/finance/work-settlements',authRequired,financeAccess,(req,res)=>res.json(workSettlements.map(({id,number,title,from,to,totals,createdAt})=>({id,number,title,from,to,totals,createdAt})).reverse()));
-app.post('/finance/work-settlements/preview',authRequired,financeAccess,(req,res)=>{
+app.post('/finance/work-settlements/preview',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
   try {
     const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
     res.json(Object.assign({}, reviewed.report, {payrollReview:reviewed.review}));
   }
   catch(e){res.status(400).json({error:e.message});}
 });
-app.post('/finance/work-settlements',authRequired,financeAccess,async(req,res)=>{
+app.post('/finance/work-settlements',authRequired,financeAccess,companyScope.scopeRequest,async(req,res)=>{
   try {
     const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
     const report=reviewed.report, payrollLegal=reviewed.review;
@@ -3799,11 +3814,11 @@ app.post('/finance/work-settlements',authRequired,financeAccess,async(req,res)=>
     });
   }catch(e){res.status(400).json({error:e.message});}
 });
-app.post('/finance/payroll/review',authRequired,financeAccess,(req,res)=>{
+app.post('/finance/payroll/review',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
   const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
   res.json(payrollReview.reviewPayroll(body));
 });
-app.post('/finance/payroll/issue',authRequired,financeAccess,(req,res)=>{
+app.post('/finance/payroll/issue',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
   const decision=payrollReview.payrollIssueDecision(req.body);
   res.status(decision.status).json(decision.body);
 });

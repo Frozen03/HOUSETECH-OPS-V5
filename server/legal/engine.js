@@ -340,6 +340,7 @@ function evaluateTaxRule(input) {
   }
 
   const documentIssues = [];
+  if (scope.blockers.includes('invalid-language')) pushIssue(documentIssues, 'invalid-language');
   if (!release.current.matchesPin) pushIssue(documentIssues, 'unreviewed-ruleset');
   if (scope.blockers.indexOf('non-eur-currency-unverified') !== -1) pushIssue(documentIssues, 'non-eur-currency-unverified');
   if (isPlain(context) && hasOwn(context, 'customerCountry') && own(context, 'customerCountry') !== 'SI') {

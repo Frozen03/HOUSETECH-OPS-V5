@@ -574,6 +574,7 @@ function reviewPayroll(input) {
   if (!jurisdiction || jurisdiction.supported !== true || jurisdiction.code !== 'SI' || scope.supported !== true || scope.jurisdiction !== 'SI') {
     pushCode(blockers, blockerSeen, 'jurisdiction-unapproved', blocker);
   }
+  if(scope.blockers.includes('invalid-language'))pushCode(blockers,blockerSeen,'jurisdiction-unapproved',blocker);
   if (scope.blockers.indexOf('non-eur-currency-unverified') !== -1) {
     pushCode(blockers, blockerSeen, 'non-eur-currency-unverified', blocker);
   }

@@ -592,9 +592,13 @@ function loadDeclaredPack(meta) {
     return failPack(code, 'unsupported-jurisdiction');
   }
   const packFile = Object.hasOwn(meta, 'packFile') ? meta.packFile : null;
-  if (typeof packFile !== 'string') return failPack(meta.code, 'unsupported-jurisdiction');
+  const declared=FILE_JURISDICTIONS.get(meta.code);
+  if (!declared?.supported || declared.status!=='active' || declared.packFile!==packFile || typeof packFile !== 'string')
+    return failPack(meta.code,'unsupported-jurisdiction');
   const read = readPackFile(packFile);
-  if (!read.ok) return failPack(meta.code, 'unsupported-jurisdiction');
+  if (!read.ok || !read.pack.length || read.pack.some(row=>row?.jurisdiction!==meta.code&&row?.jurisdiction!=='EU'))
+    return failPack(meta.code,'unsupported-jurisdiction');
+  try{createRegistry(read.pack,jurisdictionsFile);}catch{return failPack(meta.code,'invalid-pack');}
   return deepFreeze({
     ok: true,
     supported: true,
@@ -681,10 +685,19 @@ function resolveLegalScope(input) {
     : null;
   const profile = lookupProfile(readPresent(source, 'companyProfiles').present ? readPresent(source, 'companyProfiles').value : undefined, companyId);
   const taxChoice = chooseCode(readPresent(source, 'taxJurisdiction'), readPresent(source, 'jurisdiction'));
-  let chosen = taxChoice;
-  if (!taxChoice.conflict && taxChoice.code === undefined && profile) {
-    chosen = chooseCode(readPresent(profile, 'taxJurisdiction'), readPresent(profile, 'jurisdiction'));
-  }
+  const deployment=require('./company').current;
+  const profilesField=readPresent(source,'companyProfiles');
+  const profileChoice=profile?chooseCode(readPresent(profile,'taxJurisdiction'),readPresent(profile,'jurisdiction')):null;
+  const hasProfileMap=profilesField.present && profilesField.value!==undefined;
+  const invalidCompany=companyField.present&&companyField.value!==undefined&&(!companyId||BLOCKED_KEYS.has(companyId));
+  const conflict=invalidCompany || hasProfileMap&&!profile || profileChoice?.conflict ||
+    (profileChoice && (profileChoice.code==null || taxChoice.code!==undefined&&taxChoice.code!==profileChoice.code)) ||
+    (deployment && (companyId!==null&&companyId!==deployment.companyId ||
+      taxChoice.code!==undefined&&taxChoice.code!==deployment.taxJurisdiction ||
+      profileChoice&&profileChoice.code!==deployment.taxJurisdiction));
+  let chosen=taxChoice.code===undefined&&profileChoice?profileChoice:taxChoice;
+  if(deployment&&chosen.code===undefined)chosen={code:deployment.taxJurisdiction,conflict:false};
+  if(conflict)chosen={code:null,conflict:true};
   const code = chosen.conflict ? null : (chosen.code === undefined ? null : chosen.code);
   const meta = code && FILE_JURISDICTIONS.has(code) ? FILE_JURISDICTIONS.get(code) : null;
   let supported = !chosen.conflict && meta !== null && meta.supported === true && meta.status === 'active';
@@ -694,19 +707,21 @@ function resolveLegalScope(input) {
   const currencyProvided = currencySource.present === true;
   let currency = null;
   if (!currencyProvided) {
-    currency = meta && typeof meta.defaultCurrency === 'string' ? meta.defaultCurrency : null;
+    currency = deployment?.currency??meta?.defaultCurrency??null;
   } else if (typeof currencySource.value === 'string' && /^[A-Z]{3}$/.test(currencySource.value)) {
     currency = currencySource.value;
   }
   const nativeCurrency = meta && typeof meta.defaultCurrency === 'string' ? meta.defaultCurrency : null;
-  const currencyBlocked = currencyProvided && currency !== nativeCurrency;
+  const currencyBlocked = currencyProvided && currency !== nativeCurrency ||
+    (profile&&readPresent(profile,'currency').present&&profile.currency!==nativeCurrency) ||
+    !!(deployment&&deployment.currency!==nativeCurrency);
   const languageField = readPresent(source, 'language');
   const profileLanguage = !languageField.present && profile ? readPresent(profile, 'language') : {present: false};
   const languageSource = languageField.present ? languageField : profileLanguage;
   const languageProvided = languageSource.present === true;
   let language = null;
   if (!languageProvided) {
-    language = meta && typeof meta.defaultLanguage === 'string' ? meta.defaultLanguage : null;
+    language = deployment?.language??meta?.defaultLanguage??null;
   } else if (typeof languageSource.value === 'string' && /^[a-z]{2}$/.test(languageSource.value)) {
     language = languageSource.value;
   }
@@ -728,11 +743,12 @@ function resolveLegalScope(input) {
   const blockers = [];
   if (!supported) blockers.push('unsupported-jurisdiction');
   if (currencyBlocked && supported) blockers.push('non-eur-currency-unverified');
-  const ok = supported && !currencyBlocked;
+  if(languageProvided&&language===null)blockers.push('invalid-language');
+  const ok = supported && !currencyBlocked && blockers.length===0;
   return deepFreeze({
     ok,
     supported,
-    companyId,
+    companyId:deployment?.companyId??companyId,
     jurisdiction: code,
     taxJurisdiction: code,
     currency,
@@ -747,7 +763,7 @@ function resolveLegalScope(input) {
     rules,
     canIssue: ok,
     requiresReview: !ok,
-    reason: !supported ? 'unsupported-jurisdiction' : (currencyBlocked ? 'non-eur-currency-unverified' : null),
+    reason: blockers[0]||null,
     blockers
   });
 }

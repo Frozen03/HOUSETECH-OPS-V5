@@ -154,6 +154,8 @@ describe('INFRA-LOCK1 advisory lock handoff',{concurrency:1},()=>{
    }
   }});
   t.after(async()=>{await storage.close();await db.close();restoreEnv(saved);fs.rmSync(dir,{recursive:true,force:true});});
+  // Measure the lock timeout separately from WebAssembly startup.
+  await db.waitReady;
   const started=Date.now();
   await assert.rejects(()=>storage.connect(dir,{Client,lockWaitMs:180,takeoverDelayMs:30,pollMs:20}),error=>{
    assert.equal(error.singleWriter,true);
@@ -210,6 +212,8 @@ describe('INFRA-LOCK1 advisory lock handoff',{concurrency:1},()=>{
    if(text.includes('pg_locks')){inspected.push(text);return {rows:[{pid:4242,state:'idle',application_name:'housetech-v5-writer'}]};}
   }});
   t.after(async()=>{await storage.close();await db.close();restoreEnv(saved);fs.rmSync(dir,{recursive:true,force:true});});
+  // Measure the lock timeout separately from WebAssembly startup.
+  await db.waitReady;
   const started=Date.now();
   await assert.rejects(()=>storage.connect(dir,{Client,allowTakeover:false,lockWaitMs:5000,takeoverDelayMs:0,pollMs:20}),error=>error.singleWriter===true);
   assert.ok(Date.now()-started<1000);

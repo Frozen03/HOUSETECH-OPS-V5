@@ -472,7 +472,7 @@ function searchOfficialSources(input) {
     }
     if (!TOPIC_FILTERS.has(topic)) return deepFreeze([closedHit('Nepodprta tema. Tema ni v lokalnem uradnem seznamu SI-2026.')]);
   }
-  if (jurisdiction !== undefined || hasOwn(input, 'taxJurisdiction') || hasOwn(input, 'companyId') || hasOwn(input, 'companyProfiles')) {
+  if (require('./company').current || jurisdiction !== undefined || hasOwn(input, 'taxJurisdiction') || hasOwn(input, 'companyId') || hasOwn(input, 'companyProfiles')) {
     const scopeInput = {};
     if (jurisdiction !== undefined) scopeInput.jurisdiction = jurisdiction;
     if (hasOwn(input, 'taxJurisdiction')) scopeInput.taxJurisdiction = own(input, 'taxJurisdiction');
