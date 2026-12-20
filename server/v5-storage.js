@@ -87,6 +87,12 @@ async function openSession({allowTakeover=false}={}){
  bindClient(created);client=created;
  try{
   await created.connect();
+ // A stale local marker must never enable sandbox access to another database.
+ if(String(process.env.HT_SANDBOX).trim()==='true'){
+  const marker=await created.query("SELECT payload FROM ht_records WHERE collection=$1 AND id='sandbox'",[require('./sandbox-guard.cjs').MARKER]);
+  if(marker.rows[0]?.payload!==true)throw new Error('Manjka oznaka sandbox v bazi.');
+ }
+
   if(!await acquireLock(created,allowTakeover===true)){
    if(ready)superseded=true;
    throw singleWriterError();
@@ -120,6 +126,9 @@ async function withSession(fn){
 }
 async function connect(dataRoot,options={}){
  root=path.resolve(dataRoot);if(!active())return;
+ const guard=require('./sandbox-guard.cjs');
+ const sandbox=String(process.env.HT_SANDBOX).trim()==='true';
+ if(sandbox)guard.assertInit(process.env);
  if(!process.env.DATABASE_URL)throw new Error('Za PostgreSQL manjka DATABASE_URL.');
  if(new URL(process.env.DATABASE_URL).hostname.includes('-pooler'))throw new Error('Za izključni zapis V5 uporabi neposredni Neon naslov brez -pooler.');
  ClientCtor=options.Client||require('pg').Client;
