@@ -1318,3 +1318,27 @@ test('LEG-03 eligibility checks remain independent of amount, tax mechanism and 
   review({documentKind:'credit_note',context:{originalDocNumber:'D',originalRuleVersion:'unknown'}},'credit-note-original');
   assert.equal(engine.calculateVat(-25,2200).vatCents,-6);
 });
+
+test('LEG-09 independent cent grid covers opposite entries, grouping and reverse-charge separation', () => {
+  for (const [regime,rateBps] of [['STANDARD',2200],['REDUCED_95',950],['REDUCED_5',500],['REVERSE_CHARGE_76A',2200],['REVERSE_CHARGE_76A',950]]) {
+    for(let n=-501;n<=501;n++){
+      const expectedTax=Math.trunc((Math.abs(n)*rateBps+5000)/10000)*(n<0?-1:1)||0;
+      const lines=[{regime,rateBps,netCents:10000},{regime,rateBps,netCents:n-10000}];
+      const totals=engine.calculateGroupedTotals(lines);
+      const reverse=regime==='REVERSE_CHARGE_76A';
+      assert.equal(totals.netCents,n);
+      assert.equal(totals.vatCents,reverse?0:expectedTax);
+      assert.equal(totals.informativeVatCents,reverse?expectedTax:0);
+      assert.equal(totals.grossCents,n+totals.vatCents);
+      assert.equal(totals.buckets.length,1);
+    }
+  }
+});
+
+test('LEG-09 only the covered year can authorize SI invoices, including the final day',()=>{
+  const base={jurisdiction:'SI',documentKind:'invoice',regime:'STANDARD',rateBps:2200,netCents:25};
+  for(const [date,allowed] of [['2025-12-31',false],['2026-01-01',true],['2026-02-29',false],['2026-12-31',true],['2027-01-01',false]]){
+    assert.equal(engine.evaluateTaxRule({...base,date}).canIssue,allowed,date);
+  }
+  assert.equal(engine.evaluateTaxRule({...base,documentKind:'advance',date:'2026-01-01',context:{paymentReceivedDate:'2025-12-31'}}).canIssue,false);
+});
