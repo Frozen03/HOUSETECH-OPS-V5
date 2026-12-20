@@ -12,8 +12,29 @@ function text(value,max){
  if(typeof value!=='string'||value.length>max)throw new Error('Vhodno besedilo ni veljavno ali je predolgo.');
  return value;
 }
+function proposal(kind,source,issues=[]){
+ if(!kind||!source||!Array.isArray(issues))throw new Error('Analiza potrebuje vrsto in vir.');
+ return {schemaVersion:VERSION,kind,provider:'local-rules',source,knowledge:knowledge.sources,
+  stage:'review',requiresReview:true,requiresConfirmation:true,issues};
+}
 function envelope(kind,result,source){
- return {result,analysis:{schemaVersion:VERSION,kind,provider:'local-rules',source,knowledge:knowledge.sources,requiresReview:true,requiresConfirmation:true}};
+ return {result,analysis:proposal(kind,source)};
+}
+function failure(error,code='REVIEW_FAILED'){
+ const message=error.message||'Pregleda ni mogoče dokončati.';
+ return {error:message,message,code,issues:Array.isArray(error.issues)?error.issues:[{field:'',severity:'error',message}]};
+}
+function confirm(body,message){
+ if(body?.confirmed!==true)throw Object.assign(new Error(message||'Potrdi pregled.'),{
+  issues:[{field:'confirmed',severity:'error',message:message||'Potrdi pregled.'}]
+ });
+}
+function importReview(batch){
+ const issues=(batch.errors||[]).map(e=>({field:'file',source:e.file,message:e.error,severity:'error'}));
+ const open=batch.rows.filter(r=>!r.applied&&!r.rejected&&(!r.duplicate||batch.purpose==='issued-documents'));
+ const info=proposal(batch.purpose,batch.sourceType|| (batch.rows.some(r=>r.remote)?'onedrive':'uploaded-files'),issues);
+ if(!open.length)Object.assign(info,{stage:batch.rows.length?'closed':'failed',requiresReview:false,requiresConfirmation:false});
+ return info;
 }
 function createEngine(adapters={}){
  // Injectable adapters are for local testing, not supplied by HTTP clients.
@@ -64,4 +85,4 @@ function createEngine(adapters={}){
  return Object.freeze({analyze});
 }
 const engine=createEngine();
-module.exports={VERSION,createEngine,analyze:engine.analyze};
+module.exports={VERSION,proposal,failure,confirm,importReview,createEngine,analyze:engine.analyze};

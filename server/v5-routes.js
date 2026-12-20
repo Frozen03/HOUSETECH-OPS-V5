@@ -26,7 +26,7 @@ module.exports=function installV5(app,c){
  }
  const referenceReview=path.join(__dirname,'seeds','catalog-review-v5.json');
  if(!company&&!space.referenceReviewVersion&&fs.existsSync(referenceReview)){space.referenceReview=JSON.parse(fs.readFileSync(referenceReview,'utf8')).items;space.referenceReviewVersion=5;c.writeJSON(file,space);}
- const save=()=>c.writeJSON(file,space),wrap=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){res.status(400).json({error:e.message});}};
+ const save=()=>c.writeJSON(file,space),wrap=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){res.status(400).json(intelligence.failure(e));}};
  function legalCallOptions(body,profile){
   const options={jurisdiction:require('./legal/company').current?.taxJurisdiction||'SI'};
   for(const key of ['companyId','taxJurisdiction','currency','language','context'])if(Object.hasOwn(body||{},key))options[key]=body[key];
@@ -253,7 +253,7 @@ module.exports=function installV5(app,c){
   const proposal=intelligence.analyze('catalog-review',{rows:req.body.items||[]},analysisScope());const {proposals}=proposal.result;space.catalogReviews.push({id:crypto.randomUUID(),at:Date.now(),by:req.user.email,proposals});save();res.json({proposals,analysis:proposal.analysis});
  }));
  router.post('/catalog/apply',wrap(async(req,res)=>{
-  if(req.body.confirmed!==true)throw new Error('Potrdi pregled cenika.');
+  intelligence.confirm(req.body,'Potrdi pregled cenika.');
   const items=req.body.items||[];if(!Array.isArray(items))throw new Error('Neveljaven seznam postavk.');
   const selected=knowledge.create(analysisScope()).publication(items.filter(i=>i?.selected===true));const result=c.applyCatalog(selected,req.user.email);const gone=new Set(selected.map(i=>i.id).filter(Boolean));space.referenceReview=(space.referenceReview||[]).filter(row=>{if(row.id&&gone.has(row.id))return false;return !selected.some(i=>!i.id&&i.name===row.name&&i.uom===row.uom&&String(i.sourceRow)===String(row.sourceRow));});save();res.json({...result,referenceReview:space.referenceReview});
  }));
@@ -332,7 +332,7 @@ module.exports=function installV5(app,c){
   if(!items.length)throw new Error('Ni preostalih potrjenih količin za dokument.');
   res.json(await createDocument({...req.body,type,items,projectId:pzi.projectId,sourceKey:`pzi:${pzi.id}:${type}:${crypto.createHash('sha256').update(JSON.stringify(items.map(i=>[i.id,i.qty,i.price]))).digest('hex')}`},req));
  }));
- router.post('/quote-document',wrap(async(req,res)=>{if(req.body.confirmed!==true)throw new Error('Potrdi pregled postavk.');res.json(await createDocument({...req.body,items:core.cleanItems(req.body.items),sourceKey:req.body.requestId?'quote:'+req.body.requestId:undefined},req));}));
+ router.post('/quote-document',wrap(async(req,res)=>{intelligence.confirm(req.body,'Potrdi pregled postavk.');res.json(await createDocument({...req.body,items:core.cleanItems(req.body.items),sourceKey:req.body.requestId?'quote:'+req.body.requestId:undefined},req));}));
  router.post('/settlement/:id/document',wrap(async(req,res)=>{
   const report=c.settlements().find(s=>s.id===req.params.id);if(!report||report.kind!=='projects')throw new Error('Izberi obračun projekta.');
   const projectIds=new Set([...report.work,...report.material].map(r=>r.projectId));if(projectIds.size!==1)throw new Error('Za račun pripravi obračun enega projekta.');
