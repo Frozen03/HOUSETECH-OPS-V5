@@ -445,3 +445,21 @@ test('F6-01 • history and originals enforce finance roles and workspace bounda
     if(allowed)assert.equal((await client.post('/finance/v5/imports/apply',{data:{companyId:'other'}})).status(),403);
   }
 });
+
+test('F6-04 • confirm one UBL receipt once, inspect original and retry as two reviewers',async t=>{
+ const owner=await session(t,'owner'),accountant=await session(t,'accountant'),worker=await session(t,'worker');
+ const content=Buffer.from('<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"><ID>EX-2026/01</ID><IssueDate>2026-03-01</IssueDate><DocumentCurrencyCode>EUR</DocumentCurrencyCode>'+
+  '<AccountingSupplierParty><Party><PartyName><Name>Vendor</Name></PartyName></Party></AccountingSupplierParty>'+
+  '<LegalMonetaryTotal><TaxExclusiveAmount>50</TaxExclusiveAmount><TaxInclusiveAmount>61</TaxInclusiveAmount></LegalMonetaryTotal>'+
+  '<TaxTotal><TaxAmount>11</TaxAmount></TaxTotal></Invoice>');
+ const upload=async()=>await (await owner.post('/finance/v5/imports/local',{multipart:{purpose:'received',file:{name:'example.xml',mimeType:'application/xml',buffer:content}}})).json();
+ const batch=await upload(),data={batchId:batch.id,selectedIds:[batch.rows[0].id],confirmed:true};
+ const apply=async client=>await (await client.post('/finance/v5/imports/apply',{data})).json();
+ const result=await Promise.all([apply(owner),apply(accountant)]);
+ assert.deepEqual(result.map(r=>r.added).sort(),[0,1],JSON.stringify(result.map(r=>r.error)));
+ assert.equal((await upload()).rows[0].duplicate,true);
+ const invoices=(await (await owner.get('/finance/received')).json()).filter(r=>r.no==='EX-2026/01');
+ assert.equal(invoices.length,1);assert.equal(invoices[0].status,'Za pregled');
+ assert.deepEqual(await (await accountant.get(invoices[0].sourceFile)).body(),content);
+ assert.equal((await worker.get(invoices[0].sourceFile)).status(),403);
+});

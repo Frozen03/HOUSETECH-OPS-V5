@@ -54,3 +54,15 @@ test('F6-03 a scanned invoice takes only the local OCR path when Tesseract is av
  const make=await fixture(t),row=await invoices.analyze(await make('scan.pdf',await pdf.save()));
  assert.equal(row.sourceFormat,'OCR');assert.equal(row.no,'TEST-2026-567');assert.equal(row.amount,122);
 });
+test('F6-04 a failed publish or killed process rolls back both JSON stores before restart',async t=>{
+ const make=await fixture(t),first=(await make('finance_docs.json','[]')).path,root=path.dirname(first),second=path.join(root,'inbound-workspace.json');
+ const writes=new Map([[first,[{id:1}]],[second,{applied:true}]]),tx=require('../server/import-transaction'),sync=require('node:fs');
+ assert.throws(()=>tx.commit(root,writes,()=>{},(src,dst)=>{if(dst===second)throw Error('interrupted');sync.renameSync(src,dst);}),/interrupted/);
+ assert.equal(await fs.readFile(first,'utf8'),'[]');assert.equal(sync.existsSync(second),false);
+ const run=require('node:child_process').spawnSync(process.execPath,['-e',
+  "const fs=require('node:fs');require('./server/import-transaction').commit(process.argv[1],new Map(JSON.parse(process.argv[2])),()=>{},(a,b)=>{fs.renameSync(a,b);process.exit(41);});",root,JSON.stringify([...writes])],{cwd:path.resolve(__dirname,'..')});
+ assert.equal(run.status,41);assert.notEqual(await fs.readFile(first,'utf8'),'[]');
+ tx.recover(root);tx.recover(root);assert.equal(await fs.readFile(first,'utf8'),'[]');assert.equal(sync.existsSync(second),false);
+ tx.commit(root,writes,()=>{});tx.recover(root);
+ assert.deepEqual(JSON.parse(await fs.readFile(first,'utf8')),[{id:1}]);assert.deepEqual(JSON.parse(await fs.readFile(second,'utf8')),{applied:true});
+});

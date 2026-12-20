@@ -120,7 +120,11 @@ fs.mkdirSync(P.workplans,   { recursive: true });
 fs.mkdirSync(P.projUploads, { recursive: true });
 
 function readJSON(file, fallback) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } }
+const importTx=require('./import-transaction');
+if(durable.status().backend==='local-json')importTx.recover(DATA_DIR);
+let inboundWrites=null;
 function writeJSON(file, data) {
+  if(inboundWrites){inboundWrites.set(file,data);return;}
   durable.record(file,data);
   const temporary=file+'.'+crypto.randomBytes(6).toString('hex')+'.tmp';
   try{fs.writeFileSync(temporary,JSON.stringify(data,null,2));fs.renameSync(temporary,file);}finally{if(fs.existsSync(temporary))fs.unlinkSync(temporary);}
@@ -4268,7 +4272,30 @@ const v5Knowledge=require('./v5-routes')(app,{
     for(const row of rows)rememberRule({type:'material-review',from:row.variants.map(x=>x.name).join(' | '),to:row.name,uom:row.uom,category:row.category},email);
     saveMaterials();saveCatalog();saveFinMaterialPrices();saveMaterialNfcPending();saveMaterialTx();return result;
   },
-  addHistoricalDocument:doc=>withFinanceWrite(()=>{const key=require('./issued-document-import').key;if(finDocs.some(x=>x.importHash===doc.importHash||key(x)===key(doc)))throw new Error('Dokument se je med pregledom že uvozil. Ponovno preveri podvojitve.');finDocs.push(doc);saveFinDocs();}),
+  commitImport:(purpose,fn)=>withFinanceWrite(()=>{
+    const before={finCustomers,finDocs,finReceived,centralCatalog,materials,finMaterialPrices,finServices,aiRules};
+    // No await inside this critical section. Keep old references until the
+    // complete batch, archive and finance changes are ready to publish.
+    inboundWrites=new Map();
+    try{
+      if(purpose==='customers')finCustomers=finCustomers.slice();
+      else if(purpose==='issued-documents')finDocs=finDocs.slice();
+      else if(purpose==='received')finReceived=finReceived.slice();
+      else{
+        centralCatalog=structuredClone(centralCatalog);materials=structuredClone(materials);
+        finMaterialPrices=structuredClone(finMaterialPrices);finServices=structuredClone(finServices);aiRules=aiRules.slice();
+      }
+      const result=fn();
+      if(result?.then)throw new Error('Uvoz mora biti sinhron.');
+      importTx.commit(DATA_DIR,inboundWrites,durable.recordGroup);
+      result.publish?.();
+      return result;
+    }catch(e){
+      ({finCustomers,finDocs,finReceived,centralCatalog,materials,finMaterialPrices,finServices,aiRules}=before);
+      refreshFinanceSearch();throw e;
+    }finally{inboundWrites=null;}
+  }),
+  addHistoricalDocument:doc=>{const key=require('./issued-document-import').key;if(finDocs.some(x=>x.importHash===doc.importHash||key(x)===key(doc)))throw new Error('Dokument se je med pregledom že uvozil. Ponovno preveri podvojitve.');finDocs.push(doc);saveFinDocs();},
   addDoc:async doc=>{await archiveFinancePdf('document',doc);finDocs.push(doc);saveFinDocs();},
   addTasks:(rows,projectId,meetingId,email)=>{let n=0;for(const row of rows){if(todos.some(t=>t.meetingId===meetingId&&t.text===row.text))continue;todos.push({id:crypto.randomUUID(),projectId,text:row.text,due:row.due,done:false,by:email,ts:Date.now(),meetingId,priority:'Srednja'});n++;}saveTodos();return n;},
   applyCatalog:(rows,email)=>{for(const row of rows){

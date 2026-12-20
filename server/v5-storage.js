@@ -180,6 +180,15 @@ function record(file,data){
  if(!active())return;const name=relative(file);if(name.startsWith('../')||path.isAbsolute(name))throw new Error('Zapis izven podatkovne mape.');
  const batch=context.getStore();if(batch)batch.set(name,JSON.parse(JSON.stringify(data)));else if(!ready)startup.set(name,JSON.parse(JSON.stringify(data)));else throw new Error('Zapis v bazo brez konteksta zahteve.');
 }
+function recordGroup(writes){
+ if(!active())return;
+ const batch=context.getStore();
+ if(!batch)throw Error('Manjka kontekst zapisa uvoza.');
+ const group=new Map();
+ context.run(group,()=>{for(const [file,value] of writes)record(file,value);});
+ for(const [name,value] of group)batch.set(name,value);
+ return ()=>{for(const name of group.keys())batch.delete(name);};
+}
 async function finishStartup(){if(active()){if(!ClientCtor)throw new Error('Za PostgreSQL zaženi aplikacijo prek npm start / server/start.cjs.');await commit(startup);startup.clear();}ready=true;}
 let chain=Promise.resolve();
 function blocked(res,message){return res.status(503).json({error:message});}
@@ -228,4 +237,4 @@ async function close(){
  ready=false;failed=null;dead=false;superseded=false;startupTakeover=false;startup.clear();chain=Promise.resolve();opening=null;
 }
 const mutate=fn=>context.getStore()||!active()?fn():exclusive(fn);
-module.exports={connect,record,finishStartup,middleware,exclusive,mutate,backup,drain,close,status:()=>({backend:active()?'postgres':'local-json',connected:!!client&&!failed&&!superseded,ready,superseded,requiresSingleWriter:true})};
+module.exports={connect,record,recordGroup,finishStartup,middleware,exclusive,mutate,backup,drain,close,status:()=>({backend:active()?'postgres':'local-json',connected:!!client&&!failed&&!superseded,ready,superseded,requiresSingleWriter:true})};

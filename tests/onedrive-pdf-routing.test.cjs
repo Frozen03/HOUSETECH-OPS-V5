@@ -20,16 +20,16 @@ test('linked PDF upload addresses the selected remote folder, deduplicates by de
  await drive.archive(file,{destination:await drive.pdfDestination('offer')});assert.equal(calls.length,2);assert.match(calls[1].url,/drives\/other-drive\/items\/offers:/);
  await assert.rejects(()=>drive.pdfDestination('credit'),/ciljna mapa/);folders.push({...folders[0],id:'duplicate'});await assert.rejects(()=>drive.pdfDestination('invoice'),/več map/);
 });
-test('OneDrive analysis deletes temporary originals immediately, also on analysis failure; old durable caches are retired',async t=>{
+test('OneDrive analysis deletes temporary originals immediately, also on analysis failure; preserves previously retained originals',async t=>{
  const dir=temporary(t),staged=path.join(dir,'inbound-files');fs.mkdirSync(staged);const oldName=crypto.randomUUID()+'.pdf',oldPath=path.join(staged,oldName);fs.writeFileSync(oldPath,'old');
  const receiptDir=path.join(dir,'uploads','finance-received');fs.mkdirSync(receiptDir,{recursive:true});const copiedName=crypto.randomUUID()+'.pdf',copiedPath=path.join(receiptDir,copiedName);fs.writeFileSync(copiedPath,'old copy');
  const rows=[{remote:{itemId:'remote'},sourceFile:'/uploads/finance-received/'+copiedName}];
  fs.writeFileSync(path.join(dir,'inbound-workspace.json'),JSON.stringify({folders:[{id:'f',purpose:'received',files:[{id:'remote',name:'invoice.pdf',driveId:'drive'},{id:'remote2',name:'invoice2.pdf',driveId:'drive'}]}],batches:[{id:'old',rows:[{localFile:oldPath,remote:{itemId:'remote'}}]}]}));
  let router,fail=false;const paths=[],c={dataDir:dir,auth(){},finance(){},upload:{single:()=>()=>{}},storage:{exclusive:fn=>fn()},writeJSON:(f,v)=>fs.writeFileSync(f,JSON.stringify(v)),drive:{download:async()=>Buffer.from('source PDF')},received:()=>rows,addReceived(){},catalog:()=>({items:[]}),analyzeIncoming:async f=>{assert.ok(paths.every(p=>!fs.existsSync(p)));paths.push(f.path);assert.ok(fs.existsSync(f.path));if(fail)throw Error('AI offline');return {supplier:'Supplier',no:'1',date:'2026-11-05',net:1,vatAmount:0,amount:1,items:[{name:'Delo',qty:1,uom:'h',price:1}]};}};
- require('../server/v5-inbound-routes')({use:(_,r)=>router=r},c);assert.equal(fs.existsSync(oldPath),false);assert.equal(fs.existsSync(copiedPath),false);assert.equal(rows[0].sourceFile,'');
+ require('../server/v5-inbound-routes')({use:(_,r)=>router=r},c);assert.equal(fs.readFileSync(oldPath,'utf8'),'old');assert.equal(fs.readFileSync(copiedPath,'utf8'),'old copy');assert.equal(rows[0].sourceFile,'/uploads/finance-received/'+copiedName);
  async function analyze(){let data;await router.stack.find(l=>l.route?.path==='/analyze').route.stack.at(-1).handle({body:{folderId:'f',fileIds:['remote','remote2']},user:{email:'owner'}},{status:()=>({json:d=>data=d}),json:d=>data=d});return data;}
  const batch=await analyze();assert.equal(batch.rows.length,2);assert.equal(fs.existsSync(paths[0]),false);assert.equal(batch.rows[0].localFile,undefined);assert.equal(batch.rows[0].remote.itemId,'remote');
- fail=true;const failed=await analyze();assert.match(failed.errors[0].error,/offline/);assert.ok(paths.every(p=>!fs.existsSync(p)));assert.equal(fs.readdirSync(staged).length,0);assert.ok(!fs.readFileSync(path.join(dir,'inbound-workspace.json'),'utf8').includes('localFile'));
+ fail=true;const failed=await analyze();assert.match(failed.errors[0].error,/offline/);assert.ok(paths.every(p=>!fs.existsSync(p)));assert.deepEqual(fs.readdirSync(staged),[oldName]);assert.ok(!JSON.stringify(batch).includes('localFile'));
 });
 test('PDF destination changes persist and keep exactly one target per document type without downloading folder files',async t=>{
  const dir=temporary(t),file=path.join(dir,'inbound-workspace.json');fs.writeFileSync(file,JSON.stringify({folders:[{id:'a',link:'a',purpose:'issued',files:[]},{id:'b',link:'b',purpose:'archive',files:[]}],batches:[]}));let router;
