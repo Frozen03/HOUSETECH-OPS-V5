@@ -426,7 +426,22 @@ test('F3 • review, save, reopen and reject a proposed customer without publish
   await page.waitForSelector('[data-import-row] [data-select]:disabled');
   assert.equal(await page.inputValue('[data-import-row] [data-field=name]'),'Synthetic');
   const api=await session(t,'owner');
+  await page.selectOption('#historyPurpose','received');
+  await page.waitForFunction(()=>document.querySelector('#inboundBatch').options.length===1);
+  await page.selectOption('#historyPurpose','customers');
+  await page.waitForFunction(id=>[...document.querySelector('#inboundBatch').options].some(o=>o.value===id),id);
   const snapshot=await (await api.get('/finance/v5/imports/batches/'+id)).json();
   assert.ok(snapshot.rows[0].rejected);assert.equal(snapshot.analysis.stage,'closed');
   assert.equal((await api.post('/finance/v5/imports/apply',{data:{confirmed:true,batchId:id,selectedIds:[snapshot.rows[0].id]}})).status(),400);
+});
+
+test('F6-01 • history and originals enforce finance roles and workspace boundaries',async t=>{
+  for(const role of ['owner','accountant','worker']){
+    const client=await session(t,role),allowed=role!=='worker';
+    for(const url of ['workspace','batches/unknown/original/unknown','archive']){
+      const response=await client.get('/finance/v5/imports/'+url);
+      assert.equal(response.status(),allowed?(url.startsWith('batches')?404:200):403,role+' '+url);
+    }
+    if(allowed)assert.equal((await client.post('/finance/v5/imports/apply',{data:{companyId:'other'}})).status(),403);
+  }
 });

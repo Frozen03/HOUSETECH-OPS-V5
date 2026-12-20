@@ -15,6 +15,10 @@ module.exports=function(app,c){
  const analysisScope=()=>({catalog:c.catalog().items,confirmedRules:c.confirmedRules?.()||[]});
  const router=express.Router(),file=path.join(c.dataDir,'inbound-workspace.json'),dir=path.join(c.dataDir,'inbound-files');fs.mkdirSync(dir,{recursive:true});
  const space=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{folders:[],batches:[]};space.folders||=[];space.batches||=[];space.archive||=[];
+ const {assertOwner}=require('./knowledge-context'),company=require('./legal/company').current;
+ assertOwner(space);
+ if(company)space.companyId=company.companyId;
+ for(const batch of space.batches)assertOwner(batch);
  const save=()=>c.writeJSON(file,space),wrap=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){res.status(400).json(intelligence.failure(e));}};
  c.drive?.setConnectedFolders?.(()=>space.folders,save);
  // Preserve all existing originals; no deletion or migration on service startup.
@@ -26,9 +30,10 @@ module.exports=function(app,c){
  let localBusy=false;
 
  router.use(c.auth,c.finance,(req,res,next)=>{
+  try{if(req.body)assertOwner(req.body);}catch{return res.status(403).json({error:'COMPANY_SCOPE_MISMATCH'});}
   res.set('Cache-Control','private, no-store');next();
  });
- router.get('/workspace',(req,res)=>res.json({folders:space.folders,batches:space.batches.filter(b=>!sales.purchaseBatch(b)).map(b=>({id:b.id,purpose:b.purpose,sourceType:b.sourceType,createdAt:b.createdAt,count:b.rows.length,remaining:b.rows.filter(r=>!r.applied&&!r.rejected&&(!r.duplicate||b.purpose==='issued-documents')).length,by:b.by,errors:b.errors?.length||0}))}));
+ router.get('/workspace',(req,res)=>res.json({folders:space.folders,batches:space.batches.filter(b=>!sales.purchaseBatch(b)).map(b=>({id:b.id,purpose:b.purpose,sourceType:b.sourceType,hasDraft:(b.drafts||[]).some(d=>d.by===req.user.email&&d.selectedIds?.length),rejected:b.rows.filter(r=>r.rejected).length,createdAt:b.createdAt,count:b.rows.length,remaining:b.rows.filter(r=>!r.applied&&!r.rejected&&(!r.duplicate||b.purpose==='issued-documents')).length,by:b.by,errors:b.errors?.length||0}))}));
  router.get('/archive',(req,res)=>res.json(space.archive.map(({uploadedOriginal,importHash,...r})=>r)));
  router.get('/archive/:id/original',wrap(async(req,res)=>{const r=space.archive.find(x=>x.id===req.params.id);if(!r)return res.sendStatus(404);const target=sourcePath(r.uploadedOriginal);if(!fs.existsSync(target)||!fs.lstatSync(target).isFile())return res.sendStatus(404);res.set('Cache-Control','no-store').type('application/pdf').attachment(path.basename(r.sourceFile)).sendFile(target);}));
  router.get('/batches/:id',(req,res)=>{const b=space.batches.find(b=>b.id===req.params.id);if(!b||sales.purchaseBatch(b))return res.sendStatus(404);res.json(publicBatch(b,req.user.email));});

@@ -105,8 +105,30 @@
    await review();dialog.showModal();
   });
  }
+ const filters=['historyPurpose','historyState','historyFrom','historyTo'];
+ function renderHistory(){
+   if(!$('historyPurpose'))return;
+   const [kind,state,from,to]=filters.map(id=>$(id).value);
+   const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana'});
+   const visible=workspace.batches.filter(b=>{
+    const d=date.format(b.createdAt);
+    return (!kind||b.purpose===kind)&&(!from||d>=from)&&(!to||d<=to)&&(!state||{
+      open:b.remaining>0,closed:!b.remaining&&b.count>0,draft:b.hasDraft,error:b.errors>0,rejected:b.rejected>0
+    }[state]);
+   });
+   $('historyCount').textContent='Prikazani paketi · '+visible.length+' / '+workspace.batches.length;
+   if(!$('inboundBatch'))return;$('inboundBatch').innerHTML='<option value="">Izberi paket za pregled</option>'+[...visible].reverse().map(b=>`<option value="${esc(b.id)}">${esc(b.sourceType==='historical-sale'?'Prodajni cenik iz izdanega računa':purpose(b.purpose))} · ${new Date(b.createdAt).toLocaleString('sl-SI')} · ${b.count} postavk · ${b.remaining} odprtih${b.hasDraft?" · osnutek":""} · ${b.errors||0} napak · ${esc(b.by||'')}</option>`).join('');$('inboundBatch').value=batch?.id||'';
+ }
  window.HTInbound={
   init(config){api=config;
+   if($('historyClear')){
+    const filter=()=>run(async()=>{
+      if(dirty&&saveCurrentDraft)await saveCurrentDraft();
+      batch=null;showBatch();await this.load();
+    });
+    filters.forEach(id=>$(id).onchange=filter);
+    $('historyClear').onclick=()=>{filters.forEach(id=>$(id).value='');filter();};
+   }
    if($('exportZip')){
     const filters=()=>({from:$('exportFrom').value,to:$('exportTo').value,type:$('exportType').value});
     const exporting=async(fn)=>{if(busy)return;busy=true;try{await fn();}catch(e){$('exportStatus').textContent=e.message;api.toast(e.message,true);}finally{busy=false;}};
@@ -135,7 +157,7 @@
    $('inboundBatch').onchange=()=>run(async()=>{const next=$('inboundBatch').value;if(dirty&&saveCurrentDraft)await saveCurrentDraft();batch=next?await call('/batches/'+encodeURIComponent(next)):null;showBatch();$('inboundProgress').textContent='';});
   },
   async load(){workspace=await call('/workspace');if($('inboundFolder')){const selected=$('inboundFolder').value;$('inboundFolder').innerHTML='<option value="">Izberi OneDrive mapo</option>'+workspace.folders.map(f=>`<option value="${esc(f.id)}">${esc(f.name)} · ${esc(purpose(f.purpose))}</option>`).join('');$('inboundFolder').value=selected;files();renderFolderPanels();}
-   if(!$('inboundBatch'))return;$('inboundBatch').innerHTML='<option value="">Izberi paket za pregled</option>'+[...workspace.batches].reverse().map(b=>`<option value="${esc(b.id)}">${esc(b.sourceType==='historical-sale'?'Prodajni cenik iz izdanega računa':purpose(b.purpose))} · ${new Date(b.createdAt).toLocaleString('sl-SI')} · ${b.count} postavk · ${b.remaining} novih · ${b.errors||0} napak · ${esc(b.by||'')}</option>`).join('');if(batch)$('inboundBatch').value=batch.id;
+   renderHistory();
   }
  };
 })();
