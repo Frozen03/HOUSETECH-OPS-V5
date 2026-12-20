@@ -3,6 +3,24 @@ const itemIdentity=require('./item-identity');
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
 const unit=itemIdentity.unitKey;
 function revision(materials,catalog){return crypto.createHash('sha256').update(JSON.stringify({materials,catalog})).digest('hex');}
+// An already linked catalog entry and its stock record represent one article.
+// Distinct articles cannot acquire model or unit metadata by merging.
+function comparison(mats,cats){
+ const articles=new Map(mats.map(m=>[m.id,[m]]));
+ for(const c of cats){
+  if(articles.has(c.materialId))articles.get(c.materialId).push(c);
+  else articles.set('catalog:'+c.id,[c]);
+ }
+ const groups=[...articles.values()].map(group=>Object.assign({},...group.map(r=>itemIdentity.describe(r).fields)));
+ const missing=[];
+ if(groups.length>1){
+  for(const key of ['model','sku','gtin','brand']){
+   if(groups.some(g=>g[key])&&groups.some(g=>!g[key]))missing.push(key);
+  }
+  if([...mats,...cats].some(x=>!unit(x.uom)))missing.push('enota');
+ }
+ return {missing,articles:groups.length,prices:[...new Set([...mats.map(m=>m.price),...cats.map(c=>c.activePrice)].filter(p=>p!=null&&p!==''))]};
+}
 function proposals(raw,materials,catalog){
  if(!Array.isArray(raw))throw new Error('Neveljaven predlog AI.');
  const seen=new Set();return raw.map(r=>{
@@ -22,7 +40,7 @@ function proposals(raw,materials,catalog){
   const price=require('./knowledge-matching').price({activePrice:chosen?.activePrice??mats[0]?.price});
   return {id:crypto.randomUUID(),materialIds,catalogIds,name,uom:records[0].uom||'kos',category:String(r.category||records[0].category||'MATERIAL').slice(0,100),
    price:price==null?null:Number(price),priceCatalogId:chosen?.id||null,reason:String(r.reason||'Preglej naziv in povezavo s cenikom.').slice(0,1500),
-   variants:records.map(x=>({id:x.id,name:x.name,qty:x.qty??null,price:x.activePrice??x.price??null})),qty:mats.reduce((s,m)=>s+Number(m.qty||0),0),selected:false};
+   comparison:comparison(mats,cats),variants:records.map(x=>({id:x.id,name:x.name,...itemIdentity.properties(x),uom:x.uom,qty:x.qty??null,price:x.activePrice??x.price??null})),qty:mats.reduce((s,m)=>s+Number(m.qty||0),0),selected:false};
  });
 }
 // Conservative local matching: normalize punctuation and dimension formatting,
@@ -85,6 +103,9 @@ function apply(rows,{materials,catalog,prices},email){
   const mats=materials.filter(m=>row.materialIds.includes(m.id)),cats=catalog.filter(c=>row.catalogIds.includes(c.id));
   if(!mats.length&&!cats.length)throw new Error('Material se je spremenil. Ponovi pregled.');
   itemIdentity.assertNoConflicts([...mats,...cats,{name:row.name,uom:row.uom}]);
+  const check=comparison(mats,cats);
+  if(check.missing.length)throw new Error('Dopolni identiteto pred združitvijo ('+check.missing.join(', ')+').');
+  if(check.articles>1&&mats.some(m=>m.qty==null||String(m.qty).trim()===''))throw new Error('Dopolni manjkajočo zalogo pred združitvijo.');
   if(materials.some(m=>!row.materialIds.includes(m.id)&&norm(m.name)===norm(row.name)&&unit(m.uom)===unit(row.uom)))throw new Error('Predlagani naziv že pripada drugemu artiklu. V pregled vključi tudi ta duplikat.');
   if(mats.some(m=>!Number.isFinite(Number(m.qty||0))||!Number.isFinite(Number(m.lastFullQty||0))))throw new Error('Zaloga ni veljavna številka. Najprej preveri izvorne artikle.');
   const oldQty=mats.reduce((s,x)=>s+Number(x.qty||0),0),qty=row.countedQty??oldQty;if(typeof qty!=='number'||!Number.isFinite(qty)||qty<0)throw new Error('Neveljavna prešteta zaloga.');

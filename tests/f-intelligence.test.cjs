@@ -32,3 +32,16 @@ test('F2 strict row validation preserves zero and rejects blank and invalid valu
  assertReview('issued-documents',doc);
  assert.equal(review('issued-documents',{...doc,amount:null})[0].field,'amount');
 });
+test('F5 price comparison, missing identity, quantity conservation and unchanged journal history',()=>{
+ const lib=require('../server/material-review');
+ const materials=[{id:'m',name:'Sensor',model:'A',qty:1,uom:'kos',price:0},{id:'n',name:'Sensor',qty:3,uom:'kos',price:4}];
+ const journals=[{materials:structuredClone(materials)}],before=structuredClone(journals);
+ const prepare=()=>lib.proposals([{materialIds:['m','n']}],materials,[]);
+ assert.deepEqual(prepare()[0].comparison.missing,['model']);
+ assert.throws(()=>lib.apply(prepare(),{materials,catalog:[],prices:{}},'test'),/identiteto/);
+ materials[1].model='B';assert.throws(prepare,/identitet/);
+ materials[1].model='A';assert.deepEqual(prepare()[0].comparison.prices,[0,4]);
+ const result=lib.apply(prepare(),{materials,catalog:[],prices:{},journals},'test');
+ assert.equal(result.materials[0].qty,4);assert.deepEqual(journals,before);
+ assert.equal(materials[1].price,4);assert.equal(materials[0].qty,1);
+});
