@@ -69,7 +69,7 @@
   let me = null;
   let twofaBusy = false;
   let editingDocId = null;
-  let currentView = "dashboard";
+  let currentView = "dashboard", settlementRequest = 0;
 
   const state = {
     docs: [], customers: [], services: [], materials: [], materialPrices: { byId:{} },
@@ -646,8 +646,8 @@
     const fs = $("#docFilterStatus").value || "all";
     const yearFilter=$('#docFilterYear'),year=yearFilter.value||'all';yearFilter.innerHTML='<option value="all">Vsa leta</option>'+[...new Set([String(new Date().getFullYear()),...state.docs.map(d=>String(d.date||'').slice(0,4)).filter(y=>/^\d{4}$/.test(y))])].sort().reverse().map(y=>`<option value="${y}">${y}</option>`).join('');yearFilter.value=year;
     if((state.docsFocus||"all")==="settlement"){
-      const rows=(state.settlements||[]).slice();const importedInternal=state.docs.filter(d=>d.importedOriginal&&d.type==="internal");
-      $("#docsBody").innerHTML=(rows.map(s=>`<tr><td>${esc(s.createdAt?new Date(s.createdAt).toLocaleDateString("sl-SI"):s.from||"")}</td><td><span class="pill">Obračun</span></td><td><b>${esc(s.number||s.id||"")}</b></td><td>${esc(s.title||"")}</td><td>${esc((s.from||"")+" – "+(s.to||""))}</td><td><span class="pill">Shranjeno</span></td><td class="num">${money(s.totals?.total??s.totals?.gross??s.totals?.net??s.totals?.saleTotal??0)}</td><td><button class="btn" data-open-settlement="${esc(s.id)}" ${s.editor?'data-editor="1"':''}>Pregled</button> <button class="btn" data-pdf-settlement="${esc(s.id)}" ${s.editor?'data-editor="1"':''}>PDF</button></td></tr>`).join("")+importedInternal.map(d=>`<tr><td>${esc(displayDate(d.date))}</td><td>Obračun</td><td>${esc(d.no)}</td><td>${esc(d.customer?.name)}</td><td></td><td>Uvožen</td><td>${money(d.totals?.gross)}</td><td><button class="btn" data-server-pdf="${esc(d.id)}">Izvirni PDF</button></td></tr>`).join(''))||`<tr><td colspan="8" class="muted">Ni obračunov. <button type="button" class="btn btn-primary" data-new-document="internal">+ Obračun</button></td></tr>`;
+      const rows=(state.settlements||[]).slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));const importedInternal=state.docs.filter(d=>d.importedOriginal&&d.type==="internal");
+      $("#docsBody").innerHTML=(rows.map(s=>`<tr><td>${esc(s.createdAt?new Date(s.createdAt).toLocaleDateString("sl-SI"):s.from||"")}</td><td><span class="pill">Obračun</span></td><td><b>${esc(s.number||s.id||"")}</b></td><td>${esc(s.title||"")}</td><td>${esc((s.from||"")+" – "+(s.to||""))}</td><td><span class="pill">${esc(s.status||"Shranjeno")}</span></td><td class="num">${money(s.totals?.total??s.totals?.gross??s.totals?.net??s.totals?.saleTotal??0)}</td><td><button class="btn" data-open-settlement="${esc(s.id)}" ${s.editor?'data-editor="1"':''}>Pregled</button> <button class="btn" data-pdf-settlement="${esc(s.id)}" ${s.editor?'data-editor="1"':''}>PDF</button></td></tr>`).join("")+importedInternal.map(d=>`<tr><td>${esc(displayDate(d.date))}</td><td>Obračun</td><td>${esc(d.no)}</td><td>${esc(d.customer?.name)}</td><td></td><td>Uvožen</td><td>${money(d.totals?.gross)}</td><td><button class="btn" data-server-pdf="${esc(d.id)}">Izvirni PDF</button></td></tr>`).join(''))||`<tr><td colspan="8" class="muted">Ni obračunov. <button type="button" class="btn btn-primary" data-new-document="internal">+ Obračun</button></td></tr>`;
       return;
     }
     let list = state.docs.filter(d=>d&&typeof d==="object").slice().reverse();if(year!=='all')list=list.filter(d=>String(d.date||'').startsWith(year+'-'));
@@ -671,7 +671,31 @@
     $("#docsBody").querySelectorAll("[data-preview]").forEach(b=>b.onclick=()=>previewDocument(state.docs.find(d=>d.id===b.dataset.preview), "saved"));
     $("#docsBody").querySelectorAll("[data-paid]").forEach(b=>b.onclick=()=>markPaid(b.dataset.paid)); $("#docsBody").querySelectorAll("[data-chain]").forEach(b=>b.onclick=()=>chainDocument(b.dataset.doc, b.dataset.chain));
   }
-  document.addEventListener("click",async e=>{const b=e.target.closest("[data-open-settlement],[data-pdf-settlement]");if(!b)return;if(state.items.some(i=>String(i.desc||"").trim())&&!confirm("Odpreš obračun? Trenutni osnutek bo zamenjan."))return;resetBuilder("internal");switchView("builder");const id=b.dataset.openSettlement||b.dataset.pdfSettlement;if(b.dataset.editor==="1"){try{const record=await fetchJSON("/finance/settlement-editor/"+encodeURIComponent(id));$("#settleKind").value="custom";$("#settleKind").dispatchEvent(new Event("change"));$("#settleFrom").value=record.periodFrom;$("#settleTo").value=record.periodTo;formDoc.obracun=record;$("#obracunEditor").classList.remove("hidden");HTObracunEditor.render($("#obracunEditorBody"),record);if(b.dataset.pdfSettlement)$("#obracunEditorPdf").click();}catch(e){toast(e.message,true);}return;}await window.HTSettlements.open(id,!!b.dataset.pdfSettlement);});
+  document.addEventListener("click",async e=>{
+    const button=e.target.closest("[data-open-settlement],[data-pdf-settlement]");
+    if(!button)return;
+    const request=++settlementRequest;
+    const id=button.dataset.openSettlement||button.dataset.pdfSettlement;
+    const editor=button.dataset.editor==="1";
+    try{
+      const path=editor?"/finance/settlement-editor/":"/finance/work-settlements/";
+      const record=await fetchJSON(path+encodeURIComponent(id));
+      // Do not replace the builder if a more recent click opened another tab or record.
+      if(request!==settlementRequest)return;
+      if(state.items.some(i=>String(i.desc||"").trim()))scheduleDraft();
+      resetBuilder("internal");
+      switchView("builder");
+      if(!editor)return await window.HTSettlements.open(id,!!button.dataset.pdfSettlement,record);
+      $("#settleKind").value="custom";
+      $("#settleKind").dispatchEvent(new Event("change"));
+      $("#settleFrom").value=record.periodFrom;
+      $("#settleTo").value=record.periodTo;
+      formDoc.obracun=record;
+      $("#obracunEditor").classList.remove("hidden");
+      HTObracunEditor.render($("#obracunEditorBody"),record);
+      if(button.dataset.pdfSettlement)$("#obracunEditorPdf").click();
+    }catch(error){if(request===settlementRequest)toast(error.message,true);}
+  });
   document.addEventListener('click',async e=>{
     const button=e.target.closest('[data-ubl]');if(!button)return;
     const d=state.docs.find(r=>r.id===button.dataset.ubl);if(!d)return;
@@ -979,6 +1003,7 @@
   function switchView(view,{preparePayroll=false}={}){
     if(view!=='payroll')window.HTPayrollDraft?.reset?.();if(view==='v5')view='catalog'; if(view==='settlements'){state.docsFocus='settlement'; view='docs';}
     if(!document.getElementById('view-'+view))return;
+    ++settlementRequest;
     currentView = view;
     syncDocsAddButton();
     document.querySelectorAll(".nav-btn, .nav-sub-btn").forEach(b=>{

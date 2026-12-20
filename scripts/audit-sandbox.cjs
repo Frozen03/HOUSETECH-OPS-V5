@@ -1014,3 +1014,36 @@ test('PLAN • staff an unassigned project manually, release people, keep merge 
   const result = await (await api.get('/workplan/month?start='+date)).json();
   assert.deepEqual(result.days[date].map(item => item.people),[[email('worker')]]);
 });
+
+test('OBR-01 • a delayed or failed settlement cannot replace a newer invoice',async t=>{
+ const owner=await session(t,'owner');
+ const response=await owner.post('/finance/settlement-editor',{data:{
+  mode:'custom',periodFrom:'2026-04-01',periodTo:'2026-04-30',
+  hours:[{hours:2,purchaseUnit:15,saleUnit:24,description:'Pregled napeljave'}]
+ }});
+ assert.ok(response.ok(),await response.text());
+ const {id}=await response.json();
+ const page=await newPage(t);await login(page,'owner');await finance(page);
+ await selectTab(page,'settlement');
+ const button=page.locator('[data-open-settlement="'+id+'"]');
+ assert.match(await button.locator('xpath=ancestor::tr').textContent(),/Osnutek/);
+ const path='**/finance/settlement-editor/'+id;
+ const {promise,resolve}=Promise.withResolvers();
+ await page.route(path,route=>resolve(route),{times:1});
+ await button.click();
+ const request=await promise;
+ await selectTab(page,'invoice');
+ await page.click('.docs-add-btn');
+ const finished=page.waitForResponse(r=>r.url().endsWith('/settlement-editor/'+id));
+ await request.continue();
+ await (await finished).finished();
+ assert.equal(await page.inputValue('#docType'),'invoice');
+ await selectTab(page,'settlement');
+ await page.route(path,route=>route.fulfill({status:404,json:{error:'Obračun ne obstaja.'}}),{times:1});
+ await button.click();
+ await page.locator('#toastHost .toast').filter({hasText:'Obračun ne obstaja.'}).waitFor();
+ assert.ok(await page.locator('#view-docs.active').isVisible());
+ await page.click('.docs-add-btn');
+ assert.equal(await page.inputValue('#docType'),'internal');
+ assert.equal(await page.locator('#builderStep2 #settleKind:visible').count(),1);
+});
