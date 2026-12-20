@@ -1034,5 +1034,341 @@
       ],
       "buckets": []
     }
+  },
+  {
+    "id": "standard-22-half",
+    "title": "Pol centa pri 22 %",
+    "source": {
+      "article": "ZDDV-1 čl. 41",
+      "url": "https://pisrs.si/pregledPredpisa?id=ZAKO4701"
+    },
+    "input": {
+      "jurisdiction": "SI",
+      "date": "2026-06-15",
+      "documentKind": "invoice",
+      "regime": "STANDARD",
+      "rateBps": 2200,
+      "netCents": 25,
+      "context": {}
+    },
+    "expected": {
+      "canIssue": true,
+      "requiresReview": false,
+      "netCents": 25,
+      "vatCents": 6,
+      "grossCents": 31,
+      "informativeVatCents": 0,
+      "clauseText": "DDV se obračuna po splošni stopnji 22 % od davčne osnove. Nižja stopnja 9,5 % velja za Prilogo I, posebna nižja stopnja 5 % pa za Prilogo IV (ZDDV-1, 41. člen).",
+      "expectedIssues": [],
+      "buckets": [
+        {
+          "regime": "STANDARD",
+          "rateBps": 2200,
+          "netCents": 25,
+          "vatCents": 6,
+          "grossCents": 31,
+          "informativeVatCents": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "renovation-50",
+    "title": "Obnova s 50 % materiala",
+    "source": {
+      "article": "Pravilnik o izvajanju ZDDV-1 čl. 54.a",
+      "url": "https://pisrs.si/pregledPredpisa?id=PRAV7542"
+    },
+    "input": {
+      "jurisdiction": "SI",
+      "date": "2026-06-15",
+      "documentKind": "invoice",
+      "regime": "REDUCED_95",
+      "rateBps": 950,
+      "netCents": 100,
+      "context": {
+        "buildingType": "house",
+        "areaM2": 310,
+        "permanentResidence": true,
+        "isInvestor": true,
+        "workType": "renovation",
+        "materialSharePct": 50
+      }
+    },
+    "expected": {
+      "canIssue": true,
+      "requiresReview": false,
+      "netCents": 100,
+      "vatCents": 10,
+      "grossCents": 110,
+      "informativeVatCents": 0,
+      "clauseText": "Nižja stopnja 9,5 % se uporablja za obnovo in popravila zasebnih stanovanj nad mejo socialne politike, kadar so zaračunana neposredno investitorju, ne pa za novogradnjo ali golo dobavo blaga. Storitve spadajo v SKD F. Če delež materiala presega 50 % vrednosti storitve brez DDV, ne gre za obnovo in popravila (Pravilnik o izvajanju ZDDV-1, 54.a člen).",
+      "expectedIssues": [],
+      "buckets": [
+        {
+          "regime": "REDUCED_95",
+          "rateBps": 950,
+          "netCents": 100,
+          "vatCents": 10,
+          "grossCents": 110,
+          "informativeVatCents": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "five-locked-half",
+    "title": "Matematični izračun 5 % brez dovoljenja za izdajo",
+    "source": {
+      "article": "ZDDV-1 čl. 41; Priloga IV",
+      "url": "https://pisrs.si/pregledPredpisa?id=ZAKO4701"
+    },
+    "input": {
+      "jurisdiction": "SI",
+      "date": "2026-06-15",
+      "documentKind": "invoice",
+      "regime": "REDUCED_5",
+      "rateBps": 500,
+      "netCents": 10,
+      "context": {}
+    },
+    "expected": {
+      "canIssue": false,
+      "requiresReview": true,
+      "netCents": 10,
+      "vatCents": 1,
+      "grossCents": 11,
+      "informativeVatCents": 0,
+      "clauseText": "Posebna nižja stopnja 5 % iz 41. člena ZDDV-1 v zvezi s Prilogo IV velja za knjige, časopise in periodične publikacije in ni uporabna za elektroinštalacije HOUSETECH.",
+      "expectedIssues": [
+        "reduced-5-locked"
+      ],
+      "buckets": [
+        {
+          "regime": "REDUCED_5",
+          "rateBps": 500,
+          "netCents": 10,
+          "vatCents": 1,
+          "grossCents": 11,
+          "informativeVatCents": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "exempt-94-no-proof",
+    "title": "Majhen znesek sam ne potrdi oprostitve",
+    "source": {
+      "article": "ZDDV-1 čl. 94",
+      "url": "https://pisrs.si/pregledPredpisa?id=ZAKO4701"
+    },
+    "input": {
+      "jurisdiction": "SI",
+      "date": "2026-06-15",
+      "documentKind": "invoice",
+      "regime": "EXEMPT",
+      "rateBps": 0,
+      "netCents": 100,
+      "context": {}
+    },
+    "expected": {
+      "canIssue": false,
+      "requiresReview": true,
+      "netCents": 100,
+      "vatCents": 0,
+      "grossCents": 100,
+      "informativeVatCents": 0,
+      "clauseText": "DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1.",
+      "expectedIssues": [
+        "unapproved-rule"
+      ],
+      "buckets": [
+        {
+          "regime": "EXEMPT",
+          "rateBps": 0,
+          "netCents": 100,
+          "vatCents": 0,
+          "grossCents": 100,
+          "informativeVatCents": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "reverse-95-housing",
+    "title": "Obrnjena obveznost in ločeno potrjena stanovanjska storitev",
+    "source": {
+      "article": "ZDDV-1 čl. 76.a",
+      "url": "https://pisrs.si/pregledPredpisa?id=ZAKO4701"
+    },
+    "input": {
+      "jurisdiction": "SI",
+      "date": "2026-06-15",
+      "documentKind": "invoice",
+      "regime": "REVERSE_CHARGE_76A",
+      "rateBps": 950,
+      "netCents": 100,
+      "context": {
+        "customerVatId": "SI12345678",
+        "fursStatus": "regular-si",
+        "propertyAddress": "Primer ul. 1, 1000 Ljubljana",
+        "supplyType": "install_with_material",
+        "buildingType": "flat",
+        "areaM2": 85,
+        "permanentResidence": true,
+        "isInvestor": true,
+        "workType": "new_build"
+      }
+    },
+    "expected": {
+      "canIssue": true,
+      "requiresReview": false,
+      "netCents": 100,
+      "vatCents": 0,
+      "grossCents": 100,
+      "informativeVatCents": 10,
+      "clauseText": "Obrnjena davčna obveznost – DDV ni obračunan na podlagi 76.a člena ZDDV-1.",
+      "expectedIssues": [],
+      "buckets": [
+        {
+          "regime": "REVERSE_CHARGE_76A",
+          "rateBps": 950,
+          "netCents": 100,
+          "vatCents": 0,
+          "grossCents": 100,
+          "informativeVatCents": 10
+        }
+      ]
+    }
+  },
+  {
+    "id": "programming-alone",
+    "title": "Samostojno programiranje potrebuje pregled",
+    "source": {
+      "article": "ZDDV-1 čl. 76.a",
+      "url": "https://pisrs.si/pregledPredpisa?id=ZAKO4701"
+    },
+    "input": {
+      "jurisdiction": "SI",
+      "date": "2026-06-15",
+      "documentKind": "invoice",
+      "regime": "REVERSE_CHARGE_76A",
+      "rateBps": 2200,
+      "netCents": 64000,
+      "context": {
+        "customerVatId": "SI12345678",
+        "fursStatus": "regular-si",
+        "propertyAddress": "Primer ul. 1, 1000 Ljubljana",
+        "supplyType": "basic_programming"
+      }
+    },
+    "expected": {
+      "canIssue": false,
+      "requiresReview": true,
+      "netCents": 64000,
+      "vatCents": 0,
+      "grossCents": 64000,
+      "informativeVatCents": 14080,
+      "clauseText": "Obrnjena davčna obveznost – DDV ni obračunan na podlagi 76.a člena ZDDV-1.",
+      "expectedIssues": [
+        "reverse-charge-construction-unconfirmed"
+      ],
+      "buckets": [
+        {
+          "regime": "REVERSE_CHARGE_76A",
+          "rateBps": 2200,
+          "netCents": 64000,
+          "vatCents": 0,
+          "grossCents": 64000,
+          "informativeVatCents": 14080
+        }
+      ]
+    }
+  },
+  {
+    "id": "advance-after-date",
+    "title": "Plačilo po datumu izdaje",
+    "source": {
+      "article": "ZDDV-1 čl. 33",
+      "url": "https://pisrs.si/pregledPredpisa?id=ZAKO4701"
+    },
+    "input": {
+      "jurisdiction": "SI",
+      "date": "2026-06-15",
+      "documentKind": "advance",
+      "regime": "STANDARD",
+      "rateBps": 2200,
+      "netCents": 15000,
+      "context": {
+        "paymentReceivedDate": "2026-12-31"
+      }
+    },
+    "expected": {
+      "canIssue": false,
+      "requiresReview": true,
+      "netCents": 15000,
+      "vatCents": 3300,
+      "grossCents": 18300,
+      "informativeVatCents": 0,
+      "clauseText": "DDV se obračuna po splošni stopnji 22 % od davčne osnove. Nižja stopnja 9,5 % velja za Prilogo I, posebna nižja stopnja 5 % pa za Prilogo IV (ZDDV-1, 41. člen).",
+      "expectedIssues": [
+        "advance-payment-after-issue"
+      ],
+      "buckets": [
+        {
+          "regime": "STANDARD",
+          "rateBps": 2200,
+          "netCents": 15000,
+          "vatCents": 3300,
+          "grossCents": 18300,
+          "informativeVatCents": 0
+        }
+      ]
+    }
+  },
+  {
+    "id": "credit-reduced-half",
+    "title": "Dobropis in negativna polovica centa pri 9,5 %",
+    "source": {
+      "article": "ZDDV-1 čl. 39",
+      "url": "https://pisrs.si/pregledPredpisa?id=ZAKO4701"
+    },
+    "input": {
+      "jurisdiction": "SI",
+      "date": "2026-06-15",
+      "documentKind": "credit_note",
+      "regime": "REDUCED_95",
+      "rateBps": 950,
+      "netCents": -100,
+      "context": {
+        "originalDocNumber": "RA-2026-175",
+        "originalRuleVersion": "SI-2026",
+        "buildingType": "flat",
+        "areaM2": 85,
+        "permanentResidence": true,
+        "isInvestor": true,
+        "workType": "new_build"
+      }
+    },
+    "expected": {
+      "canIssue": true,
+      "requiresReview": false,
+      "netCents": -100,
+      "vatCents": -10,
+      "grossCents": -110,
+      "informativeVatCents": 0,
+      "clauseText": "Nižja stopnja 9,5 % se uporablja za stanovanja socialne politike, namenjena trajnemu bivanju, če uporabna površina v večstanovanjski stavbi ne presega 120 m² oziroma v enostanovanjski stavbi ne presega 250 m² in je dobava, gradnja, obnova ali popravilo zaračunano neposredno investitorju. Storitve spadajo v SKD F (Pravilnik o izvajanju ZDDV-1, 54. člen, v zvezi s Prilogo I ZDDV-1).",
+      "expectedIssues": [],
+      "buckets": [
+        {
+          "regime": "REDUCED_95",
+          "rateBps": 950,
+          "netCents": -100,
+          "vatCents": -10,
+          "grossCents": -110,
+          "informativeVatCents": 0
+        }
+      ]
+    }
   }
 ]

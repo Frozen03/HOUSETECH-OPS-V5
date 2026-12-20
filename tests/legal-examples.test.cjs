@@ -57,10 +57,27 @@ const REQUIRED_IDS = [
   'cross-border-customer-at',
   'cross-border-customer-hr',
   'cross-border-customer-it',
-  'jurisdiction-at-unsupported'
+  'jurisdiction-at-unsupported',
+  'standard-22-half',
+  'renovation-50',
+  'five-locked-half',
+  'exempt-94-no-proof',
+  'reverse-95-housing',
+  'programming-alone',
+  'advance-after-date',
+  'credit-reduced-half'
 ];
 
 const SOURCES = {
+  'standard-22-half': ['ZDDV-1 čl. 41', ZAKON],
+  'renovation-50': ['Pravilnik o izvajanju ZDDV-1 čl. 54.a', PRAVILNIK],
+  'five-locked-half': ['ZDDV-1 čl. 41; Priloga IV', ZAKON],
+  'exempt-94-no-proof': ['ZDDV-1 čl. 94', ZAKON],
+  'reverse-95-housing': ['ZDDV-1 čl. 76.a', ZAKON],
+  'programming-alone': ['ZDDV-1 čl. 76.a', ZAKON],
+  'advance-after-date': ['ZDDV-1 čl. 33', ZAKON],
+  'credit-reduced-half': ['ZDDV-1 čl. 39', ZAKON],
+
   'standard-22-positive': ['ZDDV-1 čl. 41', ZAKON],
   'standard-22-grouped-rounding-139': ['Pravilnik o izvajanju ZDDV-1 čl. 139', PRAVILNIK],
   'reduced-95-social-flat-85': ['Pravilnik o izvajanju ZDDV-1 čl. 54', PRAVILNIK],
