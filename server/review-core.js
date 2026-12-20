@@ -17,6 +17,9 @@ function review(kind,row,validDate=require('./journal-date').validDate){
   if(['net','vatAmount','amount'].every(k=>numeric(row[k]))&&Math.abs(Number(row.net)+Number(row.vatAmount)-Number(row.amount))>0.02000001)add('amount','Preveri vsoto na izvirniku.');
  }else if(kind==='received'){
   ['supplier','no'].forEach(required);
+  if(Object.hasOwn(row,'documentKind')&&!['invoice','receipt'].includes(row.documentKind))add('documentKind','Izberi račun ali blagajniški račun. Preveri vrsto na izvirniku.');
+  if(Object.hasOwn(row,'currency')&&row.currency!=='EUR')add('currency','Potrdi EUR na izvirniku. Drugih valut ni mogoče knjižiti v EUR.');
+  if(present(row.serviceDate)&&!validDate(row.serviceDate))add('serviceDate','Neveljaven datum storitve.');
   if(!validDate(row.date))add('date','Neveljaven datum izdaje.');
   if(present(row.dueDate)&&!validDate(row.dueDate))add('dueDate','Neveljaven rok plačila.');
   ['net','vatAmount','amount'].forEach(nonnegative);

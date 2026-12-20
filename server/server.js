@@ -4250,12 +4250,7 @@ const v5Knowledge=require('./v5-routes')(app,{
   received:()=>finReceived,
   addCustomers:rows=>{finCustomers.push(...rows);saveFinCustomers();},
   addReceived:rows=>{finReceived.push(...rows);saveFinReceived();},
-  analyzeIncoming:async(file)=>{
-    const text=await imports.documentText(file);if(!text.trim())throw new Error('Dokument nima besedila. Skeniran račun potrebuje OCR.');
-    let data=extractInvoiceText(text);
-    if(/\b(?:USD|GBP|CHF)\b/.test(text))throw new Error('Račun ni jasno v EUR. Uvoz drugih valut zahteva ločeno obravnavo.');
-    return {...data,status:'Za pregled'};
-  },
+  analyzeIncoming:file=>require('./invoice-analysis').analyze(file,extractInvoiceText),
   materials:()=>materials,
   applyMaterialReview:(rows,email)=>{
     const result=require('./material-review').apply(rows,{materials,catalog:centralCatalog.items,prices:finMaterialPrices.byId},email);

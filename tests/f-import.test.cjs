@@ -24,3 +24,33 @@ test('F6-02 validates XML kind, PDF completeness and internal workbook contents'
  const zip=new (require('adm-zip'))();zip.addFile('xl/workbook.xml',Buffer.alloc(500000));
  await assert.rejects(files.inspect(await make('large.xlsx',zip.toBuffer()),'customers'),/velikost/);
 });
+const invoices=require('../server/invoice-analysis');
+test('F6-03 UBL distinguishes invoice totals, balance due and partner roles',()=>{
+ const row=invoices.ubl(xml.replace('</Invoice>','<IssueDate>2026-03-01</IssueDate><DocumentCurrencyCode>EUR</DocumentCurrencyCode>'+
+  '<AccountingSupplierParty><Party><PartyName><Name>Vendor</Name></PartyName></Party></AccountingSupplierParty>'+
+  '<AccountingCustomerParty><Party><PartyName><Name>Buyer</Name></PartyName></Party></AccountingCustomerParty>'+
+  '<LegalMonetaryTotal><TaxExclusiveAmount>50</TaxExclusiveAmount><TaxInclusiveAmount>61</TaxInclusiveAmount><PayableAmount>0</PayableAmount></LegalMonetaryTotal>'+
+  '<TaxTotal><TaxAmount>11</TaxAmount></TaxTotal><InvoiceLine><Item><Name>Probe</Name></Item><InvoicedQuantity unitCode="C62">3</InvoicedQuantity></InvoiceLine></Invoice>'));
+ assert.equal(row.supplier,'Vendor');assert.equal(row.amount,61);assert.equal(row.balanceDue,0);
+ assert.equal(row.items[0].name,'Probe');assert.equal(row.items[0].price,null);
+ assert.equal(row.items[0].qty,3);assert.equal(row.vatAmount,11);
+ assert.throws(()=>invoices.ubl(xml.replace('</Invoice>','<LegalMonetaryTotal><TaxInclusiveAmount currencyID="CHF">2</TaxInclusiveAmount></LegalMonetaryTotal></Invoice>')),/valute/);
+});
+test('F6-03 foreign headings, full number, dates and uncertain tax remain reviewable',()=>{
+ const row=invoices.parse('Lieferant: Test\nRechnungsnummer: AB-2026/01.23\nRechnungsdatum: 01.02.2026\nLeistungsdatum: 31.01.2026\nFällig am: 28.02.2026\nNetto 1.000,00 EUR\nMwSt. 22% 220,00\nGesamtbetrag 1.220,00 EUR');
+ assert.equal(row.no,'AB-2026/01.23');assert.equal(row.date,'2026-02-01');assert.equal(row.dueDate,'2026-02-28');assert.equal(row.serviceDate,'2026-01-31');
+ assert.equal(row.amount,1220);assert.equal(row.vatAmount,220);
+ const bad=invoices.parse('Invoice No: B-12\nInvoice No: C-13\nBalance due 0 USD');
+ assert.equal(bad.no,'');assert.equal(bad.amount,null);assert.equal(bad.vatAmount,null);
+ assert.ok(require('../server/review-core').review('received',bad).some(i=>i.field==='currency'));
+});
+test('F6-03 a scanned invoice takes only the local OCR path when Tesseract is available',async t=>{
+ if(require('node:child_process').spawnSync('tesseract',['--version']).status!==0)return t.skip('Local Tesseract is absent');
+ const pdf=await require('pdf-lib').PDFDocument.create(),page=pdf.addPage([600,360]);
+ const svg='<svg width="1200" height="720" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><g font-family="sans-serif" font-size="46">'+
+  ['Supplier: Example','Invoice No: TEST-2026-567','Invoice date: 2026-01-12','Net 100.00 EUR','VAT 22.00 EUR','Total 122.00 EUR'].map((l,i)=>'<text x="50" y="'+(80+i*95)+'">'+l+'</text>').join('')+'</g></svg>';
+ const image=await pdf.embedPng(await require('sharp')(Buffer.from(svg)).png().toBuffer());
+ page.drawImage(image,{x:0,y:0,width:600,height:360});
+ const make=await fixture(t),row=await invoices.analyze(await make('scan.pdf',await pdf.save()));
+ assert.equal(row.sourceFormat,'OCR');assert.equal(row.no,'TEST-2026-567');assert.equal(row.amount,122);
+});

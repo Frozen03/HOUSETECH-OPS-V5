@@ -96,7 +96,10 @@ module.exports=function(app,c){
     rows.push(...customers.preview(extracted.rows,c.customers()).map(r=>({...r,sourceFile:f.originalname})));
    }else if(purpose==='issued-documents'){
     let data,items=[];try{const layout=require('./invoice-pdf-layout').parse(await require('./pdf-layout').read(f));if(layout){({items,...data}=layout);}}catch(e){rethrowLimit(e);}
-    if(!data)try{data=issued.parse(await require('./import-core').documentText(f));}catch(e){rethrowLimit(e);data=issued.parse('');}
+    if(!data)try{
+     const {text,sourceFormat}=await require('./invoice-analysis').read(f);
+     data={...issued.parse(text),sourceFormat};
+    }catch(e){rethrowLimit(e);data={...issued.parse(''),analysisError:e.message};}
     if(!items.length)try{items=(await documents.extract(f)).slice(0,500).map(r=>({desc:r.name,uom:r.uom,qty:r.qty,price:r.price,vat:'',discount:r.discount??0}));}catch(e){rethrowLimit(e);}
     const duplicateDoc=(c.docs?.()||[]).find(r=>r.importHash===digest||(data.type&&data.no&&data.date&&issued.key(r)===issued.key(data)));
     const uploadedOriginal=await retain(f);
@@ -104,7 +107,10 @@ module.exports=function(app,c){
    }else if(purpose==='received'){
     let parsed;
     try{parsed=await c.analyzeIncoming(f);}catch(error){rethrowLimit(error);if(!f.localUpload)throw error;parsed={supplier:'',no:'',date:'',net:null,vatAmount:null,amount:null,analysisError:String(error.message||error).slice(0,500)};}
-    const {items:_discardedPurchaseItems,...data}=parsed,duplicate=c.received().some(r=>r.importHash===digest||(data.no&&data.date&&invoiceKey(r)===invoiceKey(data)));
+    // Keep purchase line evidence in the receipt review only. Never feed sale proposals.
+    const {items=[],...data}=parsed;
+    data.purchaseLines=items.slice(0,500).map(({name,qty,uom,price,vat,net})=>({name,qty,uom,price,vat,net}));
+    const duplicate=c.received().some(r=>r.importHash===digest||(data.no&&data.date&&invoiceKey(r)===invoiceKey(data)));
     let uploadedOriginal=null;
     if(f.localUpload&&!duplicate){uploadedOriginal=await retain(f);}
     rows.push({...data,id:crypto.randomUUID(),sourceFile:f.originalname,importHash:digest,uploadedOriginal,remote:f.remote||null,duplicate,selected:false,status:'Za pregled',note:duplicate?'Račun že obstaja.':data.analysisError?'Besedilo ni zanesljivo prepoznano. Vnesi podatke ročno: '+data.analysisError:'Preveri dobavitelja, številko, datum in skupni znesek.'});
@@ -206,7 +212,7 @@ module.exports=function(app,c){
     space.archive.push({...row,id:crypto.randomUUID(),docId:doc.id,sourceFile:source.sourceFile,uploadedOriginal:source.uploadedOriginal,importHash:source.importHash,decision:'imported',importedAt:Date.now(),importedBy:req.user.email});added++;
    }
   }else if(batch.purpose==='received'){
-   const pending=[];for(const source of rows){const allowed={};for(const key of ['supplier','vatId','no','date','dueDate','amount','vatAmount','net','iban','reference','category'])if(edits[source.id]?.[key]!==undefined)allowed[key]=edits[source.id][key];
+   const pending=[];for(const source of rows){const allowed={};for(const key of ['supplier','vatId','no','date','dueDate','amount','vatAmount','net','iban','reference','category','serviceDate','documentKind','currency'])if(edits[source.id]?.[key]!==undefined)allowed[key]=edits[source.id][key];
     const row={...source,...allowed};assertReview('received',row,validDate);if(!row.supplier||!row.no||!validDate(row.date)||(row.dueDate&&!validDate(row.dueDate))||['amount','net','vatAmount'].some(k=>row[k]==null||row[k]===''||!Number.isFinite(Number(row[k]))||Number(row[k])<0)||Math.abs(Number(row.net)+Number(row.vatAmount)-Number(row.amount))>0.02)throw new Error('Preveri dobavitelja, številko, datum ter zneske osnova + DDV = skupaj: '+source.sourceFile);
     if([...c.received(),...pending].some(x=>x.importHash===source.importHash||invoiceKey(x)===invoiceKey(row))){skipped++;continue;}
     if(!source.remote?.itemId&&!source.uploadedOriginal)throw new Error('Manjka povezava do izvirnika. Ponovno analiziraj datoteko.');
