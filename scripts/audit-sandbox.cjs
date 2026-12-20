@@ -696,3 +696,24 @@ test('FIN-F3 • two payments from one proforma, applied once to the invoice',as
   assert.match(await page.textContent('#advanceBreakdown'),/122,00.*36,60.*24,40.*61,00/);
   assert.equal(await page.locator('#itemsBody [data-item-field=price]').count(),1);
 });
+
+test('FIN-F5 • statement replay and omitted booking ID do not double a payment',async t=>{
+  const page=await newPage(t);await login(page,'owner');await finance(page);await page.locator('button[data-view=bank]').first().click();
+  async function upload(id){
+    const csv='Datum;Znesek;Lastni IBAN;IBAN partnerja;Sklic;Namen;ID transakcije\n01.06.2026;16.50;SI59191000000000000;SI00000000000000000;SI00 333-2026;Dobava;'+id;
+    const wait=page.waitForResponse(r=>r.url().endsWith('/finance/bank/import'));
+    await page.setInputFiles('#bankImportInput',{name:'izpisek.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+    return (await wait).json();
+  }
+  async function save(){
+    const wait=page.waitForResponse(r=>r.url().endsWith('/finance/bank/commit'));
+    await page.click('#commitBankImport');
+    return (await (await wait).json()).added;
+  }
+  assert.equal((await upload('TX-F5')).summary.newTransactions,1);assert.equal(await save(),1);
+  assert.equal((await upload('TX-F5')).transactions[0].duplicateKind,'exact');assert.equal(await save(),0);
+  assert.equal((await upload('')).transactions[0].duplicateKind,'possible');
+  assert.equal(await page.isChecked('[data-distinct]'),false);assert.equal(await save(),0);
+  await upload('');await page.check('[data-distinct]');assert.equal(await save(),1);
+  assert.equal((await upload('')).transactions[0].duplicateKind,'exact');
+});

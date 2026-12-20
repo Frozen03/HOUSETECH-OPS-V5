@@ -33,3 +33,9 @@ Preverjeno z `node --test tests/{fin-f3-advances,finance-advance-paid-date,fin-f
 `web/finance.js` prilagodi gumb + odprti vrsti dokumenta. V Plačah odpre pripravo obračuna za izbrani mesec z obstoječim preverjanjem pravic. `web/obracun-editor.js` pokaže način obračuna, `web/Finance.html` osveži skripti. Popravljena preizkusa OBR-01 in OBR-02 preverita ločenost internega obračuna od prodajnega osnutka ter dejanski vnos obdobja.
 
 `node --test tests/{fin-f4-docflow,finance-quick-workflows,obr-0*,payroll-*,finance-advance-paid-date,document-preparation}.test.cjs tests/{fin-f3-advances,finance-advance-paid-date,fin-f2-fields-validation,fin-f4-docflow,fin-f1-pdf-qr,v5,legal-document-check,finance-calc,document-preparation}.test.cjs` 96/96. `scripts/audit-sandbox.cjs` FIN-F4, OBR-01, PLA-01 3/3. Preverjeni so prenos samodejnega predloga, ročne spremembe, ponovno odprtje ter gumb + v šestih zavihkih in Plačah. Brez sprememb izračuna plač.
+
+## FIN-F5 · Banka
+
+`server/bank-duplicates.js` in `server/server.js` preverita uvoz ob predogledu in potrditvi. Enak bančni ID na istem računu se preskoči. Če ID manjka, je ob enakem datumu, smeri, računu, partnerju, sklicu, znesku, valuti in zaporedju možna ročna potrditev ločenega plačila v `web/finance.js` in `Finance.html`. Brez primerljivih dokazov sistem ne združuje po znesku. `server/bank-match.js` uporabi tudi samodejni sklic doma izdanega računa.
+
+`node --test tests/{fin-f5-bank,bank-*,payroll-archive-sales-bank,f-intelligence,finance-quick-workflows}.test.cjs` 27/27 in `scripts/audit-sandbox.cjs` FIN-F5 1/1. Ponovni uvoz, manjkajoč ID, ročna potrditev in različna ID-ja. Stanja še naprej temeljijo na izpisku.

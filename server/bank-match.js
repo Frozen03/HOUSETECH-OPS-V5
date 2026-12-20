@@ -10,7 +10,8 @@ function evidence(t,d,{money=Number,paid=0}={}){
  const gross=money(d.totals?.gross??d.amount??0),remaining=cents(gross-paid),txCents=cents(t.amount);
  const currency=String(d.currency||'EUR').toUpperCase(),sameCurrency=String(t.currency||'EUR').toUpperCase()===currency;
  const exactAmount=sameCurrency&&Number.isFinite(remaining)&&remaining===txCents&&txCents>0;
- const ref=canonical(t.reference),docRef=canonical(d.paymentReference||d.reference||d.sklic||d.ref),refHit=!!ref&&!!docRef&&ref===docRef;
+ const generated=t.type==='in'&&!d.importedOriginal?require('./upn-qr').si00Reference(d):null;
+ const ref=canonical(t.reference),docRef=canonical(d.paymentReference||d.sklic||d.reference||d.upnReference||d.ref||generated),refHit=!!ref&&!!docRef&&ref===docRef;
  const no=String(d.no||'').trim(),hay=[t.reference,t.purpose,t.description].join(' ');
  const noHit=no.length>=3&&new RegExp('(^|[^A-Za-z0-9])'+no.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^A-Za-z0-9])','i').test(hay);
  const partner=t.type==='out'?d.supplier:d.customer?.name;

@@ -138,3 +138,19 @@ test('FIN-F5 importing a statement twice adds nothing and only evidenced payment
   assert.match(fs.readFileSync(path.join(root,'web/Finance.html'),'utf8'),/id="bankImportStatus"/);
   assert.match(fs.readFileSync(path.join(root,'web/Finance.html'),'utf8'),/id="authGate"/);
 });
+
+test('FIN-F5 independent entry IDs, partner, currency and own account delimit duplicate review',()=>{
+  const base={transactionId:'ID-A',date:'2026-11-01',amount:122,type:'in',currency:'EUR',iban:partnerIban,reference:'SI00 2-2026',accountIban:ownIban};
+  const seen=require('../server/bank-duplicates').index([imports.normalizeTx(base)]);
+  const check=patch=>seen.check(imports.normalizeTx({...base,transactionId:'',...patch}));
+  assert.equal(check({transactionId:'ID-A'}),'exact');
+  assert.equal(check({transactionId:'ID-B'}),'');
+  assert.equal(check({purpose:'Invoice',reference:'SI002-2026'}),'possible');
+  for(const patch of [{iban:'OTHER'},{accountIban:partnerIban},{currency:'USD'},{type:'out'},{statementIndex:1},{amount:100},{reference:''}])assert.equal(check(patch),'');
+  const doc={id:'a',type:'invoice',no:'002/2026',amount:122,status:'Izdano'};
+  const match=docs=>require('../server/bank-match').match(base,docs).status;
+  assert.equal(match([doc]),'auto');
+  assert.equal(match([{...doc,importedOriginal:true}]),'review');
+  assert.equal(match([doc,{...doc,id:'b'}]),'review');
+  assert.equal(match([{...doc,paymentReference:'SI00 9-2026'}]),'review');
+});
