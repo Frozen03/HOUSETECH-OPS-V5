@@ -45,3 +45,9 @@ Preverjeno z `node --test tests/{fin-f3-advances,finance-advance-paid-date,fin-f
 V `web/Finance.html` in `web/finance.js` izbira po imenu in enoti nadomesti prepisovanje ID. Predogled navede količino, število osnutkov in nedotaknjenih izdanih zapisov. `server/finance-catalog-clean.js` in `server/server.js` zaznata zastarele odobritve in zavrneta ponovni prenos. Povrnitev zadnje kopije po osvežitvi zahteva nespremenjen katalog, zalogo in dokumente. Stare kopije brez dokazljivega stanja zahtevajo ročni pregled. `server/import-transaction.js` omogoča skupno obnovo izvirne vsebine. Dnevniki niso cilj zapisovanja.
 
 `node --test tests/{fin-clean,kb-03-context,f-import,alternative-catalog-selection,catalog-review-core}.test.cjs` 25/25, `scripts/audit-sandbox.cjs` FIN-CLEAN 1/1. Uveljavitev, ohranitev izdanih dokumentov in povrnitev so preverjene samo na začasnih testnih podatkih.
+
+## FIN-X01 · Uvoz izdanih dokumentov
+
+`server/issued-document-import.js`, `server/v5-inbound-routes.js` in `server/server.js` ločijo številčne serije od zunanjih oznak ter pred pripenjanjem preverijo tudi datum, osnovo in DDV. `web/inbound.js` in `web/Finance.html` pokažeta rezultat obdelave in potrjeno številko v paketu. Uvoz ne izda novega dokumenta. Predlogi prodajnih cen ostanejo v ločenem pregledu.
+
+`node --test tests/{issued-document-import,f-import,finance-numbering,import-review-draft,f-intelligence}.test.cjs` 28/28. `scripts/audit-sandbox.cjs` FIN-X01 in F6-05 2/2. Uvoz 052/2024, zaznava 52/2024, naslednja 053/2024, izvoz enakega PDF, nespremenjen cenik. Posebne zunanje oznake se ohranijo.

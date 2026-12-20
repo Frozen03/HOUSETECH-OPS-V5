@@ -17,8 +17,19 @@ function clean(row){
  if(!Object.hasOwn(TYPES,r.type)||!r.no||!r.customerName||!r.date||(row.dueDate&&!r.dueDate)||[r.net,r.vatAmount,r.amount].some(x=>x===null)||Math.abs(r.net+r.vatAmount-r.amount)>.02)throw new Error('Preveri vrsto, številko, stranko, datum ter zneske: osnova + DDV = skupaj.');
  return r;
 }
-const key=r=>[r.type,str(r.no||r.number).toLowerCase().replace(/\s/g,''),str(r.date).slice(0,4)].join('|');
-module.exports={TYPES,parse,clean,key};
+function key(r){
+ const no=str(r.no||r.number).toLowerCase().replace(/\s/g,'');
+ const serial=no.match(/^([a-z]?)0*([1-9]\d*)\/(\d{4})$/);
+ // Padding is presentation only for a numbered series. Keep the original text on the record.
+ if(serial)return [r.type,serial[1]+serial[2],serial[3]].join('|');
+ return [r.type,no,str(r.date).slice(0,4)].join('|');
+}
+function canAttach(document,row){
+ const totals=document.totals||{},same=(a,b)=>a!=null&&b!=null&&Math.round(Math.abs(Number(a))*100)===Math.round(Math.abs(Number(b))*100);
+ return key(document)===key(row)&&document.date===row.date&&str(document.customer?.name).toLowerCase()===str(row.customerName).toLowerCase()
+   &&same(totals.gross,row.amount)&&same(totals.net,row.net)&&same(totals.vat,row.vatAmount);
+}
+module.exports={TYPES,parse,clean,key,canAttach};
 function lineItems(raw,reverse=false){
  if(!Array.isArray(raw)||!raw.length||raw.length>500)throw new Error('Preglej in potrdi dejanske postavke dokumenta (1–500).');
  return raw.map((r,i)=>{

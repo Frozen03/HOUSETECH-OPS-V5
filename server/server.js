@@ -3301,6 +3301,7 @@ function maxSeriesSeq(docs, prefix, year, ignoreIds){
   for(const d of docs||[]){
     if(d?.external===true&&!d.importedOriginal||finDocDraft(d)||ignoreIds?.has(d.id)) continue;
     const parsed = parseFinDocNo(d.no||d.number||d.docNo);
+    if(d.importedOriginal&&FIN_DOC_SERIES[normalizeFinDocType(d.type)]!==prefix)continue;
     if(parsed&&parsed.prefix===prefix&&parsed.year===year&&parsed.seq>max) max=parsed.seq;
   }
   return max;

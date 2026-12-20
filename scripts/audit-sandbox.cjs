@@ -757,3 +757,27 @@ test('FIN-CLEAN • named source, destination and preview invalidation without a
   await page.selectOption('#cleanupTo','');
   assert.ok(await page.isDisabled('#cleanupApprove'));assert.ok(await page.isDisabled('#cleanupApply'));
 });
+
+test('FIN-X01 • preserve the series, review duplicates and keep sale proposals unpublished',async t=>{
+ const owner=await session(t,'owner');
+ const before=await (await owner.get('/catalog')).json();
+ const stage=async label=>{
+   const pdf=await require('pdf-lib').PDFDocument.create();pdf.addPage().drawText(label);
+   return (await owner.post('/finance/v5/imports/local',{multipart:{purpose:'issued-documents',file:{name:'uvoz.pdf',mimeType:'application/pdf',buffer:Buffer.from(await pdf.save())}}})).json();
+ };
+ const edit={type:'invoice',no:'052/2024',date:'2024-06-05',customerName:'Kupec',net:100,vatAmount:22,amount:122,paymentStatus:'Izdano',vatMode:'standard',items:[{desc:'Poskusna storitev',uom:'h',qty:1,price:100,vat:22,discount:0}]};
+ const apply=(batch,patch={})=>owner.post('/finance/v5/imports/apply',{data:{confirmed:true,batchId:batch.id,selectedIds:[batch.rows[0].id],edits:{[batch.rows[0].id]:{...edit,...patch}}}});
+ const first=await stage('Test A'),result=await (await apply(first)).json();
+ assert.ok(result.batch,JSON.stringify(result));assert.equal(result.batch.rows[0].importDecision,'imported');assert.equal(result.batch.relatedBatchIds.length,1);
+ assert.deepEqual(await (await owner.get('/catalog')).json(),before);
+ const second=await stage('Test B'),alias={no:'52/2024'};
+ assert.equal((await apply(second,alias)).status(),400);
+ assert.equal((await apply(second,{...alias,duplicateAction:'attach',date:'2024-06-06'})).status(),400);
+ const linked=await (await apply(second,{...alias,duplicateAction:'attach'})).json();
+ assert.equal(linked.batch.rows[0].importDecision,'attached');
+ assert.equal(linked.batch.rows[0].documentId,result.batch.rows[0].documentId);
+ assert.equal((await (await owner.get('/finance/next-number?type=invoice&year=2024')).json()).no,'053/2024');
+ const docs=await (await owner.get('/finance/docs')).json();
+ assert.equal(docs.filter(d=>d.no===edit.no||d.no===alias.no).length,1);
+ assert.deepEqual(await (await owner.get('/catalog')).json(),before);
+});

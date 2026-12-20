@@ -236,7 +236,7 @@ module.exports=function(app,c){
    if(duplicate){
     if(edit.duplicateAction==='skip'){skipped++;next.archive.push({...row,id:crypto.randomUUID(),docId:duplicate.id,sourceFile:source.sourceFile,uploadedOriginal:source.uploadedOriginal,importHash:source.importHash,decision:'skipped',importedAt:Date.now(),importedBy:req.user.email});}
     else if(edit.duplicateAction==='attach'){
-     if(issued.key(duplicate)!==issued.key(row)||String(duplicate.customer?.name||'').trim().toLowerCase()!==row.customerName.toLowerCase()||!Number.isFinite(Number(duplicate.totals?.gross))||Math.abs(Number(duplicate.totals?.gross)-Math.abs(row.amount))>.02)throw new Error('Podatki se razlikujejo od obstoječega dokumenta. Preveri številko, stranko in znesek ali izberi preskok.');
+     if(!issued.canAttach(duplicate,row))throw new Error('Podatki se razlikujejo od obstoječega dokumenta. Preveri številko, datum, stranko, osnovo, DDV in znesek ali izberi preskok.');
      next.archive.push({...row,id:crypto.randomUUID(),docId:duplicate.id,sourceFile:source.sourceFile,uploadedOriginal:source.uploadedOriginal,importHash:source.importHash,decision:'attached',importedAt:Date.now(),importedBy:req.user.email});skipped++;
     }else throw new Error('Podvojitev: '+duplicate.no+' · '+(duplicate.customer?.name||'')+' · '+duplicate.date+'. Izberi preskok ali povezavo z obstoječim dokumentom.');
    }else{
@@ -248,6 +248,9 @@ module.exports=function(app,c){
     if(proposals.length){const related={id:crypto.randomUUID(),purpose:'catalog',sourceType:'historical-sale',sourceDocumentId:doc.id,rows:proposals.map(r=>({...r,selected:false,sourceType:'historical-sale',note:'Potrjena izdana postavka; zgodovinska prodajna cena brez DDV pred popustom. Pred objavo preveri vrsto in trenutno ceno.'})),errors:[],createdAt:Date.now(),by:req.user.email};next.batches.push(related);batch.relatedBatchIds=[...(batch.relatedBatchIds||[]),related.id];}
     next.archive.push({...row,id:crypto.randomUUID(),docId:doc.id,sourceFile:source.sourceFile,uploadedOriginal:source.uploadedOriginal,importHash:source.importHash,decision:'imported',importedAt:Date.now(),importedBy:req.user.email});added++;
    }
+   const decision=next.archive.at(-1);
+   const index=batch.rows.indexOf(source);
+   batch.rows[index]={...source,...row,importDecision:decision.decision,documentId:decision.docId};
   }else if(batch.purpose==='received'){
    const pending=[];for(const source of rows){const allowed={};for(const key of ['supplier','vatId','no','date','dueDate','amount','vatAmount','net','iban','reference','category','serviceDate','documentKind','currency'])if(edits[source.id]?.[key]!==undefined)allowed[key]=edits[source.id][key];
     if(source.currency&&source.currency!=='EUR')throw Error('Tuja valuta zahteva ločeno obravnavo.');
