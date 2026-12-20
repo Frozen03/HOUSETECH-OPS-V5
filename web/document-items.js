@@ -147,8 +147,10 @@
   const source=row.matchSource==='confirmed-alias'?'Potrjena povezava podjetja':row.matchSource==='company-material'?'Material podjetja':row.matchSource==='company-catalog'?'Cenik podjetja':'Ročni pregled';
   const suggestions=(Array.isArray(row.suggestions)?row.suggestions:[]).slice(0,3).map(item=>[item.name,item.model,item.sku,item.uom].filter(Boolean).join(' · '));
   const title=[row.possibleDuplicate?'Možen dvojnik':'',source,row.priceSource==='manual'?'ročna cena':row.priceSource==='company-catalog'?'cena iz cenika':''].filter(Boolean).join(' · ');
+  const remember=row.manualSelection&&row.catalogId&&row.sourceAlias&&!row.learningRuleId&&fold(row.sourceAlias)!==fold(lineName(row))?
+    '<button type="button" class="text-btn" data-confirm-alias>Zapomni si povezavo</button>':'';
   return '<details class="kb-evidence"><summary>'+esc(title)+'</summary><div>Vrstica '+esc(row.sourceLine)+' · '+esc(row.sourceText)+'</div>'+
-    (suggestions.length?'<div>Možnosti iz kataloga</div><ul>'+suggestions.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':'')+'</details>';
+    (suggestions.length?'<div>Možnosti iz kataloga</div><ul>'+suggestions.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':'')+remember+'</details>';
  }
  function render(){
   const rows=api.items();
@@ -243,7 +245,7 @@
  function priceText(option, qty){
   const pick=api.tierPrice?api.tierPrice(option, qty):{price:option.price??null};
   const price=pick?.price;
-  if(price==null||price===''||!Number.isFinite(Number(price))||Number(price)===0) return 'brez cene';
+  if(price==null||price===''||!Number.isFinite(Number(price))) return 'brez cene';
   return money(price);
  }
  function paintPicker(){
@@ -319,7 +321,7 @@
   row.uom=option.uom||row.uom||'kos';
   row.price=pick.price==null||pick.price===''?null:Number(pick.price);
   if(row.sourceText){
-   delete row.learningRuleId;row.matchSource='company-catalog';row.suggestions=[];
+   delete row.learningRuleId;row.manualSelection=true;row.matchSource='company-catalog';row.suggestions=[];
    row.priceSource=row.price==null?null:'company-catalog';
   }
   row.priceSuggested=row.price!=null;
@@ -581,7 +583,7 @@
     row.price=null;row.priceSource=null;
     const price=tr?.querySelector('[data-item-field="price"]');if(price)price.value='';
    }
-   row.refKind='manual';row.refId='';row.catalogId='';row.matchSource=null;row.suggestions=[];
+   row.refKind='manual';row.refId='';row.catalogId='';row.matchSource=null;row.manualSelection=false;row.suggestions=[];
    delete row.learningRuleId;
   }
   if(field==='name'){const previous=lineName(row);row.name=el.value;row.desc=el.value;if(row.refId&&fold(el.value)!==fold(previous)){row.refKind='manual';row.refId='';}if(el===document.activeElement)openPicker(el, el.value, 'row', Number(el.closest('[data-item-index]').dataset.itemIndex));}
@@ -600,6 +602,15 @@
    $('addItemBtn').onclick=()=>{api.items().push(blank());api.changed();};
    $('addSectionBtn')?.addEventListener('click',()=>{const section={id:crypto.randomUUID(),type:'section',name:'Sklop',desc:'Sklop'};api.items().push(section);api.changed();});
    $('itemsBody').onclick=e=>{
+    const remember=e.target.closest('[data-confirm-alias]');
+    if(remember){
+     const row=api.items()[Number(remember.closest('[data-item-index]').dataset.itemIndex)];
+     if(row?.manualSelection&&api.confirmAlias){
+      remember.disabled=true;
+      api.confirmAlias(row).finally(()=>{remember.disabled=false;});
+     }
+     return;
+    }
     if(e.target.closest('[data-add-item]')){api.items().push(blank());api.changed();return;}
     const up=e.target.closest('[data-section-up]');if(up){const index=Number(up.dataset.sectionUp);const row=api.items()[index];commitOrder(moveSectionBlock(api.items(), index, -1), row);return;}
     const down=e.target.closest('[data-section-down]');if(down){const index=Number(down.dataset.sectionDown);const row=api.items()[index];commitOrder(moveSectionBlock(api.items(), index, 1), row);return;}

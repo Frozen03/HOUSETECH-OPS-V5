@@ -2,47 +2,51 @@ const crypto=require('crypto');
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/č/g,'c').replace(/š/g,'s').replace(/ž/g,'z').replace(/[^a-z0-9]+/g,' ').trim();
 const unit=s=>({kom:'kos',pcs:'kos',KOS:'kos',ura:'h',ure:'h',m2:'m²',m3:'m³'}[s]||String(s||'kos').toLowerCase());
 const amount=v=>v==null||typeof v==='string'&&!v.trim()?null:typeof v==='number'?v:typeof v==='string'&&/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(v.trim())?Number(v.replace(',','.')):NaN;
+const knowledge=require('./knowledge-context');
+const {price:listedPrice,family}=require('./knowledge-matching');
+const {quantity}=require('./field-notes');
 function matchCatalog(text,items,kind,uom){
- const identity=require('./item-identity'),requested={name:text,uom},matches=items.filter(i=>{
-  if(kind&&i.kind!==kind&&!(kind==='STORITVE'&&['DELO','MERITVE','PROGRAMIRANJE','PREVOZ'].includes(i.kind)))return false;
-  const evidence=identity.compare(requested,i);
-  return evidence.exactName&&!evidence.conflicts.length&&!evidence.unverified.some(k=>k!=='kind'&&(k!=='unit'||Boolean(uom)));
- });
- return matches.length===1?{item:matches[0],score:1}:null;
+ const hit=knowledge.create({catalog:items}).lookup({name:text,kind,uom});
+ return hit.item?{...hit,score:1}:null;
 }
-function workFromJournal(job,catalog){
- const entries=job.objectEntries?.length?job.objectEntries:[{objectId:job.objectId||'',activity:job.activity,materials:job.materials||[]}];const rows=[];
+function workFromJournal(job,catalog,ctx=knowledge.create({catalog})){
+ ctx.check(job);
+ const entries=job.objectEntries?.length?job.objectEntries:[{objectId:job.objectId||'',activity:job.activity,materials:job.materials||[]}],rows=[];
  for(const entry of entries){
-  // Split individual clauses. Unit-anchored quantities never consume fi60/5x2.5 dimensions.
+  ctx.check(entry);
+  const materials=entry.materials||[];
+  materials.forEach(ctx.check);
   const clauses=String(entry.activity||'').split(/\n|;|,(?!\d)|\.(?=\s+[A-ZČŠŽ])/).map(x=>x.trim()).filter(Boolean);
-  for(let i=0;i<clauses.length;i++){
-   const text=clauses[i],explicit=text.match(/\b(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h|ur|x)\b/i);
-   const material=entry.materials?.filter(m=>norm(text).includes('doz')&&norm(m.name).includes('doz')||norm(text).includes('vticnic')&&norm(m.name).includes('vticnic'))||[];
-   const inferred=!explicit&&material.length===1?amount(material[0].qty):null;
-   const qty=explicit?amount(explicit[1]):inferred,match=matchCatalog(explicit?text.replace(explicit[0],'').trim():text,catalog,'STORITVE',explicit&&explicit[2].toLowerCase()!=='x'?explicit[2]:undefined);
-   rows.push({id:crypto.randomUUID(),key:`work:${job.id}:${entry.objectId||''}:${i}`,jobId:job.id,objectId:entry.objectId||'',description:text,
-    qty,uom:explicit&&explicit[2].toLowerCase()!=='x'?unit(explicit[2]):match?.item.uom||'kos',price:match?.item.activePrice??null,
-    catalogId:match?.item.id||'',source:explicit?'iz opisa':inferred!=null?'predlog iz porabe materiala':'količina manjka',
-    confirmed:false,needsReview:true,qtyEvidence:explicit?explicit[0]:inferred!=null?material[0].name:''});
+  for(const [i,text] of clauses.entries()){
+   const q=quantity(text,{inside:true});
+   const matching=materials.filter(m=>norm(text).includes('doz')&&norm(m.name).includes('doz')||norm(text).includes('vticnic')&&norm(m.name).includes('vticnic'));
+   const inferred=q.qty==null && matching.length===1 && (!matching[0].uom||require('./item-identity').unitKey(matching[0].uom)==='kos')?amount(matching[0].qty):null;
+   const proposal=Number.isFinite(inferred)&&inferred>0?inferred:null;
+   const uom=q.uom||(proposal!=null?'kos':null);
+   const request={name:q.name,kind:'STORITVE',uom,qty:q.qty??proposal};
+   const hit=ctx.lookup(request),item=hit.item,price=listedPrice(item);
+   rows.push({id:crypto.randomUUID(),key:['work',job.id,entry.objectId||'',i].join(':'),jobId:job.id,objectId:entry.objectId||'',description:text,
+    qty:request.qty,uom:uom||item?.uom||null,price,priceSource:price==null?null:'company-catalog',
+    catalogId:item?.id||'',learningRuleId:hit.ruleId,knowledge:ctx.review(request),
+    source:q.evidence?'iz opisa':proposal!=null?'predlog iz porabe materiala':'količina manjka',
+    confirmed:false,needsReview:true,qtyEvidence:q.evidence||(proposal!=null?matching[0].name:'')});
   }
- }return rows;
+ }
+ return rows;
 }
 function cleanItems(items){
  if(!Array.isArray(items)||items.length>2000)throw new Error('Neveljaven seznam postavk.');
  return items.map(i=>{const qty=amount(i.qty),price=amount(i.price);if(qty!=null&&(!Number.isFinite(qty)||qty<0)||price!=null&&(!Number.isFinite(price)||price<0))throw new Error('Neveljavna količina ali cena.');
-  return {id:crypto.randomUUID(),description:String(i.description||i.name||'').slice(0,10000),detail:String(i.detail||'').slice(0,20000),qty,price,uom:unit(i.uom),kind:['MATERIAL','STORITVE'].includes(i.kind)?i.kind:'MATERIAL',objectId:String(i.objectId||''),catalogId:String(i.catalogId||''),taxCategory:['goods','service','construction','housing-installation'].includes(i.taxCategory)?i.taxCategory:(i.kind==='STORITVE'?'service':'goods'),confirmed:false,source:String(i.source||'predlog')};});
+  return {...require('./item-identity').properties(i),id:crypto.randomUUID(),description:String(i.description||i.name||'').slice(0,10000),detail:String(i.detail||'').slice(0,20000),qty,price,uom:i.uom?unit(i.uom):null,kind:family(i.kind)==='STORITVE'?'STORITVE':'MATERIAL',objectId:String(i.objectId||''),catalogId:String(i.catalogId||''),taxCategory:['goods','service','construction','housing-installation'].includes(i.taxCategory)?i.taxCategory:(family(i.kind)==='STORITVE'?'service':'goods'),confirmed:false,source:String(i.source||'predlog')};});
 }
-function parsedLines(text,catalog=[]){
- return cleanItems(String(text).split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(line=>{
-  const a=line.match(/^\s*(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h)\s+(.+)$/i),b=line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(kos|kom|kpl|m²|m2|m³|m3|m|h)\b/i);
-  const description=a?a[3]:b?b[1]:line,kind=/monta|vezav|vrtan|program|merit|izvedb|priklop/i.test(description)?'STORITVE':'MATERIAL',match=matchCatalog(description,catalog,kind,a?a[2]:b?b[3]:undefined);
-  return {description,qty:a?a[1]:b?b[2]:null,uom:a?a[2]:b?b[3]:match?.item.uom||'kos',price:match?.item.activePrice??null,catalogId:match?.item.id,kind,source:'uvoženo besedilo'};
- }));
+function parsedLines(text,catalog=[],rules=[]){
+ return require('./planned-quote').prepare(text,catalog,[],rules).items.filter(i=>i.type!=='section');
 }
 function composeQuote(rows,{includeLabour,recipes=[],catalog=[]}){
  if(typeof includeLabour!=='boolean')throw new Error('Izberi, ali ponudba vključuje izvedbo.');
- const result=rows.filter(r=>includeLabour||r.kind!=='STORITVE').map(r=>({...r})),questions=[],requirements=new Map();
+ const result=rows.filter(r=>includeLabour||family(r.kind)!=='STORITVE').map(r=>({...r})),questions=[],requirements=new Map();
  for(const row of rows){
+  if(!row.catalogId||row.alternatives?.length||(!includeLabour&&family(row.kind)==='STORITVE'))continue;
   const recipe=recipes.find(r=>r.confirmed===true&&r.catalogId===row.catalogId);if(!recipe)continue;
   for(const part of recipe.parts||[]){const item=catalog.find(c=>c.id===part.catalogId);if(!item||!includeLabour&&item.kind!=='MATERIAL')continue;
    const current=row.qty==null?null:row.qty*Number(part.perUnit),previous=requirements.get(item.id)||0;
@@ -52,7 +56,7 @@ function composeQuote(rows,{includeLabour,recipes=[],catalog=[]}){
    const missing=required==null?null:Math.max(0,required-known);
    if(missing===0)continue;
    if(existing.length&&missing==null){questions.push('Preveri količino spremljevalnega materiala: '+item.name);continue;}
-   result.push({id:crypto.randomUUID(),description:item.name,kind:item.kind==='MATERIAL'?'MATERIAL':'STORITVE',qty:missing,uom:item.uom,price:item.activePrice,catalogId:item.id,confirmed:false,source:'potrjena sestava: '+row.description});}
+   result.push({id:crypto.randomUUID(),description:item.name,kind:item.kind==='MATERIAL'?'MATERIAL':'STORITVE',qty:missing,uom:item.uom,price:listedPrice(item),catalogId:item.id,confirmed:false,source:'potrjena sestava: '+row.description});}
  }
  if(!recipes.length)questions.push('Sestave potrebnega materiala še niso potrjene. Preglej povezovalni, pritrdilni in drobni material.');
  if(result.some(r=>r.qty==null))questions.push('Dopolni manjkajoče količine.');if(result.some(r=>r.price==null))questions.push('Dopolni manjkajoče cene.');

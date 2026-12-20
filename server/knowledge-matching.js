@@ -25,6 +25,7 @@ function price(item) {
 }
 // Construct per analysis. Inverted indexes narrow down suggestions but never supply a price.
 function createMatcher(catalog,materials=[],rules=[]){
+  catalog=catalog.filter(i=>i.active!==false&&!i.mappedTo);
   const names=new Map(), codes=new Map(), words=new Map();
   const linked=new Set(catalog.map(i=>i.materialId).filter(Boolean));
   const stockNames=new Set(catalog.filter(i=>i.kind==='MATERIAL').map(i=>key(i.name)));
@@ -36,7 +37,7 @@ function createMatcher(catalog,materials=[],rules=[]){
     for(const t of new Set(terms(item.name).map(token)))add(words,t,entry,80);
   }
   for(const item of catalog)put(item);
-  for(const m of materials)if(m.id && !linked.has(m.id)&&!stockNames.has(key(m.name))){
+  for(const m of materials)if(m.id && m.active!==false && !m.mappedTo && !linked.has(m.id)&&!stockNames.has(key(m.name))){
     put({...m,id:'',kind:'MATERIAL',materialId:m.id,activePrice:null});
   }
   const aliases=new Map();
@@ -65,7 +66,7 @@ function createMatcher(catalog,materials=[],rules=[]){
     }
     const matches=(candidates||[]).filter(entry=>{
       const evidence=compare(entry);
-      if(!evidence||!entry.item.uom)return false;
+      if(!evidence||!entry.item.uom||identity.conflictsIn([entry.item]).length)return false;
       if(name && key(name)!==key(entry.item.name))return false;
       // An explicit code still has to agree with every supplied selector.
       return !evidence.unverified.some(k=>k!=='kind' && (k!=='unit'||uom) &&

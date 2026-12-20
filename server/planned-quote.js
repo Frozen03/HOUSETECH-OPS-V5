@@ -41,6 +41,7 @@ function prepare(text,catalog=[],materials=[],rules=[],lookup=createMatcher(cata
   return {id:id(),description,detail:'',kind,qty,uom:unit,price:amount,catalogId:item?.id||'',
     refId:item?.materialId||item?.serviceId||item?.id||'',taxCategory:kind==='MATERIAL'?'goods':'service',
     status,phase:warnings.phase,confirmed:false,sourceText:source.text,sourceLine:source.number,
+    sourceAlias:allowPrice&&name.length<=200?name:null,sourceUnit:uom||null,sourceKind:kind,
     priceSource:amount==null?null:'company-catalog',matchSource:match.source||null,
     suggestions:match.suggestions,...(match.ruleId?{learningRuleId:match.ruleId}:{})};
  }

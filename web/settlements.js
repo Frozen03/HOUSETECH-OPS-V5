@@ -21,7 +21,8 @@
   function priceCell(row,kind){
     if(saved||draft.kind==='people'&&kind==='work') return row.monthly?'Fiksno':row.price==null?'—':unitMoney(row.price);
     if(draft.kind==='people'&&row.ownership!=='own'&&kind==='material')return row.price==null?'—':unitMoney(row.price);
-    return `<input class="settlement-price" aria-label="Cena ${esc(row.description)}" type="number" min="0" step="0.0001" data-settle-price="${kind}" data-key="${esc(row.key)}" value="${row.price??''}" placeholder="Vnesi ceno">`;
+    const hint=row.suggestedPrice!=null&&row.price==null?'<small>Predlog iz cenika · '+esc(unitMoney(row.suggestedPrice))+'</small>':'';
+    return `<input class="settlement-price" aria-label="Cena ${esc(row.description)}" type="number" min="0" step="0.0001" data-settle-price="${kind}" data-key="${esc(row.key)}" value="${row.price??''}" placeholder="Vnesi ceno">`+hint;
   }
   const table=(heads,rows)=>`<div class="table-wrap"><table class="data-table"><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${heads.length}">Ni postavk.</td></tr>`}</tbody></table></div>`;
   function render(){

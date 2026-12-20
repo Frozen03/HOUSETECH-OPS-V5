@@ -3808,14 +3808,14 @@ app.get('/finance/work-settlements/options',authRequired,financeAccess,(req,res)
 app.get('/finance/work-settlements',authRequired,financeAccess,(req,res)=>res.json(workSettlements.map(({id,number,title,from,to,totals,createdAt})=>({id,number,title,from,to,totals,createdAt})).reverse()));
 app.post('/finance/work-settlements/preview',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
   try {
-    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
+    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves,confirmedRules:v5Knowledge.confirmedRules()});
     res.json(Object.assign({}, reviewed.report, {payrollReview:reviewed.review}));
   }
   catch(e){res.status(400).json({error:e.message});}
 });
 app.post('/finance/work-settlements',authRequired,financeAccess,companyScope.scopeRequest,async(req,res)=>{
   try {
-    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves});
+    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves,confirmedRules:v5Knowledge.confirmedRules()});
     const report=reviewed.report, payrollLegal=reviewed.review;
     if(req.body?.monthlyAdjustments?.some(a=>a.kind==='deduction')&&req.body.deductionsConfirmed!==true)return res.status(400).json({error:'Potrdi zakonito podlago odbitkov.'});
     if(payrollLegal.canIssue!==true)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Informativnega obračuna ni dovoljeno shraniti.',payrollReview:payrollLegal});
@@ -3987,7 +3987,11 @@ app.get("/finance/unbilled-jobs", authRequired, financeAccess, (req,res)=>{
   const track=req.query.track==='internal'?'internal':'invoice';
   const list=(jobs||[]).filter(j=>(!projectId||String(j.projectId)===projectId)&&(!objectId||(String(j.objectId||"")===objectId||(j.objectEntries||[]).some(e=>String(e.objectId)===objectId)))&&j.ts>=from&&j.ts<=to&&!j.financeDocId);
   const billed=finBilledJobIds(finDocs,track);
-  res.json(list.filter(j=>!billed.has(String(j.id))));
+  const context=require('./knowledge-context').create({catalog:centralCatalog.items,confirmedRules:v5Knowledge.confirmedRules()});
+  res.json(list.filter(j=>!billed.has(String(j.id))).map(j=>{
+    context.check(j);
+    return {...j,materials:(j.materials||[]).map(context.journalMaterial)};
+  }));
 });
 app.post("/finance/mark-jobs-billed", authRequired, financeAccess, (req,res)=>{
   const ids=new Set(Array.isArray(req.body?.jobIds)?req.body.jobIds.map(String):[]);
@@ -4223,7 +4227,7 @@ app.post('/finance/ai/catalog-publish',authRequired,financeAccess,(req,res)=>{
 
 // Seed only new, unambiguous items from explicit reference catalog sheets; never overwrite an active manual price.
 const v5SeedPath=path.join(__dirname,'seeds','catalog-v5.json');
-if(process.env.V5_IMPORT_REFERENCE_CATALOG==='true'&&fs.existsSync(v5SeedPath)&&centralCatalog.v5ReferenceSeed!==5){
+if(!companyScope.current&&process.env.V5_IMPORT_REFERENCE_CATALOG==='true'&&fs.existsSync(v5SeedPath)&&centralCatalog.v5ReferenceSeed!==5){
   const seed=JSON.parse(fs.readFileSync(v5SeedPath,'utf8'));const key=x=>require('./v5-core').norm(x.name)+'|'+require('./v5-core').unit(x.uom)+'|'+x.kind;
   const backupDir=path.join(DATA_DIR,'backups','before-v5-catalog');fs.mkdirSync(backupDir,{recursive:true});
   for(const file of [finCatalog,P.materials,FIN.services,FIN.materialPrices])if(fs.existsSync(file)&&!fs.existsSync(path.join(backupDir,path.basename(file))))fs.copyFileSync(file,path.join(backupDir,path.basename(file)));
@@ -4237,7 +4241,7 @@ if(process.env.V5_IMPORT_REFERENCE_CATALOG==='true'&&fs.existsSync(v5SeedPath)&&
 }
 
 function plannedTaskIds(){return fs.existsSync(P.workplans)?fs.readdirSync(P.workplans).filter(f=>/^plan-\d{4}-\d{2}\.json$/.test(f)).flatMap(f=>Object.values(readJSON(path.join(P.workplans,f),{days:{}}).days||{}).flat().filter(a=>a.status!=='Opravljeno').flatMap(a=>[a.taskId,...(a.todoIds||[])].filter(Boolean))):[];}
-require('./v5-routes')(app,{
+const v5Knowledge=require('./v5-routes')(app,{
   dataDir:DATA_DIR,readJSON,writeJSON,auth:authRequired,finance:financeAccess,upload,storage:durable,drive:driveArchive,
   catalog:()=>centralCatalog,projects:()=>projects,users:()=>users,settings:()=>finSettings,rules:()=>aiRules,
   holidays:()=>holidays,

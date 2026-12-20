@@ -353,3 +353,47 @@ test('STAB01 • a PDF above the page limit rejects the whole import including e
   assert.deepEqual(await workspace(),before);
   assert.deepEqual(await fs.readdir(originals),prior);
 });
+
+test('KB-03 • choosing a correction needs confirmation, uses the current catalog and can be revoked', async t=>{
+  const api=await session(t,'owner');
+  const label='Preizkusni stenski modul';
+  const text='2 kos Stenska enota';
+  const created=await api.post('/finance/v5/catalog/apply',{data:{confirmed:true,items:[
+    {name:label,uom:'kos',kind:'MATERIAL',selected:true,proposedPrice:27}
+  ]}});
+  assert.equal(created.status(),200);
+  const page=await newPage(t);
+  await login(page,'owner');
+  await finance(page);
+  await selectTab(page,'proforma');
+  await page.locator('.docs-add-btn').click();
+  await page.locator('#builderPlanText').fill(text);
+  await page.locator('#builderPlanBuild').click();
+  const field=name=>page.locator('#itemsBody [data-item-field='+name+']').first();
+  await field('name').waitFor();
+  assert.equal(await field('price').inputValue(),'');
+  await field('name').fill('Preizkusni stenski');
+  await page.locator('#catalogPicker button').filter({hasText:label}).first().click();
+  assert.equal(Number(await field('price').inputValue()),27);
+  const proof=page.locator('#itemsBody .kb-evidence').first();
+  await proof.locator('summary').click();
+  const confirm=proof.locator('[data-confirm-alias]');
+  page.once('dialog',d=>d.dismiss());
+  await confirm.click();
+  assert.equal((await plan(api,text)).rows[0].price,null);
+  const response=page.waitForResponse(r=>r.url()===origin+'/finance/v5/learning/aliases'&&r.request().method()==='POST');
+  page.once('dialog',d=>d.accept());
+  await confirm.click();
+  const saved=await response;
+  assert.equal(saved.status(),200);
+  const {rule}=await saved.json();
+  await proof.locator('summary').filter({hasText:'Potrjena povezava'}).waitFor();
+  const item=(await plan(api,text)).rows[0];
+  assert.equal(item.price,27);
+  assert.equal(item.learningRuleId,rule.id);
+  await field('uom').fill('m');
+  assert.equal(await field('price').inputValue(),'');
+  const revoked=await api.post('/finance/v5/learning/aliases/'+rule.id+'/revoke',{data:{confirmed:true}});
+  assert.equal(revoked.status(),200);
+  assert.equal((await plan(api,text)).rows[0].price,null);
+});

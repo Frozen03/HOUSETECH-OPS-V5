@@ -510,7 +510,7 @@
   }
   async function saveDocument({ issue=false } = {}){
     showDocumentErrors=true;
-    const memory=[...(state.settings.worklistMemory||[])];let learned=false;state.items.forEach(row=>{if(!row||!row.generatedPhrase||(row.name||row.desc)===row.generatedName)return;const next={phrase:row.generatedPhrase,slot:row.generatedSlot||'',name:row.name||row.desc||'',uom:row.uom||'',catalogId:row.refId||'',price:row.price??null};const at=memory.findIndex(item=>item.phrase===next.phrase&&item.slot===next.slot);if(at>=0)memory[at]=next;else memory.push(next);learned=true;});if(learned){state.settings.worklistMemory=memory.slice(-200);fetchJSON('/finance/settings?omitPayroll=1',{method:'PUT',body:state.settings}).then(saved=>{state.settings={...defaultSettings(),...saved};}).catch(()=>{});}
+    // A draft save must never silently teach a new alias or a price.
     let d = collectForm();
     const original=state.docs.find(x=>x.id===d.id);
     if(window.HTFinanceLegal&&HTFinanceLegal.isImmutable(original))return toast("Izdan ali arhiviran dokument je nespremenljiv. Uporabi dobropis ali drug popravek.",true);
@@ -953,7 +953,7 @@
       for(const j of rows){
         const hrs=toNum(j.hours || j.durationHours || ((j.toMin!=null&&j.fromMin!=null)?(j.toMin-j.fromMin)/60:0));
         if(hrs>0){const desc=(j.serviceName||'Delo')+' / '+(j.objectName||'projekt'),price=listedPrice(j.serviceRate,state.catalog?.items?.find(c=>c.defaultWorkRate)?.activePrice,state.settings.hourlyRate),k=desc+'|'+String(price);const x=grouped.get(k)||{desc,qty:0,uom:'h',price,vat:j.serviceVat??state.settings.defaultVat??22};x.qty+=hrs;grouped.set(k,x);}
-        for(const m of (j.materials||[])){const name=m.name||m.materialName||'Material',desc=name+' / '+(j.objectName||'projekt'),price=listedPrice(m.price,state.catalog?.items?.find(c=>c.kind==='MATERIAL'&&c.name===name)?.activePrice),k=desc+'|'+String(price);const x=grouped.get(k)||{desc,qty:0,uom:m.uom||m.unit||'kos',price};x.qty+=toNum(m.qty||m.quantity);grouped.set(k,x);}
+        for(const m of (j.materials||[])){const name=m.name||m.materialName||'Material',desc=name+' / '+(j.objectName||'projekt'),price=listedPrice(m.price,m.suggestedPrice),k=JSON.stringify([desc,m.uom||m.unit,m.catalogId||m.suggestedCatalogId||m.id,m.sku,m.model,price]);const x=grouped.get(k)||{desc,qty:0,uom:m.uom||m.unit||null,price};x.qty+=toNum(m.qty||m.quantity);grouped.set(k,x);}
       }
       for(const [key,x] of grouped) state.items.push({id:uid(),refKind:"journal",refId:"",desc:x.desc||key,qty:x.qty,uom:x.uom,price:x.price,discount:0,vat:toNum(x.vat??state.settings.defaultVat??22)});
       const prevJobIds=formDoc?.sourceJobIds||[];formDoc=collectForm(); formDoc.sourceJobIds=[...prevJobIds,...rows.map(j=>j.id)]; renderBuilder(); const missing=[...new Set(state.items.filter(i=>i.price==null).map(i=>i.desc))]; toast(missing.length?`Uvoženih ${rows.length} dnevnikov. Brez cene: ${missing.join(", ")}. Vnesi ceno pred izdajo.`:`Uvoženih ${rows.length} dnevnikov. Preglej postavke.`, !!missing.length);
@@ -969,7 +969,21 @@
   }
   function bind(){
     if(window.HTFinanceTips) window.HTFinanceTips.mount(document);
-    window.HTDocumentItems.init({items:()=>state.items,catalog:priceOptions,calculate:recalcItem,defaultVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value)?0:state.settings.defaultVat??22,zeroVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value),tierPrice:closestTier,saveTier:saveCatalogTier,changed:(options)=>{renderItems(options);scheduleDraft();},allowAlternatives:()=>["offer","proforma"].includes(normalizeType($("#docType")?.value||formDoc.type)),editAlternative:(index,altIndex=null)=>{
+    window.HTDocumentItems.init({items:()=>state.items,confirmAlias:async row=>{
+      const alias=row.sourceAlias,catalogId=row.catalogId;
+      if(!alias||!catalogId||!confirm('Za prihodnje predloge podjetja povežem »'+alias+'« s postavko »'+row.desc+'«? Cena se bo vedno prebrala iz aktualnega cenika.'))return;
+      try{
+        const {rule}=await fetchJSON('/finance/v5/learning/aliases',{method:'POST',body:{
+          alias,catalogId,sourceKind:row.sourceKind,sourceUnit:row.sourceUnit,
+          confirmed:true,source:'Potrjena izbira v urejevalniku dokumenta'
+        }});
+        if(state.items.includes(row)&&row.catalogId===catalogId){
+          row.learningRuleId=rule.id;row.matchSource='confirmed-alias';row.manualSelection=false;
+          renderItems();scheduleDraft();
+        }
+        toast('Povezava je shranjena. Prekličeš jo lahko v razdelku Uvoz in izvoz.');
+      }catch(error){toast(error.message,true);}
+    },catalog:priceOptions,calculate:recalcItem,defaultVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value)?0:state.settings.defaultVat??22,zeroVat:()=>['reverse','zero','exempt'].includes($('#vatMode').value),tierPrice:closestTier,saveTier:saveCatalogTier,changed:(options)=>{renderItems(options);scheduleDraft();},allowAlternatives:()=>["offer","proforma"].includes(normalizeType($("#docType")?.value||formDoc.type)),editAlternative:(index,altIndex=null)=>{
 const row=state.items[index];if(!row||row.type==='section')return;
 const alt=altIndex==null?{}:row.alternatives?.[altIndex];if(!alt)return;
 let selected=null;
@@ -1073,20 +1087,30 @@ location.replace('./index.html');
     $('#worklistPrepare')?.addEventListener('click', async()=>{
       const text=$('#worklistText')?.value||'';
       if(!text.trim()) return toast('Vpiši, kaj je treba narediti.', true);
-      let recipes=[];
-      try{recipes=(await fetchJSON('/finance/v5/workspace')).recipes||[];}catch(e){recipes=[];}
-      const result=window.HTWorklist.prepare(text,{rules:{addons:{material:$('#setWorklistMaterial')?$('#setWorklistMaterial').checked:state.settings.worklistAddons?.material!==false,travel:$('#setWorklistTravel')?$('#setWorklistTravel').checked:state.settings.worklistAddons?.travel!==false}},catalog:priceOptions(),recipes,memory:state.settings.worklistMemory||[],search:window.HTDocumentItems.searchCatalog});
+      // The legacy worklist button uses the same server-side review as the main builder.
+      const type=$('#docType').value;
+      let plan;
+      try{
+        plan=await fetchJSON('/finance/v5/document-plan',{method:'POST',body:{type,text,date:$('#docDate').value}});
+      }catch(error){return toast(error.message,true);}
+      if(type!==$('#docType').value||text!==$('#worklistText').value)return;
+      const lines=plan.items.filter(i=>i.type!=='section').map(row=>({...row,
+        name:row.description,description:row.detail||'',refKind:row.kind==='MATERIAL'?'material':'service'}));
+      const result={lines,questions:plan.questions||[],groups:lines.map(row=>({source:row.sourceText,lines:[row]}))};
       worklistDraft=result;
       const host=$('#worklistPreview');
       host.classList.remove('hidden');
-      host.innerHTML=`<p><b>Predmet:</b> ${esc(result.subject||'—')}</p>`+result.groups.map(group=>`<div class="worklist-group">${group.source?`<p>Iz: ${esc(group.source)}</p>`:''}<ul>${group.lines.map(row=>`<li>${esc(row.name)} · ${esc(String(row.qty))} ${esc(row.uom)} · ${row.price==null?'brez cene':esc(money(row.price))} · ${row.confidence<70?'prenizka zanesljivost':'nepotrjen predlog'}</li>`).join('')}</ul></div>`).join('')+'<div class="row-actions"><button type="button" class="btn btn-primary" id="worklistAdd">Dodaj v dokument</button><button type="button" class="btn" id="worklistCancel">Prekliči</button></div>';
+      host.innerHTML='<p>'+esc(result.questions.join(' '))+'</p>'+result.groups.map(group=>
+        '<div class="worklist-group"><p>'+esc(group.source)+'</p><ul>'+group.lines.map(row=>
+          '<li>'+esc(row.name)+' · '+esc(row.qty??'—')+' '+esc(row.uom||'')+' · '+(row.price==null?'brez cene':esc(money(row.price)))+'</li>'
+        ).join('')+'</ul></div>').join('')+'<div class="row-actions"><button type="button" class="btn btn-primary" id="worklistAdd">Dodaj v dokument</button><button type="button" class="btn" id="worklistCancel">Prekliči</button></div>';
       $('#worklistCancel').onclick=()=>{worklistDraft=null;host.classList.add('hidden');host.innerHTML='';};
       $('#worklistAdd').onclick=()=>{
         if(!worklistDraft) return;
         if(state.items.some(row=>row.type!=='section'&&String(row.desc||row.name||'').trim())&&!confirm('Dodam pripravljene postavke k obstoječim?')) return;
-        const vat=['reverse','zero','exempt'].includes($('#vatMode').value)?0:(state.settings.defaultVat??22);
-        state.items.push(...worklistDraft.lines.map(row=>({id:uid(),refKind:row.refKind||'manual',refId:row.refId||'',name:row.name,desc:row.name,description:'',qty:row.qty,uom:row.uom,price:row.price,discount:0,vat,generated:true,generatedPhrase:row.generatedPhrase,generatedSlot:row.generatedSlot,generatedName:row.generatedName,confidence:row.confidence,priceSuggested:true,priceConfirmed:false})));
-        if(worklistDraft.subject&&$('#notes')&&!$('#notes').value.trim()) $('#notes').value=worklistDraft.subject;
+        if(type!==$('#docType').value||text!==$('#worklistText').value)return toast('Ponovi pripravo za trenutni spisek.',true);
+        state.items.push(...worklistDraft.lines.map(row=>({...row,id:uid(),desc:row.name,discount:0,vat:null})));
+        formDoc.preparationQuestions=[...new Set([...(formDoc.preparationQuestions||[]),...worklistDraft.questions])];
         worklistDraft=null;host.classList.add('hidden');host.innerHTML='';
         renderItems();scheduleDraft();
         toast('Postavke so dodane. Preglej predloge pred izdajo.');

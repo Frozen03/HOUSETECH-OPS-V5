@@ -4,6 +4,7 @@
 
 - [x] [KB-01](KB.md) dopolnjene tehnične razlike, izrazi in preverjanje odvisnosti. Lokalni sandbox in ciljni testi uspešni.
 - [x] [KB-02](KB.md) identiteta, enote, izvor cen, opozorila o dvojnikih in preizkus ponovnega odprtja osnutka.
+- [x] [KB-03](KB.md) skupno lokalno znanje za analize, potrditev v urejevalniku, preklic in preverjanje dveh ločenih namestitev. Preverjanje skupne večnajemniške baze ostaja odprto.
 
 ## 2026-12-20 · STAB02 in LEG na beta_vAi
 
@@ -31,8 +32,8 @@ Visible Git history includes LEG-01–10, KB-01, FIN-F0–F5, FIN-CLEAN, OBR-01�
 ## Continuation and dependencies
 
 - [x] F0 code-path audit and gap inventory.
-- [ ] KB-02 live sandbox/whole-suite acceptance; implementation committed.
-- [ ] KB-03 use scoped knowledge across all analyses; begin with request-local sources and identity checks, validate tenant isolation before multi-tenant rollout.
+- [x] KB-02 local sandbox and whole-suite regression comparison recorded in [KB.md](KB.md). Hosted sandbox acceptance remains open.
+- [x] KB-03 request-local knowledge and isolation across separate installations. See [KB.md](KB.md) for scope and exclusions.
 - [ ] F1 shared proposal contract (partial: local-rules envelope and server-scoped adapters wired for planned quote, material, catalog/import, journal and legacy interpreter; 24 focused tests passed, catalog adapter exercised with a test double; full route/integration suite and real-provider tests remain): adapt planned quote, material, catalog/import, journal, legacy interpreter, PZI, bank and settlement one at a time; no write/confirm side effects in analysis.
 - [ ] F2 shared field validation and legal decision integration; do not turn null into zero.
 - [ ] F3/F4/F5 common editable review, manual workflow, source evidence, alternatives, material and price catalog.

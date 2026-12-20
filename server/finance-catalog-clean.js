@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('crypto');
+const identity=require('./item-identity');
 
 function clone(value){return JSON.parse(JSON.stringify(value));}
 function owners(users){
@@ -21,6 +22,7 @@ function normalizeMappings(mappings){
 }
 function planHash(catalog, mappings){
   const items=(catalog&&catalog.items||[]).map(item=>({
+    identity:identity.describe(item),
     id:String(item.id||''),
     name:String(item.name||''),
     materialId:String(item.materialId||''),
@@ -38,7 +40,7 @@ function quantityOf(item, materials){
 }
 function validate(catalog, mappings){
   const items=catalog&&catalog.items||[];
-  const ids=new Set(items.map(item=>String(item.id||'')));
+  const ids=new Map(items.map(item=>[String(item.id||''),item]));
   const errors=[];
   const fromIds=new Set();
   for(const pair of normalizeMappings(mappings)){
@@ -46,6 +48,12 @@ function validate(catalog, mappings){
     else if(pair.fromId===pair.toId)errors.push('Postavke ni mogoče preslikati nase.');
     else if(!ids.has(pair.fromId)||!ids.has(pair.toId))errors.push('Preslikava vsebuje neznano postavko.');
     else if(fromIds.has(pair.fromId))errors.push('Ista postavka je preslikana večkrat.');
+    else {
+      const a=ids.get(pair.fromId),b=ids.get(pair.toId);
+      const conflicts=identity.conflictsIn([a,b]);
+      if(conflicts.length)errors.push('Različni identiteti artiklov ('+conflicts.join(', ')+').');
+      if(!a.uom||!b.uom)errors.push('Pred preslikavo potrdi obe merski enoti.');
+    }
     fromIds.add(pair.fromId);
   }
   for(const pair of normalizeMappings(mappings))if(fromIds.has(pair.toId))errors.push('Cilj preslikave ne sme biti hkrati izvor.');
@@ -98,6 +106,8 @@ function approve(store, users, actor, mappings, hash, catalog){
   if(!isOwner(users, email))return {ok:false,status:403,error:'Samo Owner ali CEO lahko odobri čiščenje.'};
   if(owners(users).length<1)return {ok:false,status:403,error:'Ni aktivnega Owner ali CEO.'};
   if(planHash(catalog, mappings)!==hash)return {ok:false,status:409,error:'Odobritev ne ustreza temu predogledu.'};
+  const errors=validate(catalog,mappings);
+  if(errors.length)return {ok:false,status:400,error:errors[0]};
   let plan=store.plans.find(row=>row.hash===hash&&row.status!=='applied');
   if(!plan){plan={id:crypto.randomUUID(),hash,mappings:normalizeMappings(mappings),approvals:[],status:'pending'};store.plans.push(plan);}
   if(plan.approvals.some(row=>row.email===email))return {ok:false,status:409,error:'Odobritev te osebe je že zabeležena.'};
