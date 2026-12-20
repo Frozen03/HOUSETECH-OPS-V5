@@ -53,7 +53,7 @@
   if(!input||!host)return;
   const ref=String(input.value||'').trim(),error=referenceMessage(ref);
   input.setAttribute?.('aria-invalid',String(!!error));
-  host.textContent=error||(ref==='SI99'?'Brez strukturiranega sklica.':ref?'Veljavna oblika sklica · '+ref.replace(/^SI00 */,'SI00 '):'Če sklic pustiš prazen, se za račun ali avans sestavi ob izdaji.');
+  host.textContent=error||(ref==='SI99'?'Brez strukturiranega sklica.':ref?'Veljavna oblika sklica · '+ref.replace(/^SI00 */,'SI00 '):'Če sklic pustiš prazen, se za račun, predračun ali avans sestavi ob izdaji.');
  }
  function isImmutable(doc){
   if(!doc||typeof doc!=='object') return false;

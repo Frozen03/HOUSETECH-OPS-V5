@@ -214,3 +214,23 @@ test('LEG-06 preview, issued totals and PDF agree on half cents, credit sign and
   assert.match(reverse,/22,00 €\s+Informativni DDV\s+22/);
   assert.match(reverse,/100,00 €\s+SKUPAJ ZA PLAČILO/);
 });
+
+test('FIN-F1 P series separates the full total and deposit on long PDFs, preserves a custom reference',async()=>{
+ const pdf=require('../server/finance-pdf');
+ const d={type:'proforma',no:'P002/2026',date:'2026-03-01',status:'Izdano',dueDate:'2026-03-15',settingsSnapshot:settings(),customer:customer(),advancePercent:'30',
+   items:Array.from({length:50},(_,i)=>({name:'Meritev '+i,description:'Napeljava '.repeat(5)+'Konec'+i+'X',qty:1,uom:'kos',price:2,vat:22,discount:0}))};
+ d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);
+ pdf.prepareProforma(d);
+ assert.equal(pdf.paymentReference(d),'SI00 2-2026-1');
+ assert.deepEqual(d.proformaPayment,{amount:36.6,percent:30});
+ const doc=await pdf.documentPdf(d),text=await textOf(doc);
+ for(let i=0;i<50;i++)assert.equal(text.split('Konec'+i+'X').length,2);
+ assert.ok(doc.getNumberOfPages()>1);
+ assert.match(text,/UPN QR/);assert.match(text,/36,60/);assert.match(text,/122,00/);
+ assert.match(text,/SI00 2-2026-1/);
+ assert.doesNotMatch(text,/100\s*%/);assert.match(text,/30\s*%/);
+ assert.equal(pdf.downloadName(d),'P002-2026-Novak.pdf');
+ d.advancePercent='';d.paymentReference='SI00 45-2026';pdf.prepareProforma(d);
+ assert.equal(d.proformaPayment.amount,122);assert.equal(d.paymentReference,'SI00 45-2026');
+ d.advancePercent=125;assert.throws(()=>pdf.prepareProforma(d));
+});

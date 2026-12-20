@@ -9,3 +9,9 @@ V Dokumentih pod DDV je sprotna povratna informacija za sklic. Prepozen odziv pr
 Pregled virov 20. 12. 2026 zajema [ZDDV-1, 33., 41., 76.a in 82. člen](https://pisrs.si/pregledPredpisa?id=ZAKO4701), [pravilnik, 139. člen](https://pisrs.si/pregledPredpisa?id=PRAV7542), [ZPOMZO-1A](https://www.uradni-list.si/glasilo-uradni-list-rs/vsebina/2006-01-4492) in [pravila ZBS](https://www.zbs-giz.si/wp-content/uploads/2023/12/Pravila-za-oblikovanje-in-uporabo-standardiziranih-referenc-pri-opravljanju-placilnih-storitev-verzija-1.4.pdf). Stopnje zamudnih obresti nismo vpisali.
 
 `node --test --test-concurrency=2 tests/{fin-f0-tax-integration,finance-calc,legal-document-check,upn-qr,fin-f2-fields-validation,finance-advance-paid-date,fin-f4-docflow}.test.cjs` je uspel 60/60. `node --test --test-name-pattern=FIN-F0 scripts/audit-sandbox.cjs` je uspel 1/1. Za brskalniške teste nastavi CHROMIUM_PATH na lokalni Chromium.
+
+## FIN-F1 · PDF, sklic in predplačilo
+
+Na novem predračunu ali ob izrecnem urejanju se znesek in sklic shranita ob izdaji. Privzeti sklic predračuna dobi pripono -1, avans ima -2. Ročni sklic ostane. Polje Predplačilo je neobvezno. Pri 122 EUR in 30 % je na QR 36,60 EUR, brez vnosa 122 EUR. Predogled osnutka bere trenutni obrazec, izdani dokument odpre shranjeni PDF. Dolge tabele prestavijo celo vrstico, kadar se ta lahko prikaže na naslednji strani.
+
+`node --test tests/{fin-f1-pdf-qr,upn-qr,finance-calc,fin-f3-advances,finance-numbering,legal-snapshot,fin-f4-docflow}.test.cjs` je uspel 63/63 in Chromium FIN-F1 1/1. Z neodvisnim čitalnikom ZXing-C++ 3.2.2 smo pri trikratni povečavi izrisa PyMuPDF prebrali tri PDF s po 50 postavkami in tremi stranmi. Transakcij ni bilo. Preverjeni so bili zneski 122 / 36,60 / 122 EUR, TRR in trije različni sklici. Poljubna lastna besedila o rezervaciji naročila zahtevajo pregled uporabnika.

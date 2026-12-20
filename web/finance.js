@@ -420,7 +420,7 @@
     const rangeOn=formDoc.serviceRangeOn===true;
     $("#serviceToField")?.classList.toggle("hidden", !rangeOn);
     if($("#serviceRangeToggle")) $("#serviceRangeToggle").textContent=rangeOn?"Skrij razpon":"+ Razpon";
-    $("#advancePercentField")?.classList.toggle("is-idle", !["offer","proforma","advance"].includes(normalizeType($("#docType").value)));
+    if($("#advancePercentField")) $("#advancePercentField").hidden=normalizeType($("#docType").value)!=="proforma";
     $("#issuePlace").value = formDoc.issuePlace || "";
     $("#payMethod").value = "TRR";
     rememberCustomerOption(); $("#customerSelect").value = formDoc.customer?.id || "";
@@ -467,7 +467,7 @@
       type, personEmail, ...(formDoc.optionalItems?.length?{optionalItems:formDoc.optionalItems}:{}), preparationQuestions:formDoc.preparationQuestions||[], preparationMode:(()=>{const radios=document.querySelectorAll('[name="documentMode"]'); const picked=radios.length?window.HTDocumentWorkflow?.mode?.():""; if(picked==='manual'||picked==='auto') return picked; return formDoc.preparationMode==='manual'?'manual':'auto';})(), status: $("#docStatus").value, no: $("#docNo").value.trim(), date: $("#docDate").value || today(),
       dueDate: type==="advance"?"":($("#dueDate").value || ""), dueDateManual:formDoc.dueDateManual===true, paidDate:type==="advance"?($("#advancePaidDate").value||""):formDoc.paidDate, serviceDate: type==="advance"?"":($("#serviceDate").value || ""),
       serviceRangeOn:formDoc.serviceRangeOn===true, serviceRange:{ from: $("#serviceDate").value || "", to: formDoc.serviceRangeOn===true?($("#serviceTo").value || ""):"" },
-      issuePlace: $("#issuePlace").value || "", payMethod: "TRR", propertyAddress:$("#propertyAddress")?.value||"", paymentDays:$("#paymentDays")?.value||"", advancePercent:$("#advancePercent")?.value||formDoc.advancePercent||"",
+      issuePlace: $("#issuePlace").value || "", payMethod: "TRR", propertyAddress:$("#propertyAddress")?.value||"", paymentDays:$("#paymentDays")?.value||"", advancePercent:type==="proforma"?($("#advancePercent")?.value??""):(formDoc.advancePercent??""),
       customer: customer.id ? { id:customer.id, name:customer.name, address:customer.address, post:customer.post, vatId:customer.vatId, vatStatus:customer.vatStatus,country:customer.country,vatPayer:!!customer.vatPayer, reverseCharge:!!customer.reverseCharge } : {},
       projectId: project?.id || "", project: project?.name || "",
       referenceDocId: type==="credit"?($("#referenceDoc").value || ""):(formDoc.referenceDocId||""), sourceDocumentNo:type==="credit"?(state.docs.find(x=>x.id===$("#referenceDoc").value)?.no||""):(formDoc.sourceDocumentNo||""), advanceAmount:formDoc.advanceAmount, advanceAmountMode:formDoc.advanceAmountMode, vatMode, ddvClause: resolveDdvClause(vatMode),
@@ -1479,11 +1479,10 @@ function downloadName(record){
   let legalTimer=null,legalGeneration=0;
   async function openPreview(){
     const dialog=$("#pdfPreviewDialog"); if(!dialog) return;
-    if(window.HTFinanceLegal&&["invoice","proforma","advance","credit"].includes($("#docType")?.value)){
-      try{const draft=collectForm();const checked=await fetchJSON("/finance/v5/document-check",{method:"POST",body:HTFinanceLegal.payload(draft,HTFinanceCalc.documentTotals(state.items))});HTFinanceLegal.renderCompliance($("#legalCheck"),checked);}catch(e){}
-    }
     const id=editingDocId||formDoc.id;
-    if(id && state.docs.some(d=>d.id===id)){
+    const saved=state.docs.find(d=>d.id===id);
+    // Drafts can have unsaved edits. A stored PDF represents the last save only.
+    if(saved&&officialStatus(saved.status)){
       // Open synchronously from the click to avoid popup blocking after fetch.
       const tab=window.open("about:blank","_blank");
       if(tab){tab.opener=null;tab.document.title="Predogled PDF";tab.document.body.textContent="Priprava predogleda PDF …";}
@@ -1607,14 +1606,18 @@ function downloadName(record){
     (totals.vatBreakdown||[]).forEach(row=>sheetPair(sum, "Osnova s popustom "+row.rate+" %", money(sign*row.net)));
     (totals.vatBreakdown||[]).filter(row=>!row.reverseCharge).forEach(row=>sheetPair(sum, "DDV "+row.rate+" %", money(sign*row.vat)));
     advanceRows.forEach(item=>{const gross=HTFinanceCalc.documentTotals([item]).gross; const label="Plačani avans "+(item.sourceAdvanceDocNo||String(item.desc||item.description||"").replace(/^Odšteti (?:plačani )?avans\s*/i,"").trim()||"brez številke")+(item.sourceAdvancePaidDate?" · "+item.sourceAdvancePaidDate:""); sheetPair(sum, label, money(sign*gross));});
-    sheetPair(sum, "Skupaj za plačilo", money(sign*payable), "sheet-total");
+    if(d.type==='proforma'&&d.advancePercent&&payable>0){
+      sheetPair(sum,"Vrednost predračuna",money(payable));
+      sheetPair(sum,"Predplačilo "+d.advancePercent+" %",money(HTFinanceCalc.advanceShare(payable,d.advancePercent)),"sheet-total");
+    }else sheetPair(sum, "Skupaj za plačilo", money(sign*payable), "sheet-total");
     sheetPair(sum, "TRR", s.iban||"");
     const reference=window.HTFinanceLegal?HTFinanceLegal.displayReference(d):"";
     if(reference) sheetPair(sum, "Sklic", reference);
     const legal=d.legalText||(reverse?(s.pdfVatReverse||""):(totals.vatBreakdown||[]).some(row=>Number(row.rate)&&Number(row.rate)<22)?(s.pdfVatReduced||""):(s.pdfVatStandard||""));
     if(legal) sum.appendChild(sheetNode("p", "sheet-note", legal));
     if(reverse) sum.appendChild(sheetNode("p", "sheet-note", "Obrnjena davčna obveznost. DDV ni vključen v Skupaj za plačilo. Informativni DDV: "+money(sign*(totals.reverseChargeVat||0))+"."));
-    sum.appendChild(sheetNode("p", "sheet-note", "V primeru zamude plačila se zaračunajo zakonske zamudne obresti."));
+    if(d.type==="invoice")sum.appendChild(sheetNode("p","sheet-note","Morebitne zakonske zamudne obresti niso vključene v prikazani znesek."));
+    if(d.notes)sum.appendChild(sheetNode("p","sheet-note",d.notes));
     article.append(header, party, meta, table, sum);
     const sheet=article;
     host.replaceChildren(sheet);

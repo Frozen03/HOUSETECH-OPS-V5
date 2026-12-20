@@ -3450,6 +3450,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
         d.legalSnapshot=old.legalSnapshot;
         if(JSON.stringify(old)===JSON.stringify(d))continue;
         try{d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);}catch(e){return res.status(400).json({error:e.message});}
+        try{financePdfLib.prepareProforma(d);}catch(e){return res.status(400).json({error:e.message});}
         const check=documentCheck.checkDocument(d,{purpose:'finance-issue'});
         if(!check.canIssue)return res.status(400).json({error:'LEGAL_BLOCKED',documentCheck:check});
         d.legalSnapshot=legalSnapshot.createDocumentSnapshot(d,check);
@@ -3519,6 +3520,9 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
         for(const key of ['originalInvoiceNumber','referencedInvoiceNumber','creditNoteFor','originalDocumentId'])delete d[key];
         d.originalDocNumber=d.sourceDocumentNo=source.no;
         d.context={...d.context,originalDocNumber:source.no,originalRuleVersion:source.legalSnapshot.packVersion};
+      }
+      if(type==='proforma'){
+        try{financePdfLib.prepareProforma(d);}catch(e){return res.status(400).json({error:e.message});}
       }
       const legalBlock=documentCheck.financeIssueGate(d);
       if(legalBlock)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Dokumenta ni dovoljeno izdati.',documentCheck:legalBlock});
@@ -3701,7 +3705,7 @@ app.get('/finance/docs/:id/upn-qr.svg', authRequired, financeAccess, async (req,
     const doc = (finDocs || []).find(item => String(item.id) === String(req.params.id));
     if (!doc) return res.status(404).json({error:'NOT_FOUND'});
     if (finDocDraft(doc)) return res.status(400).json({error:'DRAFT'});
-    if(doc.externalReferenceOnly||doc.type==='credit')return res.status(400).json({error:'NO_PAYMENT'});
+    if(doc.externalReferenceOnly||doc.type==='credit'||(doc.type!=='advance'&&/^(plačano|paid|poravnano)$/i.test(doc.status)))return res.status(400).json({error:'NO_PAYMENT'});
     if(doc.legalSnapshot&&!legalSnapshot.verifyDocumentSnapshot(doc).valid)return res.status(400).json({error:'INVALID_SNAPSHOT'});
     const payee=doc.legalSnapshot&&doc.settingsSnapshot||finSettings;
     const reference = financePdfLib.paymentReference(doc);
@@ -3712,7 +3716,7 @@ app.get('/finance/docs/:id/upn-qr.svg', authRequired, financeAccess, async (req,
     const reverse = doc.vatMode === 'reverse' || Number(totals.reverseChargeVat) > 0 || (Array.isArray(totals.vatBreakdown) && totals.vatBreakdown.some(row => row && row.reverseCharge));
     const customer = doc.customer || {};
     const qr = await upnQr.buildUpnQr({
-      amount: Number(doc.legalSnapshot ? totals.gross : reverse ? totals.net : totals.gross),
+      amount: Number(doc.type==='proforma'&&doc.legalSnapshot&&doc.proformaPayment?doc.proformaPayment.amount:doc.legalSnapshot?totals.gross:reverse?totals.net:totals.gross),
       payerName: customer.name,
       payerAddress: customer.address,
       payerCity: customer.post || customer.city,
@@ -3722,7 +3726,7 @@ app.get('/finance/docs/:id/upn-qr.svg', authRequired, financeAccess, async (req,
       payeeCity: payee.post || payee.city,
       reference,
       purposeCode: payee.purposeCode || 'OTHR',
-      purpose: 'Placilo racuna ' + String(doc.no || ''),
+      purpose: 'Plačilo '+({proforma:'predračuna',advance:'avansa'}[doc.type]||'računa')+' '+String(doc.no||''),
       dueDate: doc.dueDate || ''
     });
     res.set({'Content-Type':'image/svg+xml', 'X-Content-Type-Options':'nosniff', 'Cache-Control':'no-store'});

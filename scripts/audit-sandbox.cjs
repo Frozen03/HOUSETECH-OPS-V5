@@ -624,3 +624,22 @@ test('FIN-F0 • sklic and payment terms show the current review before issue',a
   assert.equal((await api.put('/finance/settings',{data:{...settings,pdfLatePercent:10}})).status(),400);
   assert.deepEqual(await (await api.get('/finance/settings')).json(),settings);
 });
+
+test('FIN-F1 • draft preview uses the latest unsaved price without changing the saved draft',async t=>{
+  const page=await newPage(t);await login(page,'owner');await finance(page);await newQuote(page);
+  const price=page.locator('#itemsBody [data-item-field=price]').first();
+  await price.fill('12');
+  const saved=page.waitForResponse(r=>r.url()===origin+'/finance/docs'&&r.request().method()==='PUT');
+  await page.click('#saveDraftBtn');
+  const doc=(await (await saved).json()).at(-1);
+  await finance(page);await selectTab(page,'proforma');
+  await page.locator('#docsBody [data-edit]').first().click();
+  await price.fill('39');
+  await page.fill('#advancePercent','30');
+  await page.click('#previewDocBtn');
+  await page.locator('#pdfPreviewDialog[open]').waitFor();
+  assert.match(await page.locator('#pdfPreviewBody').textContent(),/39,00/);
+  assert.match(await page.locator('#pdfPreviewBody').textContent(),/Predplačilo 30 %/);
+  const untouched=(await (await page.request.get('/finance/docs')).json()).find(d=>d.id===doc.id);
+  assert.equal(Number(untouched.items.find(i=>i.type!=='section').price),12);
+});

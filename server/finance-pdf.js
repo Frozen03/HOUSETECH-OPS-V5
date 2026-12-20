@@ -85,6 +85,20 @@ function serviceText(record){
   if(from&&to&&to!==from) return shortDate(from)+' - '+shortDate(to);
   return shortDate(from);
 }
+// The P series gets a separate suffix from the invoice and advance series.
+// Freeze the requested amount only on new or deliberately revised proformas.
+function prepareProforma(record){
+  const number=/^P(\d+)\/(\d{4})$/.exec(record.no);
+  if(!number)throw Error('Neveljavna številka predračuna.');
+  if(!['paymentReference','sklic','reference','upnReference'].some(k=>Object.hasOwn(record,k))){
+    record.paymentReference='SI00 '+Number(number[1])+'-'+number[2]+'-1';
+  }
+  const calc=require('../web/finance-calc');
+  const percent=calc.validAdvancePercent(record.advancePercent);
+  const gross=record.totals.gross;
+  const amount=percent==null?gross:calc.advanceShare(gross,percent);
+  record.proformaPayment={percent,amount};
+}
 function paymentReference(record){
   const explicit=String(record&&(record.paymentReference||record.sklic||record.reference||record.upnReference)||'').trim();
   if(explicit) return upnQr.isValidReference(explicit)?explicit:'';
@@ -351,7 +365,7 @@ async function classicDocumentPdf(record, fallbackFont){
   const gridStyles={font:fontName,fontStyle:'normal',fontSize:7.7,textColor:[0,0,0],lineWidth:0.10,lineColor:[135,151,162],valign:'middle',overflow:'linebreak',cellPadding:1.1};
   const gridHead={fillColor:[255,255,255],textColor:[0,0,0],fontStyle:'normal',halign:'center',valign:'middle',lineWidth:0.2,lineColor:gridColor};
   autoTable(doc,{
-    startY, margin:{top:14,bottom:16,left:16.6,right:13.5}, tableWidth:179.9, showHead:'everyPage',
+    startY, rowPageBreak:'avoid', margin:{top:14,bottom:16,left:16.6,right:13.5}, tableWidth:179.9, showHead:'everyPage',
     head:[['POSTAVKA','OPIS','KOLIČINA','ENOTA','CENA ENOTE (€)','POPUST','ZNESEK\n(brez popusta)']],
     body:classicRows(record, sign),
     styles:{...gridStyles,lineWidth:0},
@@ -431,8 +445,12 @@ async function classicDocumentPdf(record, fallbackFont){
     });
   }
   const payable=sign*(advances.length?calc.invoicePayable(record.items,true).gross:(Number(record.totals?.gross)||0));
-  const upn=await paymentQr(record, payable);
-  rows.push({label:'SKUPAJ ZA PLAČILO', value:eurClassic(payable), fill:true, bold:true, labelBold:true});
+  const request=record.type==='proforma'?record.proformaPayment:null;
+  const upn=await paymentQr(record, request?.amount??payable);
+  if(request?.percent){
+    rows.push({label:'VREDNOST PREDRAČUNA', value:eurClassic(payable), fill:true, bold:true});
+    rows.push({label:'PREDPLAČILO '+pctClassic(request.percent), value:eurClassic(request.amount), fill:true,bold:true,labelBold:true});
+  }else rows.push({label:'SKUPAJ ZA PLAČILO', value:eurClassic(payable), fill:true, bold:true, labelBold:true});
   let totalsY=doc.lastAutoTable.finalY;
   if(totalsY+rows.length*6.4>280){doc.addPage(); totalsY=16;}
   let y=drawTotals(doc, fontName, totalsY, rows)+8;
@@ -471,6 +489,7 @@ async function classicDocumentPdf(record, fallbackFont){
     if(swapQuotes.note) y=writeWrapped(doc, fontName, swapQuotes.note, 16.6, y, 175, 'normal')+3;
   }
   const map={iban:settings.iban||'', email:settings.email||'', days:String(settings.paymentDays||record.paymentDays||8), latePercent:String(pdfSetting(settings,'pdfLatePercent')), rate:String((vatRows[0]&&vatRows[0].rate)||settings.defaultVat||22), web:settings.website||''};
+  if(upn.qr&&y>219){doc.addPage();y=16;}
   const paymentLine='Nakazilo na TRR: '+(settings.iban||'')+' .'+(upn.reference?' Sklic: '+upn.reference:'');
   if(record.type!=='credit')y=writeWrapped(doc, fontName, paymentLine, 17.2, y, upn.qr?132:175, 'normal');
   let qrBottom=y;
@@ -490,9 +509,6 @@ async function classicDocumentPdf(record, fallbackFont){
     doc.text('UPN QR', x+size/2, y+size+3.2, {align:'center'});
     doc.text(upn.reference, x+size/2, y+size+6.4, {align:'center'});
     qrBottom=y+size+9;
-  }else if(upn.reference){
-    useClassicFont(doc, fontName, 'normal');doc.setFontSize(7.7);doc.setTextColor(0,0,0);
-    doc.text(upn.reference, 168, y, {align:'left'});
   }
   let clause=pdfSetting(settings,'pdfVatStandard');
   if(reverse) clause=pdfSetting(settings,'pdfVatReverse');
@@ -514,7 +530,12 @@ async function classicDocumentPdf(record, fallbackFont){
   y=Math.max(y,qrBottom+4);
   const type=record.type||'invoice';
   if(type==='offer'||type==='proforma') y=writeWrapped(doc, fontName, pdfSetting(settings,'pdfEstimateNote'), 17.2, y, 175, 'bold')+1;
-  if(type==='offer'||type==='proforma'||type==='advance') y=writeWrapped(doc, fontName, fillTemplate(pdfSetting(settings,'pdfReservationNote'), map), 17.2, y, 175, 'bold')+1;
+  if(type==='offer'||type==='proforma'||type==='advance'){
+    const percent=String(request?.percent??100).replace('.',',');
+    let note=pdfSetting(settings,'pdfReservationNote');
+    if(request?.percent)note=String(note).replace(/(Pogoj za rezervacijo naročila je )100\s*%/i,(_,prefix)=>prefix+percent+' %');
+    y=writeWrapped(doc,fontName,fillTemplate(note,{...map,advancePercent:percent}),17.2,y,175,'bold')+1;
+  }
   if(type==='invoice') y=writeWrapped(doc, fontName, approvedPaymentTerm(fillTemplate(pdfSetting(settings,'pdfPaymentTerm'), map)), 17.2, y, 175, 'normal')+1;
   if(record.notes) y=writeWrapped(doc, fontName, record.notes, 17.2, y, 175, 'normal')+1;
   y=Math.max(y, qrBottom+4);
@@ -584,5 +605,5 @@ function contentDisposition(name){
   const ascii=clean.replace(/[^\x20-\x7E]/g,'_');
   return 'inline; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(clean);
 }
-module.exports={create,documentPdf,downloadName,contentDisposition,approvedPaymentTerm,paymentReference};
+module.exports={prepareProforma,create,documentPdf,downloadName,contentDisposition,approvedPaymentTerm,paymentReference};
 
