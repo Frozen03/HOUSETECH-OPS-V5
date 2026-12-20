@@ -438,6 +438,7 @@
     $('#worklistPanel')?.classList.toggle('hidden', !['offer','proforma'].includes(normalizeType($('#docType').value)));
     window.HTDocumentWorkflow?.render(formDoc);
     if(window.HTObracunEditor){const host=$("#obracunEditor");if(host){const internal=normalizeType(formDoc.type)==="internal";const custom=internal&&($("#settleKind").value==="custom"||!!formDoc.obracun?.id);host.classList.toggle("hidden",!custom);if(custom)HTObracunEditor.render($("#obracunEditorBody"), formDoc.obracun||{mode:"custom",periodFrom:$("#settleFrom").value,periodTo:$("#settleTo").value});}}
+    clearTimeout(legalTimer);legalGeneration++;
     if(window.HTFinanceLegal){HTFinanceLegal.fillHousing(formDoc);HTFinanceLegal.lockForm(document.getElementById("docForm"),formDoc);}
     $("#vatMode").disabled=formDoc.type==="advance"&&!!formDoc.referenceDocId;
     renderProjectChain();
@@ -534,6 +535,7 @@
     }
     if(issue && errs.length){return toast(errs[0], true);}
     if(issue&&window.HTFinanceLegal&&["invoice","proforma","advance","credit"].includes(d.type)){
+      clearTimeout(legalTimer);legalGeneration++;
       const reference=$("#paymentReference")?.value.trim()||"";
       if(reference)d.paymentReference=reference;
       const refMsg=HTFinanceLegal.referenceMessage(reference);
@@ -777,7 +779,6 @@
     if($("#setPdfEstimate"))$("#setPdfEstimate").value=state.settings.pdfEstimateNote||"";
     if($("#setPdfReservation"))$("#setPdfReservation").value=state.settings.pdfReservationNote||"";
     if($("#setPdfPaymentTerm"))$("#setPdfPaymentTerm").value=state.settings.pdfPaymentTerm||"";
-    if($("#setPdfLatePercent"))$("#setPdfLatePercent").value=state.settings.pdfLatePercent??0;
     if($("#setPdfQuestions"))$("#setPdfQuestions").value=state.settings.pdfQuestions||"";
     if($("#setPdfVatStandard"))$("#setPdfVatStandard").value=state.settings.pdfVatStandard||"";
     if($("#setPdfVatReduced"))$("#setPdfVatReduced").value=state.settings.pdfVatReduced||"";
@@ -806,7 +807,7 @@
       pdfOwnerLine:$("#setOwnerLine")?.value||"", pdfWordmark:$("#setWordmark")?.value||"HOUSETECH", pdfSlogan:$("#setSlogan")?.value||"",
       logoDataUrl:state.settings.logoDataUrl||"",
       pdfEstimateNote:$("#setPdfEstimate")?.value||"", pdfReservationNote:$("#setPdfReservation")?.value||"",
-      pdfPaymentTerm:$("#setPdfPaymentTerm")?.value||"", pdfLatePercent:toNum($("#setPdfLatePercent")?.value),
+      pdfPaymentTerm:$("#setPdfPaymentTerm")?.value||"", pdfLatePercent:0,
       pdfQuestions:$("#setPdfQuestions")?.value||"", pdfVatStandard:$("#setPdfVatStandard")?.value||"",
       pdfVatReduced:$("#setPdfVatReduced")?.value||"", pdfVatReverse:$("#setPdfVatReverse")?.value||"",
       hourlyRate:toNum($("#setHourlyRate").value), warnDueDays:toNum($("#setWarnDueDays").value),
@@ -1108,7 +1109,27 @@ location.replace('./index.html');
     $("#newDocBtn").onclick = ()=>resetBuilder($("#docType").value);
     $("#saveDraftBtn").onclick = ()=>saveDocument({ issue:false });
     $("#issueDocBtn").onclick = ()=>saveDocument({ issue:true });
-    window.HTFinanceLegal&&(HTFinanceLegal.schedule=()=>{clearTimeout(legalTimer);legalTimer=setTimeout(()=>{const host=$("#legalCheck");if(!host||!window.HTFinanceLegal)return;const draft=collectForm();if(!["invoice","proforma","advance","credit"].includes(draft.type)){host.replaceChildren();host.classList.remove("blocked");return;}fetchJSON("/finance/v5/document-check",{method:"POST",body:HTFinanceLegal.payload(draft,draft.totals)}).then(result=>HTFinanceLegal.renderCompliance(host,result)).catch(()=>{});},450);});
+    if(window.HTFinanceLegal){
+      HTFinanceLegal.schedule=()=>{
+        clearTimeout(legalTimer);
+        const generation=++legalGeneration,host=$("#legalCheck");
+        if(!host)return;
+        host.textContent="Preverjam davčne podatke …";
+        legalTimer=setTimeout(async()=>{
+          if(!["invoice","proforma","advance","credit"].includes($("#docType").value)){host.replaceChildren();return;}
+          try{
+            const draft=collectForm();
+            const check=await fetchJSON("/finance/v5/document-check",{method:"POST",body:HTFinanceLegal.payload(draft,draft.totals)});
+            if(generation===legalGeneration)HTFinanceLegal.renderCompliance(host,check);
+          }catch{
+            if(generation===legalGeneration)host.textContent="Pregled ni uspel. Pred izdajo znova preveri dokument.";
+          }
+        },450);
+      };
+      $("#paymentReference")?.addEventListener("input",e=>{
+        HTFinanceLegal.referenceHint(e.target,$("#refHint"));HTFinanceLegal.schedule();
+      });
+    }
     $("#builderHousing")?.addEventListener("change",()=>{const facts=$("#builderHousingFacts");if(facts)facts.hidden=!$("#builderHousing").checked;});
     $("#previewDocBtn").onclick = ()=>openPreview(); $("#pdfPreviewClose")?.addEventListener("click", ()=>$("#pdfPreviewDialog")?.close()); $("#serviceRangeToggle")?.addEventListener("click", ()=>{formDoc.serviceRangeOn=formDoc.serviceRangeOn!==true; if(!formDoc.serviceRangeOn)formDoc.serviceRange={...(formDoc.serviceRange||{}),to:""}; renderBuilder(); scheduleDraft();}); $("#confirmAllSuggestions")?.addEventListener("click", ()=>{state.items.forEach(row=>{if(row.priceSuggested||row.generated)row.priceConfirmed=true;}); formDoc.vatConfirmed=true; formDoc.advancesConfirmed=true; renderIssueChecks();scheduleDraft();});
     let worklistDraft=null;
@@ -1435,7 +1456,7 @@ location.replace('./index.html');
   }
   function organizeSettings(){
     const grid=$('#view-settings .form-grid');if(!grid||grid.dataset.organized)return;grid.dataset.organized='true';
-    const sections=[['company','Podatki podjetja',['setCompanyName','setAddress','setPost','setVatId','setRegNo','setIban','setBank','setEmail','setPhone','setWebsite']],['company','Podoba dokumentov',['setOwnerLine','setWordmark','setSlogan','setLogo','setFooter']],['company','Besedila dokumentov',['setPdfEstimate','setPdfReservation','setPdfPaymentTerm','setPdfLatePercent','setPdfQuestions','setPdfVatStandard','setPdfVatReduced','setPdfVatReverse']],['company','Poslovna opozorila',['setHourlyRate','setWarnUnbilledHours','setWarnPriceDeviation']],['tax','DDV in plačilni pogoji',['setIssuerStatus','setDefaultVat','setVatBusinessType','setVatText','setPaymentDays','setAdvancePercent']],['tax','Spremljanje plačil',['setWarnDueDays','setMatchTolerance']],['rules','Priprava dokumentov in učenje',['setAiLanguage','setAiLearning','setWorklistMaterial','setAiInstructions']]];
+    const sections=[['company','Podatki podjetja',['setCompanyName','setAddress','setPost','setVatId','setRegNo','setIban','setBank','setEmail','setPhone','setWebsite']],['company','Podoba dokumentov',['setOwnerLine','setWordmark','setSlogan','setLogo','setFooter']],['company','Besedila dokumentov',['setPdfEstimate','setPdfReservation','setPdfPaymentTerm','setPdfQuestions','setPdfVatStandard','setPdfVatReduced','setPdfVatReverse']],['company','Poslovna opozorila',['setHourlyRate','setWarnUnbilledHours','setWarnPriceDeviation']],['tax','DDV in plačilni pogoji',['setIssuerStatus','setDefaultVat','setVatBusinessType','setVatText','setPaymentDays','setAdvancePercent']],['tax','Spremljanje plačil',['setWarnDueDays','setMatchTolerance']],['rules','Priprava dokumentov in učenje',['setAiLanguage','setAiLearning','setWorklistMaterial','setAiInstructions']]];
     const original=[...grid.children];for(const [group,title,ids] of sections){const section=document.createElement('section');section.className='settings-section';section.dataset.settingsGroup=group;section.innerHTML='<h3>'+esc(title)+'</h3><div class="settings-fields"></div>';const fields=section.lastElementChild;for(const id of ids){const element=original.find(el=>el.querySelector('#'+id));if(element)fields.appendChild(element);}grid.appendChild(section);}
     for(const el of original)if(el.parentNode===grid){const section=[...grid.querySelectorAll(':scope > .settings-section')].find(x=>x.dataset.settingsGroup===el.dataset.settingsGroup);if(section)section.lastElementChild.appendChild(el);}
     grid.classList.add('settings-layout');
@@ -1455,7 +1476,7 @@ function downloadName(record){
   const customer=part(record.customer?.name||record.customerName)||'Brez stranke';
   return no+'-'+customer+'.pdf';
 }
-  let legalTimer=null;
+  let legalTimer=null,legalGeneration=0;
   async function openPreview(){
     const dialog=$("#pdfPreviewDialog"); if(!dialog) return;
     if(window.HTFinanceLegal&&["invoice","proforma","advance","credit"].includes($("#docType")?.value)){

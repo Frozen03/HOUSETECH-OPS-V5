@@ -156,6 +156,7 @@ const BLOCKER_TEXT = new Map([
   ['invalid-payment-reference', 'Sklic SI00 ali SI99 ni veljaven.'],
   ['payment-reference-required', 'Izdan račun ali avans potrebuje veljaven sklic SI00.'],
   ['totals-mismatch', 'Zneski se ne ujemajo z obračunom DDV po 139. členu Pravilnika.'],
+  ['monthly-fee-review','Odstrani mesečni pribitek iz opomb ali plačilnih pogojev. Pred obračunom obresti preveri podlago in obdobje.'],
   ['late-interest-unlisted', 'Zamudnih obresti ni mogoče potrditi, ker paket SI-2026 ne vsebuje odobrenega pravila SI-late-interest-2026 (ZPOMK-1).'],
   ['late-interest-override', 'Navedena višina zamudnih obresti ni v odobrenem pravilu paketa SI-2026.'],
   ['company-cannot-issue', 'Interna politika podjetja ne more nadomestiti zakona.'],
@@ -537,7 +538,16 @@ function issuerVatId(document) {
   return null;
 }
 
+// Screen explicit monthly late charges. Normal discount/deposit percentages remain valid.
+function monthlyCharge(text) {
+  if(typeof text!=='string')return false;
+  return /\{latePercent\}/i.test(text) || text.split(/[!?\n]|[.](?!\d)/).some(sentence =>
+    /(?:zamud|obrest|zapadl)/i.test(sentence) &&
+    /(?:\d+(?:[,.]\d+)?\s*%\s*(?:na\s+mesec|mesečno|\/\s*mesec)|mesečn\w*[^%]{0,60}\d+(?:[,.]\d+)?\s*%)/i.test(sentence));
+}
 function interestPresent(document) {
+  const settings=own(document,'settingsSnapshot');
+  if(monthlyCharge(own(document,'notes'))||monthlyCharge(own(settings,'pdfPaymentTerm')))return true;
   const bag = own(document, 'interest');
   for (let i = 0; i < INTEREST_KEYS.length; i++) {
     if (hasOwn(document, INTEREST_KEYS[i]) || hasOwn(bag, INTEREST_KEYS[i])) return true;
@@ -856,7 +866,8 @@ function checkDocument(document, options) {
 
   if (interestPresent(input)) {
     const rule = lateInterestRule();
-    if (!rule || rule.status !== 'approved') pushCode(blockers, seen, 'late-interest-unlisted');
+    if(monthlyCharge(own(input,'notes'))||monthlyCharge(own(own(input,'settingsSnapshot'),'pdfPaymentTerm')))pushCode(blockers,seen,'monthly-fee-review');
+    else if (!rule || rule.status !== 'approved') pushCode(blockers, seen, 'late-interest-unlisted');
     else pushCode(blockers, seen, 'late-interest-override');
   } else if (dueDatePresent(input)) warnings.push(warning('late-interest-not-listed'));
 
@@ -960,5 +971,5 @@ module.exports = {
   checkDocument,
   assertDocumentCanIssue,
   isImmutableDocument,
-  financeIssueGate
+  financeIssueGate,monthlyCharge
 };

@@ -142,3 +142,18 @@ test('FIN-F0 issued documents stay immutable and the summary is text only', () =
   assert.equal(texts.some(text => text.includes('Dokumenta ni dovoljeno izdati.')), true);
   assert.equal(pdf.approvedPaymentTerm('Rok plačila. Pridržujemo si pravico, da zapadlim računom dodamo strošek storitve, ki znaša 8% na mesec.'), 'Rok plačila.');
 });
+
+test('FIN-F0 checks manual payment notes and template rates before issue, retaining ordinary discounts',()=>{
+  const lines=[{qty:1,price:20,vat:22,discount:0,tax:{mode:'standard',vat:22}}];
+  for(const notes of ['Zamudne obresti 10 % na mesec.', 'V zamudi se plača 2,5 % mesečno.','Mesečne obresti 3 %']){
+    const value=doc(lines,{notes});
+    assert.equal(legalUi.payload(value).notes,notes);
+    assert.ok(codes(check.checkDocument(value)).includes('monthly-fee-review'));
+  }
+  assert.ok(codes(check.checkDocument(doc(lines,{settingsSnapshot:{pdfPaymentTerm:'{latePercent} %'}}))).includes('monthly-fee-review'));
+  assert.ok(check.checkDocument(doc(lines,{notes:'Avans 30 %. Ob zamudi preverite pogoje.'})).canIssue);
+  const input={value:'SI00 2-2026',setAttribute(k,v){this[k]=v;}},host={};
+  legalUi.referenceHint(input,host);assert.equal(input['aria-invalid'],'false');
+  input.value='SI00 2--3';legalUi.referenceHint(input,host);assert.equal(input['aria-invalid'],'true');
+  assert.match(host.textContent,/ni veljaven/);
+});

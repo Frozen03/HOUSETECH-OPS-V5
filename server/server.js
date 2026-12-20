@@ -3588,6 +3588,7 @@ app.put("/finance/settings", authRequired, financeAccess, (req,res,next)=>withFi
   const body=req.body;
   const plain=!!body&&typeof body==="object"&&!Array.isArray(body);
   if(!plain)return res.status(400).json({error:'INVALID_FINANCE_SETTINGS'});
+  if(documentCheck.monthlyCharge(body.pdfPaymentTerm)||Number(body.pdfLatePercent||0)!==0)return res.status(400).json({error:'Odstrani mesečni pribitek iz plačilnih pogojev.'});
   if(payrollSettings.payrollPayloadDiffers(body, finSettings&&finSettings.payroll))return res.status(403).json({error:'PAYROLL_SETTINGS_FORBIDDEN'});
   const preserved=finSettings&&finSettings.payroll;
   finSettings=body;

@@ -49,6 +49,12 @@
   if(!String(value||'').trim()) return '';
   return paymentReferenceIssue(String(value).trim())?'Sklic ni veljaven. Dovoljene so samo števke in vezaji v modelu SI00, ali prazen SI99.':'';
  }
+ function referenceHint(input,host){
+  if(!input||!host)return;
+  const ref=String(input.value||'').trim(),error=referenceMessage(ref);
+  input.setAttribute?.('aria-invalid',String(!!error));
+  host.textContent=error||(ref==='SI99'?'Brez strukturiranega sklica.':ref?'Veljavna oblika sklica · '+ref.replace(/^SI00 */,'SI00 '):'Če sklic pustiš prazen, se za račun ali avans sestavi ob izdaji.');
+ }
  function isImmutable(doc){
   if(!doc||typeof doc!=='object') return false;
   if(doc.pdfArchive&&doc.pdfArchive.status==='archived') return true;
@@ -111,7 +117,7 @@
     propertyAddress:source.propertyAddress||'',
     context:context,
     originalDocNumber:context.originalDocNumber||'',
-    settingsSnapshot:source.settingsSnapshot
+    notes:source.notes,settingsSnapshot:source.settingsSnapshot
   };
   for(const key of Object.keys(body))if(body[key]===undefined)delete body[key];
   const reference=String(source.paymentReference||source.sklic||source.reference||source.upnReference||'').trim();
@@ -196,7 +202,8 @@
   mark('housingInvestor', context.isInvestor===true);
   mark('housingSubcontractor', context.isSubcontractor===true);
   const reference=document.getElementById('paymentReference');
-  if(reference&&document.activeElement!==reference) reference.value=doc&&doc.paymentReference||'';
+  if(reference&&document.activeElement!==reference) reference.value=doc&&(doc.paymentReference||doc.sklic||doc.reference||doc.upnReference)||'';
+  referenceHint(reference,document.getElementById('refHint'));
  }
  function readHousing(){
   const value=id=>document.getElementById(id);
@@ -233,7 +240,7 @@
     }
   }
  }
- const api={paymentReferenceIssue,referenceMessage,displayReference,isImmutable,payload,renderCompliance,fillHousing,readHousing,lockForm,schedule:function(){}};
+ const api={referenceHint,paymentReferenceIssue,referenceMessage,displayReference,isImmutable,payload,renderCompliance,fillHousing,readHousing,lockForm,schedule:function(){}};
  root.HTFinanceLegal=api;
  if(typeof module==='object'&&module.exports) module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

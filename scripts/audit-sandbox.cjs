@@ -610,3 +610,17 @@ test('F9 • mixed field notes keep preparation, uncertain repeats and options s
   assert.equal(doc.optionalItems.length,1);
   assert.deepEqual(doc.items.filter(r=>r.type!=='section').map(r=>r.sourceText).sort(),notes.slice(0,-1).sort());
 });
+
+test('FIN-F0 • sklic and payment terms show the current review before issue',async t=>{
+  const page=await newPage(t);await login(page,'owner');await finance(page);await newQuote(page);
+  if(!await page.locator('#paymentReference').isVisible())await page.getByText('DDV: potrdi status in pogoje pred izdajo').click();
+  await page.fill('#paymentReference','SI00 2--3');
+  await page.getByText(/Sklic ni veljaven/).first().waitFor();
+  await page.fill('#paymentReference','SI00 2-2026');
+  await page.getByText(/Veljavna oblika sklica/).first().waitFor();
+  assert.equal(await page.locator('#setPdfLatePercent').count(),0);
+  const api=await session(t,'owner');
+  const settings=await (await api.get('/finance/settings')).json();
+  assert.equal((await api.put('/finance/settings',{data:{...settings,pdfLatePercent:10}})).status(),400);
+  assert.deepEqual(await (await api.get('/finance/settings')).json(),settings);
+});
