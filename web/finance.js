@@ -941,22 +941,50 @@
     if(view==='builder'){renderBuilderRefs();renderBuilder();renderDocs();}else render[view]?.();
     if(view==='payroll')loadPayrollArchive({startDraft:preparePayroll});
   }
+  function includeExtra(index,item,rows){
+    if(formDoc.optionalItems?.[index]!==item)return;
+    const doc=collectForm();
+    doc.optionalItems=doc.optionalItems.filter((_,i)=>i!==index);
+    doc.preparationQuestions=doc.preparationQuestions.filter(q=>!q.endsWith('): '+item.description+'. Dodaj ročno po potrditvi.'));
+    state.items.push(...rows.map(i=>({...i,id:uid(),desc:i.description,name:i.description,description:i.detail||'',
+      sourceText:item.sourceText,sourceLine:item.sourceLine,refKind:i.kind==='MATERIAL'?'material':'service',
+      refId:i.catalogId||'',discount:0,vat:null})));
+    doc.preparationMode='manual';formDoc=doc;renderBuilder();scheduleDraft();
+    toast('Postavka je dodana. Preveri količino, enoto, ceno in DDV.');
+  }
   async function importProjectJobs(){
     const projectId=$("#projectSelect").value;
     if(!projectId) return toast("Najprej izberi projekt.",true);
     try{
+      const initial=formDoc;
       const already=new Set((formDoc?.sourceJobIds||[]).map(String));
       const track=$("#docType").value==='internal'?'internal':'invoice';
       const rows=(await fetchJSON("/finance/unbilled-jobs?projectId="+encodeURIComponent(projectId)+"&track="+encodeURIComponent(track))).filter(j=>!already.has(String(j.id)));
+      if(projectId!==$("#projectSelect").value||formDoc!==initial)return;
       if(!rows.length) return toast("Projekt nima neobračunanih dnevnikov.");
-      const grouped=new Map();
-      for(const j of rows){
-        const hrs=toNum(j.hours || j.durationHours || ((j.toMin!=null&&j.fromMin!=null)?(j.toMin-j.fromMin)/60:0));
-        if(hrs>0){const desc=(j.serviceName||'Delo')+' / '+(j.objectName||'projekt'),price=listedPrice(j.serviceRate,state.catalog?.items?.find(c=>c.defaultWorkRate)?.activePrice,state.settings.hourlyRate),k=desc+'|'+String(price);const x=grouped.get(k)||{desc,qty:0,uom:'h',price,vat:j.serviceVat??state.settings.defaultVat??22};x.qty+=hrs;grouped.set(k,x);}
-        for(const m of (j.materials||[])){const name=m.name||m.materialName||'Material',desc=name+' / '+(j.objectName||'projekt'),price=listedPrice(m.price,m.suggestedPrice),k=JSON.stringify([desc,m.uom||m.unit,m.catalogId||m.suggestedCatalogId||m.id,m.sku,m.model,price]);const x=grouped.get(k)||{desc,qty:0,uom:m.uom||m.unit||null,price};x.qty+=toNum(m.qty||m.quantity);grouped.set(k,x);}
+      const grouped=new Map(),used=new Set();
+      function add(j,desc,uom,price,qty,identity){
+        if(!desc||typeof qty==='boolean'||!Number.isFinite(Number(qty))||Number(qty)<=0)return;
+        const key=JSON.stringify([desc,uom,price,...identity]);
+        const x=grouped.get(key)||{desc,uom,price,qty:0,ids:new Set()};
+        x.qty+=Number(qty);x.ids.add(j.id);used.add(j.id);grouped.set(key,x);
       }
-      for(const [key,x] of grouped) state.items.push({id:uid(),refKind:"journal",refId:"",desc:x.desc||key,qty:x.qty,uom:x.uom,price:x.price,discount:0,vat:toNum(x.vat??state.settings.defaultVat??22)});
-      const prevJobIds=formDoc?.sourceJobIds||[];formDoc=collectForm(); formDoc.sourceJobIds=[...prevJobIds,...rows.map(j=>j.id)]; renderBuilder(); const missing=[...new Set(state.items.filter(i=>i.price==null).map(i=>i.desc))]; toast(missing.length?`Uvoženih ${rows.length} dnevnikov. Brez cene: ${missing.join(", ")}. Vnesi ceno pred izdajo.`:`Uvoženih ${rows.length} dnevnikov. Preglej postavke.`, !!missing.length);
+      for(const j of rows){
+        const hrs=j.hours??j.durationHours??((j.toMin!=null&&j.fromMin!=null)?(j.toMin-j.fromMin)/60:null);
+        add(j,(j.serviceName||'Delo')+' / '+(j.objectName||'projekt'),'h',
+          listedPrice(j.serviceRate,state.catalog?.items?.find(c=>c.defaultWorkRate)?.activePrice,state.settings.hourlyRate),hrs,['work']);
+        for(const m of j.materials||[]){
+          const name=m.name||m.materialName;
+          if(name)add(j,name+' / '+(j.objectName||'projekt'),m.uom||m.unit||null,
+            listedPrice(m.price,m.suggestedPrice),m.qty??m.quantity,['material',m.catalogId||m.suggestedCatalogId||m.id,m.sku,m.model]);
+        }
+      }
+      if(!used.size)return toast('Ni dnevnikov s potrjenimi količinami ali urami.',true);
+      if(!confirm('Dodam '+grouped.size+' postavk iz dnevnikov? Obstoječe postavke ostanejo.'))return;
+      for(const x of grouped.values())state.items.push({id:uid(),refKind:'journal',refId:'',desc:x.desc,
+        sourceText:'Dnevniki projekta · '+x.desc,sourceJobIds:[...x.ids],qty:x.qty,uom:x.uom,price:x.price,discount:0,vat:null});
+      const prevJobIds=formDoc?.sourceJobIds||[];formDoc=collectForm();
+      formDoc.sourceJobIds=[...prevJobIds,...used];renderBuilder();scheduleDraft(); const missing=[...new Set(state.items.filter(i=>i.price==null).map(i=>i.desc))]; toast(missing.length?`Uvoženih ${used.size} dnevnikov. Brez cene: ${missing.join(", ")}. Vnesi ceno pred izdajo.`:`Uvoženih ${used.size} dnevnikov. Preglej postavke.`, !!missing.length);
     }catch(e){toast("Uvoz dnevnikov ni uspel: "+e.message,true);}
   }
   function applyPreparedDocument(prepared){
@@ -1016,7 +1044,7 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
     document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder(contextualNewType(create.dataset.newDocument));switchView('builder');scheduleDraft();}});
     $('#builderApplyAdvances').onclick=async()=>{try{const result=await fetchJSON('/finance/v5/advance-preview',{method:'POST',body:collectForm()});state.items=result.items;formDoc={...formDoc,advanceDocIds:result.advanceDocIds,advancesConfirmed:false};renderItems();scheduleDraft();toast('Izbrani avansi so prikazani kot ločene odbitne postavke.');}catch(e){toast(e.message,true);}};
     window.HTV5.init({fetchJSON,toast,customers:()=>state.customers,reload:loadAll,openDocument:doc=>{if(!doc||typeof doc!=="object")return;editingDocId=doc.id;formDoc={...emptyDoc(),...doc,type:normalizeType(doc.type)};state.items=Array.isArray(doc.items)?doc.items.filter(Boolean).map(i=>({...i})):[];if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
-    window.HTDocumentWorkflow.init({fetchJSON,toast,documents:()=>state.docs,settings:()=>state.settings,chain:(id)=>chainDocument(id,'invoice'),projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
+    window.HTDocumentWorkflow.init({includeExtra,fetchJSON,toast,documents:()=>state.docs,settings:()=>state.settings,chain:(id)=>chainDocument(id,'invoice'),projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
     window.HTSettlements.init({fetchJSON,toast,saved:record=>{if(!state.settlements.some(s=>s.id===record.id))state.settlements.unshift(record);},modeChanged:mode=>{if($("#docType").value!=="internal")return;const custom=mode==="custom",host=$("#obracunEditor");host.classList.toggle("hidden",!custom);if(custom){formDoc.obracun={mode:"custom",periodFrom:$("#settleFrom").value,periodTo:$("#settleTo").value};HTObracunEditor.render($("#obracunEditorBody"),formDoc.obracun);}else formDoc.obracun=null;},useItems:report=>{
       const rows=report.kind==='people'?[
         ...report.work.filter(w=>!w.monthly).map(w=>({...w,description:w.person+' · '+w.description,refKind:'service'})),

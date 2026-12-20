@@ -36,6 +36,26 @@
   $('builderPreparationQuestions').textContent=(doc.preparationQuestions||[]).join(' ');$('preparationTitle').textContent=definition[0];$('preparationHelp').textContent=definition[1];
   const sourceBased=['credit','advance','invoice'].includes(type),planned=['offer','proforma'].includes(type);
   $('documentPreparation').classList.toggle('hidden',type!=='internal'&&(selected!=='auto'||(sourceBased&&type!=='invoice')||planned));
+  $('importJobsBtn')?.classList.toggle('hidden',!['offer','proforma','invoice'].includes(type));
+  const extras=$('plannedExtras');
+  extras.replaceChildren();extras.hidden=!planned||!doc.optionalItems?.length;
+  if(!extras.hidden){
+   for(const [index,item] of doc.optionalItems.entries()){
+    const btn=document.createElement('button');btn.className='btn';btn.type='button';
+    btn.dataset.optionalIndex=index;btn.textContent='+ Dodaj po pregledu · '+item.description;
+    btn.onclick=async()=>{
+     btn.disabled=true;
+     try{
+      const data=await api.fetchJSON('/finance/v5/document-plan',{method:'POST',body:{type,date:$('docDate').value,text:item.description}});
+      if(!btn.isConnected||type!==$('docType').value)return;
+      const rows=data.items.filter(i=>i.type!=='section');
+      if(!rows.length)throw Error('Dopolni opis ročno.');
+      api.includeExtra(index,item,rows);
+     }catch(e){api.toast(e.message,true);}finally{btn.disabled=false;}
+    };
+    extras.append(btn);
+   }
+  }
   $('builderPlanPreparation').classList.toggle('hidden',selected!=='auto'||!planned);
   $('documentAutoDescription').textContent=planned?'Uporabim spisek načrtovanih del ali PZI.':type==='internal'?'Uporabim projekte ali ljudi.':sourceBased?'Uporabim obstoječi dokument.':'Uporabim izvedena dela iz projekta.';
   $('builderSourceDocument').classList.toggle('hidden',selected!=='auto'||!sourceBased);
@@ -120,7 +140,7 @@
     planRunning=true;$('builderPlanBuild').disabled=true;$('builderPlanProgress').textContent='Pripravljam načrtovane postavke …';
     try{const result=await api.fetchJSON('/finance/v5/document-plan',{method:'POST',body:{type,date:$('docDate')?.value,...pzi?{pziId}:{text}}});
      if(revision!==generation||mode()!=='auto'||source!==$('builderPlanSource').value||(pzi?pziId!==$('builderPlanPzi').value:text!==$(textField).value))return;
-     api.apply({optionalItems:result.optionalItems||[],preparationQuestions:result.questions||[],items:result.items.map(i=>i.type==='section'?{...i,desc:i.description,name:i.description}:{...i,name:i.description,desc:i.description,description:i.detail||'',refKind:i.kind==='MATERIAL'?'material':'service',refId:i.refId||i.catalogId||'',discount:0,vat:null}),...result.projectId?{projectId:result.projectId}:{}});$('builderPlanProgress').textContent=(result.questions||[]).join(' ')||'Načrtovane postavke so pripravljene za pregled.';
+     if(api.apply({sourceJobIds:[],optionalItems:result.optionalItems||[],preparationQuestions:result.questions||[],items:result.items.map(i=>i.type==='section'?{...i,desc:i.description,name:i.description}:{...i,name:i.description,desc:i.description,description:i.detail||'',refKind:i.kind==='MATERIAL'?'material':'service',refId:i.refId||i.catalogId||'',discount:0,vat:null}),...result.projectId?{projectId:result.projectId}:{}})===false){$('builderPlanProgress').textContent='Ohranjene so obstoječe postavke.';return;}$('builderPlanProgress').textContent=(result.questions||[]).join(' ')||'Načrtovane postavke so pripravljene za pregled.';
      const advice=result.legalAdvisory;
      if(advice)$('builderPlanProgress').textContent+=' '+[advice.uncertainty,advice.excerpt,advice.source].filter(Boolean).join(' ');
     }catch(e){$('builderPlanProgress').textContent=e.message;api.toast(e.message,true);}finally{planRunning=false;$('builderPlanBuild').disabled=false;}

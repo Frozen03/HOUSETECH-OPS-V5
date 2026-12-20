@@ -181,6 +181,13 @@ test('FIN-F4 • edit and reopen one draft without adding optional equipment', a
   assert.equal(await field('price').inputValue(), '12');
   assert.match(await evidence.textContent(), /ročna cena/);
   assert.match(await evidence.textContent(), /3 m LED trak/);
+  await page.click('[data-optional-index="0"]');
+  await field('name').nth(1).waitFor();
+  assert.match(await field('name').nth(1).inputValue(),/Napajalnik/i);
+  assert.equal(await field('qty').first().inputValue(),'4');
+  assert.equal(await field('price').first().inputValue(),'12');
+  assert.equal(await field('price').nth(1).inputValue(),'');
+  assert.equal(await page.locator('[data-optional-index]').count(),0);
 });
 
 test('OBR-01 • contextual add distinguishes invoices and settlements', async t => {
