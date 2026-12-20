@@ -3,7 +3,7 @@ const {validDate}=require('./journal-date');
 const TYPES={offer:'Ponudba',proforma:'Predračun',invoice:'Račun',advance:'Avansni račun',credit:'Dobropis',internal:'Obračun'};
 const str=v=>String(v??'').trim();
 const date=v=>{const s=str(v),m=s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);const d=m?m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'):s;return validDate(d)?d:'';};
-function amount(v){if(v==null||str(v)==='')return null;const s=str(v).replace(/\s|€|EUR/gi,'');const n=Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s);return Number.isFinite(n)?n:null;}
+function amount(v){if(v==null||str(v)==='')return null;const s=str(v).replace(/\s|€|EUR/gi,'');if(!/^-?(?:\d+(?:\.\d+)?|\d+(?:\.\d{3})*,\d+)$/.test(s))return null;const n=Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s);return Number.isFinite(n)?n:null;}
 function parse(text){
  const lines=String(text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  const pick=re=>lines.map(l=>l.match(re)?.[1]).find(Boolean)||'';

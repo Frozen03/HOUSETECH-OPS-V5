@@ -78,3 +78,16 @@ test('F6-05 one ordered manifest for Excel and ZIP, no truncation or duplicate f
  assert.deepEqual(lib.exportRows(xlsx.selected).map(r=>r.PDF),zip.documents.map(r=>r.name));
  assert.throws(()=>lib.selection([{...rows[3],companyId:'other'}],filters,'excel'),/SCOPE/);
 });
+test('F9 issued prices and totals reject currencies without digits and malformed decimals',()=>{
+ const issued=require('../server/issued-document-import');
+ const row={type:'invoice',no:'R-3',date:'2026-01-21',customerName:'Probe',net:'0',vatAmount:0,amount:0};
+ for(const value of ['€','EUR','0x0','1.2.3','1.0,0'])assert.throws(()=>issued.clean({...row,amount:value}));
+ assert.equal(issued.clean(row).net,0);
+});
+test('F9 invalid original metadata cannot write bytes to unrelated destinations',async t=>{
+ const make=await fixture(t),file=(await make('local.pdf','%PDF-original')).path;
+ const original=require('../server/import-original');
+ assert.throws(()=>new original.Pending(path.dirname(file),file,'bad'));
+ assert.equal(original.restore(path.dirname(file),'../wrong.pdf.json',{}),false);
+ assert.throws(()=>original.restore(path.dirname(file),'inbound-originals/'+require('node:crypto').randomUUID()+'.pdf.json',{bytes:'YQ==',sha256:'bad'}),/vsoto/);
+});

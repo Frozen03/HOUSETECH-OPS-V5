@@ -19,9 +19,18 @@ test('PostgreSQL transaction mirror commits atomically, restores from database a
   const res=new Response();storage.middleware({},res,()=>{storage.record(file,data);res.end('ok');});});}
  assert.equal((await request([{id:'j',hours:7}])).status,200);
  assert.equal((await db.query("SELECT payload->>'hours' AS h FROM ht_records WHERE collection='jobs.json'")).rows[0].h,'7');
+ const folder=path.join(dir,'inbound-originals');fs.mkdirSync(folder);
+ const name=require('node:crypto').randomUUID()+'.pdf',original=path.join(folder,name);
+ const bytes=Buffer.from('%PDF-1.6 synthetic original\n%%EOF');
+ const hash=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+ fs.writeFileSync(original,bytes);
+ const invoice=path.join(dir,'inbound-workspace.json');
+ await storage.exclusive(()=>{storage.storeOriginal(original,hash);storage.record(invoice,{batches:[{id:'one',hash}]});});
  rejectInsert=true;assert.equal((await request([{id:'j',hours:99}])).status,503);rejectInsert=false;
  assert.equal((await db.query("SELECT payload->>'hours' AS h FROM ht_records WHERE collection='jobs.json'")).rows[0].h,'7');
- await storage.close();fs.writeFileSync(file,'[]');await storage.connect(dir,{Client});await storage.finishStartup();
+ await storage.close();fs.rmSync(folder,{recursive:true});fs.writeFileSync(file,'[]');await storage.connect(dir,{Client});await storage.finishStartup();
+ assert.deepEqual(fs.readFileSync(original),bytes);
+ assert.equal(JSON.parse(fs.readFileSync(invoice)).batches[0].hash,hash);
  assert.equal(JSON.parse(fs.readFileSync(file))[0].hours,7);assert.equal(storage.status().connected,true);
  dropOnce=true;
  assert.equal((await request([{id:'j',hours:4}])).status,200);

@@ -79,3 +79,17 @@ test('F8 corrections are scoped, traceable and reversible without tax or payment
  assert.equal(revoked.revokedAt,4);
  assert.throws(()=>learning.createRule({...input,alias:'Probe',vat:0},[],[],'test'),/davčnih/);
 });
+test('F9 approximate EV wording flags a repeat for review only within a single scope',()=>{
+ const {prepare}=require('../server/planned-quote');
+ const catalog=[{id:'p',name:'Polnilnica',kind:'MATERIAL',activePrice:575,uom:'kos'}];
+ const rows=text=>prepare(text,catalog).items.filter(i=>i.type!=='section');
+ const first='Predprirpava polnilnice 2x',second='Priprava polnilce';
+ const pair=rows(first+'\n'+second);
+ assert.deepEqual(pair.map(r=>r.qty),[2,null]);
+ assert.ok(pair.every(r=>r.possibleDuplicate && r.kind==='STORITVE' && !r.catalogId && r.price===null));
+ for(const text of ['Sklop: A\n'+first+'\nSklop: B\n'+second,first+'\nPriprava polnilnice v garaži',first+'\nDobava polnilnice']){
+  const separate=rows(text);
+  assert.equal(separate.length,2);
+  assert.ok(separate.every(r=>!r.possibleDuplicate));
+ }
+});

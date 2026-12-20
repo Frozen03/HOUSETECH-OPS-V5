@@ -19,6 +19,8 @@ const roles = { owner: 'Owner', ceo: 'CEO', lead: 'vodja', worker: 'zaposlen',
   student: 'študent', accountant: 'računovodja', contractor: 'sp', tv: 'TV zaslon' };
 const email = key => key + '@example.invalid';
 let dir, server, origin, browser;
+let memoryLog='';
+const profile=process.env.HT_MEMORY_PROFILE==='1';
 
 before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ops-audit-'));
@@ -28,7 +30,7 @@ before(async () => {
   await new Promise(resolve => listener.close(resolve));
   origin = 'http://127.0.0.1:' + port;
   const env = {
-    PATH: process.env.PATH, NODE_ENV: 'test', PORT: String(port), PUBLIC_URL: origin,
+    PATH: process.env.PATH, HT_MEMORY_PROFILE:profile?'1':'0', NODE_ENV: 'test', PORT: String(port), PUBLIC_URL: origin,
     DATA_BACKEND: 'local-json', DATA_DIR: dir, DATABASE_URL: '', DATABASE_IMPORT_LOCAL: 'false',
     HT_SANDBOX: 'true', HT_SANDBOX_OWNER_NAME: 'Owner', RENDER_SERVICE_NAME: 'local-audit',
     HT_PROD_DB_HOST: 'unused.invalid', HT_PROD_GOOGLE_CLIENT_ID: 'unused.invalid',
@@ -41,8 +43,9 @@ before(async () => {
     [email(key), { name: key, roles: [role], authVersion: 0 }]));
   await fs.writeFile(path.join(dir, 'users.json'), JSON.stringify(users));
   server = spawn(process.execPath, ['server/start.cjs'], {
-    cwd: path.resolve(__dirname, '..'), env, stdio: 'ignore'
+    cwd: path.resolve(__dirname, '..'), env, stdio: profile?['ignore','pipe','ignore']:'ignore'
   });
+  server.stdout?.on('data',bytes=>{memoryLog+=bytes.toString();});
   for (let attempt = 0; attempt < 120; attempt++) {
     assert.equal(server.exitCode, null, 'Local sandbox exited before startup');
     const res = await fetch(origin + '/sandbox/version', {
@@ -64,10 +67,15 @@ after(async () => {
     await browser?.close();
   } finally {
     if (server?.pid && server.exitCode === null && server.signalCode === null) {
-      const closed = once(server, 'exit');
+      const closed = once(server, 'close');
       server.kill('SIGTERM');
       const timer = setTimeout(() => server.kill('SIGKILL'), 5000);
       try { await closed; } finally { clearTimeout(timer); }
+    }
+    if(profile){
+      const samples=memoryLog.split('\n').filter(line=>line.startsWith('{"event":"ops_memory"')).map(line=>JSON.parse(line));
+      assert.ok(samples.length>=2,'Missing memory profile');
+      console.log('F9 memory MiB',JSON.stringify(Object.fromEntries(['peakRss','peakHeap'].map(k=>[k,Math.round(Math.max(...samples.map(s=>s[k]))/104857.6)/10]))));
     }
     if (dir) await fs.rm(dir, { recursive: true, force: true });
   }
@@ -490,6 +498,17 @@ test('F6-05 • export the reviewed original and matching workbook under finance
  assert.ok(log.events.some(e=>e.status==='assembled'&&e.exportId===exportId));
  assert.ok(log.events.some(e=>e.kind==='excel'&&e.status==='prepared'&&e.count===1));
  assert.equal(rows.length,documents.length);assert.equal(rows[0].PDF,documents[0].name);assert.equal(rows[0].Skupaj,122);
+ const page=await newPage(t);await login(page,'owner');await finance(page);
+ await page.click('button[data-view=imports]');
+ await page.fill('#exportFrom',edit.date);await page.fill('#exportTo',edit.date);
+ await page.selectOption('#exportType','invoice');
+ const download=page.waitForEvent('download');await page.click('#exportZip');
+ const file=await download;
+ assert.equal(file.suggestedFilename(),'Dokumenti-2025-03-10-2025-03-10.zip');
+ assert.deepEqual(new (require('adm-zip'))(await file.path()).readFile(documents[0].name),bytes);
+ await page.waitForFunction(()=>document.querySelector('#exportStatus').textContent==='Izvoz pripravljen · 1 PDF');
+ await page.click('#transferHistory summary');
+ await page.getByText('ZIP sestavljen',{exact:false}).first().waitFor();
 });
 
 test('F6-06 • resume only outstanding edits, retain event actor, hide drafts from other reviewers',async t=>{
@@ -524,4 +543,70 @@ test('F8 • manual corrections preserve origin and revoke without rewriting his
  const revoked=(await read()).find(r=>r.id===row.id);
  assert.equal(revoked.revokedBy,email('owner'));assert.ok(revoked.revokedAt);
  assert.equal(revoked.to,data.to);
+});
+
+test('F9 • concurrent local analyses, independent sessions and no publication',async t=>{
+  const clients=await Promise.all(['owner','ceo','accountant','owner'].map(role=>session(t,role)));
+  const before=await (await clients[0].get('/finance/docs')).json();
+  const durations=[];
+  const request=async api=>{
+    const start=performance.now(),text='2 kos Ajax kamera\n2 kos Ajax kamera\nPriprava za polnilnico\n8 m LED profil za fasado\nOpcijsko: Napajalnik';
+    const response=await api.post('/finance/v5/document-plan',{data:{type:'proforma',text}});
+    assert.equal(response.status(),200);
+    const plan=await response.json();
+    assert.equal(plan.analysis.provider,'local-rules');
+    assert.equal(plan.analysis.requiresConfirmation,true);
+    assert.ok(plan.questions.some(q=>/podvoj|dvojnik|ponovlj|enaki postavki/i.test(q)));
+    assert.equal(plan.optionalItems.length,1);
+    durations.push(performance.now()-start);
+  };
+  await Promise.all(clients.map(async api=>{for(let i=0;i<10;i++)await request(api);}));
+  const after=await (await clients[0].get('/finance/docs')).json();
+  assert.deepEqual(after,before);
+  durations.sort((a,b)=>a-b);
+  console.log('F9 local HTTP',JSON.stringify({calls:durations.length,clients:clients.length,p50ms:Math.round(durations[19]),p95ms:Math.round(durations[37])}));
+});
+
+test('F9 • mixed field notes keep preparation, uncertain repeats and options separate through draft review',async t=>{
+  const notes=[
+    '12x žaluzije priprava instalacije','Dovod od razdelilnika do tehničnega prostora',
+    '6x luči','Tablica za upravljanje','5x žaluzije v pritličju - tipke',
+    '3x kamere','Predprirpava polnilnice 2x','Menjava samo zunanje enote domofona',
+    '1x PoE switch','Priprava polnilce','Priprava za drsna vrata',
+    'Priprava el do vrat','7m LED profil za fasado - priprava kabla','Opcijsko alarm'
+  ];
+  const page=await newPage(t);
+  await login(page,'owner');
+  await finance(page);
+  await selectTab(page,'proforma');
+  await page.locator('.docs-add-btn').click();
+  await page.locator('#builderPlanText').fill(notes.join('\n'));
+  const analysis=page.waitForResponse(r=>r.url()===origin+'/finance/v5/document-plan');
+  await page.locator('#builderPlanBuild').click();
+  const response=await analysis;
+  assert.equal(response.status(),200);
+  const proposal=await response.json();
+  const rows=proposal.items.filter(row=>row.type!=='section');
+  const at=i=>rows.find(r=>r.sourceText===notes[i]);
+  assert.equal(rows.length,notes.length-1);
+  assert.equal(proposal.optionalItems[0].sourceText,notes.at(-1));
+  assert.ok(rows.every(r=>r.price===null && !r.confirmed));
+  assert.deepEqual([at(0).qty,at(4).qty,at(5).qty,at(6).qty,at(9).qty,at(12).qty],[12,5,3,2,null,7]);
+  assert.equal(at(12).uom,'m');
+  for(const i of [0,6,7,9,10,11,12])assert.equal(at(i).kind,'STORITVE');
+  assert.ok(at(6).possibleDuplicate && at(9).possibleDuplicate);
+  assert.match(proposal.questions.join(' '),/število faz/);
+  const prices=page.locator('#itemsBody [data-item-field=price]');
+  await prices.first().waitFor();
+  assert.equal(await prices.count(),rows.length);
+  assert.equal(await prices.first().inputValue(),'');
+  await prices.first().fill('38');
+  const saved=page.waitForResponse(r=>r.url()===origin+'/finance/docs'&&r.request().method()==='PUT');
+  await page.locator('#saveDraftBtn').click();
+  const result=await saved;
+  assert.equal(result.status(),200);
+  const doc=(await result.json()).find(d=>d.items.some(i=>i.sourceText===notes[6]));
+  assert.equal(doc.status,'Osnutek');
+  assert.equal(doc.optionalItems.length,1);
+  assert.deepEqual(doc.items.filter(r=>r.type!=='section').map(r=>r.sourceText).sort(),notes.slice(0,-1).sort());
 });

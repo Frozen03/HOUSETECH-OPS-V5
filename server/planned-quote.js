@@ -11,12 +11,22 @@ function category(s){
  if(/domofon|dom enot/.test(n))return 'Domofonski sistem';
  if(/poe|switch|utp|cat6|nym|kanal|montazni material/.test(n))return 'Omrežje in inštalacijski material';
  if(/zaluz|sencil/.test(n))return 'Žaluzije in senčila';
- if(/polnilnic|wallbox/.test(n))return 'Polnilnice';
+ if(/polnilnic|polnilc|wallbox/.test(n))return 'Polnilnice';
  if(/ubiquiti|unifi|wifi|omrez|switch|router/.test(n))return 'Omrežje';
  if(/svetil|razsvet|dali|led trak/.test(n))return 'Razsvetljava';
  if(/knx|shelly|pametn/.test(n))return 'Pametne inštalacije';
  if(/kabel|vodnik|vticnic|doz|varovalk|stikal/.test(n))return 'Elektroinštalacije';
  return 'Ostala dela in material';
+}
+// Use loose wording only to flag a possible duplicate. Never use it to
+// identify a catalog item, change quantities or infer a price.
+function reviewIdentity(name,item){
+ const plain=norm(name);
+ if(item.phase==='installation' && !item.catalogId && (!item.uom||item.uom==='kos') &&
+    /^(?:predpriprava|predprirpava|priprava) (?:za )?(?:ev )?(?:polnilnic[aeo]|polnilc[aeo]|wallbox)$/.test(plain)){
+  return ['ev-preparation',null];
+ }
+ return [item.catalogId||itemIdentity.nameKey(name),item.uom];
 }
 function prepare(text,catalog=[],materials=[],rules=[],lookup=createMatcher(catalog,materials,rules)){
  const questions=new Set(),groups=new Map(),optionalItems=[],seen=new Map(),id=()=>crypto.randomUUID();
@@ -88,7 +98,7 @@ function prepare(text,catalog=[],materials=[],rules=[],lookup=createMatcher(cata
   const kind=workKind(name),g=group(explicit||category(name));
   const item=row(name,kind,qty,uom,source,'required',!details.length);
   if(details.length){item.detail=details.join('; ');questions.add('Preveri opis in izvedbo za '+source.text+'.');}
-  const fingerprint=JSON.stringify([explicit,item.catalogId||itemIdentity.nameKey(name),item.kind,item.uom,item.detail]);
+  const fingerprint=JSON.stringify([explicit,...reviewIdentity(name,item),item.kind,item.detail]);
   if(seen.has(fingerprint)){
    const first=seen.get(fingerprint);
    questions.add('Možen dvojnik v vrsticah '+first.sourceLine+' in '+source.number+' — '+name+'. Obe vrstici sta ohranjeni.');

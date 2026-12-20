@@ -158,11 +158,27 @@
    if($('exportZip')){
     const filters=()=>({from:$('exportFrom').value,to:$('exportTo').value,type:$('exportType').value});
     const exporting=async(fn)=>{if(busy)return;busy=true;try{await fn();}catch(e){$('exportStatus').textContent=e.message;api.toast(e.message,true);}finally{busy=false;}};
-    $('exportZip').onclick=()=>exporting(async()=>{const f=filters(),{documents,exportId}=await api.fetchJSON('/finance/v5/exports/documents',{method:'POST',body:f});const report=completed=>api.fetchJSON('/finance/v5/exports/'+encodeURIComponent(exportId)+'/result',{method:'POST',body:{completed}});
+    $('exportZip').onclick=()=>exporting(async()=>{
+     const f=filters();
+     const {documents,exportId}=await api.fetchJSON('/finance/v5/exports/documents',{method:'POST',body:f});
+     const report=completed=>api.fetchJSON('/finance/v5/exports/'+encodeURIComponent(exportId)+'/result',{method:'POST',body:{completed}});
      try{
-     if(!documents.length)throw new Error('Ni dokumentov v izbranem obdobju.');const files=[];let total=0;for(const [i,d] of documents.entries()){$('exportStatus').textContent='Pripravljam PDF '+(i+1)+' / '+documents.length;const blob=await api.download('/finance/docs/'+encodeURIComponent(d.id)+'/pdf');total+=blob.size;if(total>24*1024*1024)throw new Error('ZIP presega 24 MB. Izberi manjše obdobje.');const bytes=new Uint8Array(await blob.arrayBuffer());if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw new Error('Dokument ni PDF: '+d.name);files.push({name:d.name,bytes});}HTDocumentExport.save(HTDocumentExport.zip(files),'Dokumenti-'+f.from+'-'+f.to+'.zip');}catch(error){await report(false).catch(()=>{});throw error;}
-     await report(true);
-     $('exportStatus').textContent='Izvoz pripravljen: '+files.length+' PDF-jev.';});
+      if(!documents.length)throw new Error('Ni dokumentov v izbranem obdobju.');
+      const files=[];let total=0;
+      for(const [i,d] of documents.entries()){
+       $('exportStatus').textContent='Pripravljam PDF '+(i+1)+' / '+documents.length;
+       const blob=await api.download('/finance/docs/'+encodeURIComponent(d.id)+'/pdf');
+       total+=blob.size;
+       if(total>24*1024*1024)throw new Error('ZIP presega 24 MB. Izberi manjše obdobje.');
+       const bytes=new Uint8Array(await blob.arrayBuffer());
+       if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw new Error('Dokument ni PDF · '+d.name);
+       files.push({name:d.name,bytes});
+      }
+      HTDocumentExport.save(HTDocumentExport.zip(files),'Dokumenti-'+f.from+'-'+f.to+'.zip');
+     }catch(error){await report(false).catch(()=>{});throw error;}
+     $('exportStatus').textContent='Izvoz pripravljen · '+documents.length+' PDF';
+     try{await report(true);}catch{$('exportStatus').textContent+=' · dogodka ni bilo mogoče shraniti.';}
+    });
     $('exportExcel').onclick=()=>exporting(async()=>{const f=filters();$('exportStatus').textContent='Pripravljam Excel …';const blob=await api.download('/finance/v5/exports/excel',f);HTDocumentExport.save(blob,'Dokumenti-'+f.from+'-'+f.to+'.xlsx');$('exportStatus').textContent='Excel je pripravljen.';});
    }
    if($('learningPanel')){
@@ -176,7 +192,10 @@
    if($('customerImportFile'))$('customerImportFile').onchange=()=>run(async()=>{const file=$('customerImportFile').files[0];if(!file)return;const fd=new FormData();fd.append('file',file);fd.append('useAI',String($('customerImportAI')?.checked));batch=await call('/customers',fd);await this.load();showBatch();api.openView('imports');if($('inboundProgress'))$('inboundProgress').textContent='Preglej stranke pred uvozom.';});
    if($('localImportPurpose'))$('localImportPurpose').onchange=()=>{$('localImportFile').value='';$('localImportFile').accept=({customers:'.xlsx,.xls,.csv,.zip',catalog:'.pdf,.xlsx,.xls,.csv,.zip',received:'.pdf,.xml,.zip','issued-documents':'.pdf,.zip'}[$('localImportPurpose').value]);};
    if($('importArchive'))$('importArchive').ontoggle=()=>{if(!$('importArchive').open)return;run(async()=>{const rows=await call('/archive');$('importArchiveList').innerHTML=rows.map(r=>`<div class="list-row"><div><b>${esc(outputLabels[r.type])} · ${esc(r.no)}</b><small>${esc(r.customerName)} · ${esc(r.date.split('-').reverse().join('.'))} · ${r.decision==='attached'?'Povezano z obstoječim':r.decision==='skipped'?'Preskočeno':'Uvoženo'} · ${Number(r.amount).toLocaleString('sl-SI',{style:'currency',currency:'EUR'})}</small></div><button class="btn" data-archive-original="${esc(r.id)}">Izvirni PDF</button></div>`).join('')||'<p class="muted">Ni uvoženih dokumentov.</p>';$('importArchiveList').onclick=e=>{const b=e.target.closest('[data-archive-original]');if(!b)return;run(async()=>{const row=rows.find(r=>r.id===b.dataset.archiveOriginal);HTDocumentExport.save(await api.download('/finance/v5/imports/archive/'+encodeURIComponent(row.id)+'/original'),row.sourceFile);});};});};
-   if($('localImportStart'))$('localImportStart').onclick=()=>run(async()=>{const file=$('localImportFile').files[0];if(!file)throw new Error('Izberi datoteko.');const fd=new FormData();fd.append('purpose',$('localImportPurpose').value);fd.append('file',file);batch=await call('/local',fd);await this.load();showBatch();$('localImportFile').value='';$('inboundProgress').textContent='Preglej podatke in potrdi samo pravilne postavke.';});
+   if($('localImportStart'))$('localImportStart').onclick=()=>run(async()=>{const file=$('localImportFile').files[0];if(!file)throw new Error('Izberi datoteko.');
+    if(dirty&&saveCurrentDraft)await saveCurrentDraft();
+    filters.forEach(id=>$(id).value='');
+    const fd=new FormData();fd.append('purpose',$('localImportPurpose').value);fd.append('file',file);batch=await call('/local',fd);await this.load();showBatch();$('localImportFile').value='';$('inboundProgress').textContent='Preglej podatke in potrdi samo pravilne postavke.';});
    if($('inboundBatch'))$('inboundBatch').onchange=()=>run(async()=>{const next=$('inboundBatch').value;if(dirty&&saveCurrentDraft)await saveCurrentDraft();batch=next?await call('/batches/'+encodeURIComponent(next)):null;showBatch();$('inboundProgress').textContent='';});
    if(!$('inboundFolder'))return;
    $('inboundFolder').onchange=files;

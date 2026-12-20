@@ -38,7 +38,7 @@
     {"id": "no-auto-supply", "rule": "Priprava inštalacije ali montaža nikoli samodejno ne doda dobave opreme."}
   ],
   "phases": [
-    {"id": "installation", "label": "Priprava inštalacije", "terms": ["priprava instalacije", "predpriprava", "priprava", "groba instalacija", "instalacija", "instalacije", "instalacij", "pripravi"], "autoSupply": false},
+    {"id": "installation", "label": "Priprava inštalacije", "terms": ["priprava instalacije", "predpriprava", "predprirpava", "priprava", "groba instalacija", "instalacija", "instalacije", "instalacij", "pripravi"], "autoSupply": false},
     {"id": "supply", "label": "Dobava", "terms": ["dobava", "nabava opreme"], "autoSupply": false},
     {"id": "mounting", "label": "Montaža", "terms": ["montaza", "montazo", "vgradnja", "priklop"], "autoSupply": false},
     {"id": "commissioning", "label": "Programiranje in zagon", "terms": ["programiranje", "zagon", "ets"], "autoSupply": false}
@@ -213,7 +213,7 @@
     {"id": "camera-prep-no-gear", "phase": "installation", "topics": ["kamer", "videonadzor"], "warning": "Priprava inštalacije za kamere ne doda kamer ali NVR.", "neverAdd": ["ajax-bulletcam-5mp-28", "ajax-domecam-8mp-4", "ajax-nvr-8", "ajax-nvr-16"]},
     {"id": "blind-mount-no-motor", "phase": "mounting", "topics": ["zaluz", "sencil"], "warning": "Montaža žaluzij ne doda motorjev ali krmilnikov.", "neverAdd": ["blind-motor-230ac", "blind-motor-smi", "blind-actuator-knx"]},
     {"id": "blind-prep", "phase": "installation", "topics": ["zaluz", "sencil"], "warning": "Preveri število pogonov in način upravljanja žaluzij. Priprava ne vključuje dobave motorjev."},
-    {"id": "ev-prep-not-charger", "phase": "installation", "topics": ["ev", "polnilnic", "wallbox"], "warning": "Priprava za EV je ločena od dobave polnilnice in je ne doda. Preveri zahtevano moč, število faz in dolžino trase.", "neverAdd": ["ev-charger-37", "ev-charger-1ph-74", "ev-charger-3ph-11", "ev-charger-3ph-22"]},
+    {"id": "ev-prep-not-charger", "phase": "installation", "topics": ["ev", "polnilnic", "polnilc", "wallbox"], "warning": "Priprava za EV je ločena od dobave polnilnice in je ne doda. Preveri zahtevano moč, število faz in dolžino trase.", "neverAdd": ["ev-charger-37", "ev-charger-1ph-74", "ev-charger-3ph-11", "ev-charger-3ph-22"]},
     {"id": "knx-dali-gateway", "requireAny": ["dali-driver", "dali-psu"], "requireAlso": ["knx-actuator", "knx-button", "knx-psu", "knx-ip-router"], "unless": ["knx-dali-gateway"], "warning": "KNX in DALI potrebujeta KNX-DALI prehod. Prehod se ne doda samodejno."},
     {"id": "poe-needs-source", "requireAny": ["camera-poe", "ajax-bulletcam-5mp-28"], "requireAlso": ["switch-non-poe"], "unless": ["switch-poe", "poe-injector"], "warning": "PoE kamera ob stikalu brez PoE potrebuje PoE stikalo ali injektor. Oprema se ne doda samodejno."},
     {"id": "led-length-meters", "topics": ["led trak", "led strip"], "modelTopics": ["led-strip-12v-ip20", "led-strip-24v-ip65", "led-strip-24v-ip67", "led-strip-cct", "led-strip-rgbw"], "requiresField": "lengthM", "warning": "Dolžina LED traku mora biti podana v metrih. Dolžine ne izmišljaj."}

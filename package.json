@@ -12,7 +12,7 @@
     "test:integration": "node --test --test-concurrency=2 --test-reporter=tap tests/*integration.test.cjs",
     "build:css": "tailwindcss -i web/tailwind-input.css -o web/vendor/tailwind.css --minify",
     "build:vendor": "node scripts/build-vendor.cjs",
-    "test:security": "node tests/security.cjs"
+    "test:security": "node --test --test-concurrency=2 tests/bounded-zip.test.cjs tests/f-import.test.cjs tests/f-intelligence.test.cjs tests/finance-access-roles.test.cjs tests/kb-03-context.test.cjs tests/legal-company.test.cjs tests/sandbox-session-tv.test.cjs tests/sandbox.test.cjs tests/stab01.test.cjs tests/upload-policy.test.cjs tests/uploads-path-bypass.test.cjs tests/v5-storage.test.cjs"
   },
   "dependencies": {
     "@e965/xlsx": "^0.20.3",

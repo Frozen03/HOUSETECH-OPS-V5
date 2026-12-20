@@ -2,7 +2,7 @@
 
 ## 2026-12-20 · Inteligenca aplikacije na beta_vAi
 
-[F0 in načrt preverjanj](F-intelligence.md) po KB-03. Spodnji starejši popis je zgodovinski.
+[F0–F9 s F6-01 do F6-06 in poročilom o preizkusih](F-intelligence.md) po KB-03. Uspešnih je 64/64 ciljnih in 50/50 varnostnih preizkusov. Odprti ostajajo zasebne meritve Render, 11 starejših neuspešnih testov Node in dva v lokalnem sandboxu. Globalno iskanje čaka na potrditev zasnove. Spodnji starejši popis je zgodovinski.
 
 ## 2026-12-20 · Strokovna baza na beta_vAi
 

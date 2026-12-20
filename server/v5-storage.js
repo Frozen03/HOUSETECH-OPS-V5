@@ -4,6 +4,7 @@
 // takes the lock only from an idle housetech-v5-writer session. A ready instance never steals it back.
 const fs=require('fs'),path=require('path'),{AsyncLocalStorage}=require('async_hooks');
 const companyScope=require('./legal/company');
+const original=require('./import-original');
 const context=new AsyncLocalStorage();
 let client,ClientCtor,root,failed=null,startup=new Map(),ready=false,dead=false,opening=null,inSession=false,superseded=false;
 const LOCK_KEY=725005001,WRITER_APP_NAME='housetech-v5-writer';
@@ -146,6 +147,8 @@ async function connect(dataRoot,options={}){
  CREATE TABLE IF NOT EXISTS ht_records(collection text REFERENCES ht_collections(name) ON DELETE CASCADE, id text NOT NULL, ordinal integer NOT NULL, payload jsonb NOT NULL, PRIMARY KEY(collection,id));
  CREATE INDEX IF NOT EXISTS ht_records_project ON ht_records((payload->>'projectId'));
  CREATE INDEX IF NOT EXISTS ht_records_email ON ht_records((payload->>'email'));`);
+ // Clear any incomplete write in the compatibility mirror before hydrating the authoritative collections.
+ require('./import-transaction').recover(root);
  const collections=(await client.query('SELECT name,shape FROM ht_collections')).rows;
  if(!collections.length){
   if(process.env.DATABASE_IMPORT_LOCAL!=='true')throw new Error('Baza je prazna. Za prvi preverjen uvoz nastavite DATABASE_IMPORT_LOCAL=true.');
@@ -156,6 +159,7 @@ async function connect(dataRoot,options={}){
   for(const c of collections){const target=path.resolve(root,c.name);if(!target.startsWith(root+path.sep)||!c.name.endsWith('.json'))throw new Error('Neveljavna pot podatkovne zbirke.');
    const rows=(await client.query('SELECT id,payload FROM ht_records WHERE collection=$1 ORDER BY ordinal',[c.name])).rows;
    const data=c.shape==='array'?rows.map(r=>r.payload):c.shape==='object'?Object.fromEntries(rows.map(r=>[r.id,r.payload])):rows[0]?.payload;
+   if(original.restore(root,c.name,data))continue;
    if(fs.existsSync(target)){const b=path.join(backup,c.name);fs.mkdirSync(path.dirname(b),{recursive:true});fs.copyFileSync(target,b);}
    fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,JSON.stringify(data,null,2));
   }
@@ -166,7 +170,8 @@ async function commit(batch){
  if(!batch||!batch.size)return;
  await withSession(async()=>{
  if(!client){const err=new Error('Connection terminated unexpectedly');err.code='ECONNRESET';throw err;}
- await client.query('BEGIN');try{for(const [name,data]of batch){
+ await client.query('BEGIN');try{for(const [name,entry]of batch){
+  const data=entry instanceof original.Pending?entry.payload():entry;
   const shape=Array.isArray(data)?'array':data&&typeof data==='object'?'object':'scalar';
   const rows=shape==='array'?data.map((v,i)=>[String(v?.id??i),v]):shape==='object'?Object.entries(data):[['value',data]];
   if(new Set(rows.map(r=>r[0])).size!==rows.length)throw new Error('Podvojeni ID-ji v '+name);
@@ -179,6 +184,13 @@ async function commit(batch){
 function record(file,data){
  if(!active())return;const name=relative(file);if(name.startsWith('../')||path.isAbsolute(name))throw new Error('Zapis izven podatkovne mape.');
  const batch=context.getStore();if(batch)batch.set(name,JSON.parse(JSON.stringify(data)));else if(!ready)startup.set(name,JSON.parse(JSON.stringify(data)));else throw new Error('Zapis v bazo brez konteksta zahteve.');
+}
+function storeOriginal(file,hash){
+ if(!active())return;
+ const batch=context.getStore();
+ if(!batch)throw Error('Manjka kontekst izvirnika.');
+ const pending=new original.Pending(root,file,hash);
+ batch.set(pending.name,pending);
 }
 function recordGroup(writes){
  if(!active())return;
@@ -237,4 +249,4 @@ async function close(){
  ready=false;failed=null;dead=false;superseded=false;startupTakeover=false;startup.clear();chain=Promise.resolve();opening=null;
 }
 const mutate=fn=>context.getStore()||!active()?fn():exclusive(fn);
-module.exports={connect,record,recordGroup,finishStartup,middleware,exclusive,mutate,backup,drain,close,status:()=>({backend:active()?'postgres':'local-json',connected:!!client&&!failed&&!superseded,ready,superseded,requiresSingleWriter:true})};
+module.exports={connect,record,recordGroup,storeOriginal,finishStartup,middleware,exclusive,mutate,backup,drain,close,status:()=>({backend:active()?'postgres':'local-json',connected:!!client&&!failed&&!superseded,ready,superseded,requiresSingleWriter:true})};

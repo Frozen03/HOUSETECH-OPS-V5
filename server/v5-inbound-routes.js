@@ -131,7 +131,10 @@ module.exports=function(app,c){
    if(rows.length>5000)throw new Error('Razdeli uvoz na manj kot 5.000 postavk.');
   }
   batch={id:crypto.randomUUID(),purpose,rows,errors,createdAt:Date.now(),by:email};
-  await c.storage.exclusive(()=>{space.batches.push(batch);save();});
+  await c.storage.exclusive(()=>{
+   for(const row of rows)if(row.uploadedOriginal)c.storage.storeOriginal?.(sourcePath(row.uploadedOriginal),row.importHash);
+   space.batches.push(batch);save();
+  });
   }catch(error){
    if(batch)space.batches=space.batches.filter(b=>b!==batch);
    for(const target of retained)await fs.promises.rm(target,{force:true});
@@ -200,13 +203,14 @@ module.exports=function(app,c){
  router.post('/customers',c.upload.single('file'),wrap(async(req,res)=>{if(!req.file||!['.xlsx','.xls','.csv'].includes(path.extname(req.file.originalname).toLowerCase()))throw new Error('Izberi Excel ali CSV seznam strank.');res.json(await stage([req.file],'customers',req.body.useAI==='true',req.user.email));}));
  router.post('/apply',wrap(async(req,res)=>{
   const commit=c.commitImport||((purpose,fn)=>{const result=fn();result.publish?.();return result;});
+  intelligence.confirm(req.body,'Potrdi pregled dovoljenega uvoza.');
   const purpose=space.batches.find(b=>b.id===req.body.batchId)?.purpose;
   if(!purpose)throw Error('Paket ne obstaja.');
   const result=await commit(purpose,()=>{
   const current=space.batches.find(b=>b.id===req.body.batchId);
   const batch={...current,rows:current.rows.slice()};
   const next={...space,batches:space.batches.map(b=>b===current?batch:b),archive:space.archive.slice()};
-  intelligence.confirm(req.body,'Potrdi pregled dovoljenega uvoza.');if(!batch||sales.purchaseBatch(batch))throw new Error('Potrdi pregled dovoljenega uvoza. Nabavne cene iz prejetih računov niso prodajni cenik.');
+  if(sales.purchaseBatch(batch))throw new Error('Potrdi pregled dovoljenega uvoza. Nabavne cene iz prejetih računov niso prodajni cenik.');
   if(!Array.isArray(req.body.selectedIds)||req.body.selectedIds.length>5000)throw Error('Neveljavna izbira.');
   const ids=new Set(req.body.selectedIds),requested=batch.rows.filter(r=>ids.has(r.id)&&!r.rejected);
   if(!ids.size||requested.length!==ids.size)throw Error('Izberi veljavne predloge.');
