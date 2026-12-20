@@ -1,4 +1,5 @@
 // Deterministic team-day proposal. No disk, network, or clock reads.
+const { eligible: isEligibleWorker } = require("./team-planner");
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const PLAN_ROLES = Object.freeze(["Owner", "CEO", "vodja", "zaposlen", "zaposleni", "student", "študent", "sp", "s.p."]);
 const ROLE_SET = new Set(PLAN_ROLES);
@@ -106,22 +107,6 @@ function isTvScreen(user) {
   return roles.length === 1 && roles[0].trim().toLowerCase() === "tv zaslon";
 }
 
-const EXCLUDED_PURE_ROLES = new Set(["racunovodja", "računovodja", "finance", "admin", "tv", "tv zaslon"]);
-
-function roleNames(user) {
-  if (!Array.isArray(user?.roles)) return [];
-  return user.roles.filter(role => typeof role === "string").map(role => role.trim()).filter(Boolean);
-}
-
-function isEligibleWorker(user) {
-  if (!user || typeof user !== "object" || Array.isArray(user) || user.disabled || isTvScreen(user)) return false;
-  const roles = roleNames(user);
-  if (!roles.length) return false;
-  const lower = roles.map(role => role.toLowerCase());
-  if (lower.every(role => EXCLUDED_PURE_ROLES.has(role))) return false;
-  return roles.some(role => ROLE_SET.has(role));
-}
-
 function memberSet(teams) {
   const members = new Set();
   for (const team of teams || []) for (const email of team.members || []) members.add(email);
@@ -141,7 +126,7 @@ function eligibleDirectory(users, members) {
     seen.add(email);
     rows.push({ email, inTeam: members.has(email) });
   }
-  rows.sort((a, b) => a.email.localeCompare(b.email));
+  rows.sort((a, b) => Number(source[a.email].roles.includes("CEO")) - Number(source[b.email].roles.includes("CEO")) || a.email.localeCompare(b.email));
   return rows;
 }
 
@@ -295,6 +280,31 @@ function emptyTodoCounts() {
   return { open: 0, high: 0, medium: 0, low: 0 };
 }
 
+// Only project-wide worker tasks and tasks for this specific object can become
+// a note visible to everyone assigned to the visit. Keep plan-specific tasks private.
+function workNote(project, objectId, todos) {
+  const rank = { high: 0, medium: 1, low: 2 };
+  const tasks = todos.filter(t => t.audience === "workers" && !t.planId &&
+    (!t.objectId || t.objectId === objectId) && typeof t.text === "string")
+    .sort((a, b) => rank[mapTodoPriority(a)] - rank[mapTodoPriority(b)] ||
+      String(a.due || "9999").localeCompare(String(b.due || "9999")));
+  const lines = [];
+  const seen = new Set();
+  for (const task of tasks) {
+    const text = task.text.replace(/\s+/g, " ").trim();
+    const key = text.toLowerCase();
+    if (!text || seen.has(key)) continue;
+    seen.add(key);
+    lines.push(text);
+    if (lines.length === 4) break;
+  }
+  const note = lines.length > 1 ? "• " + lines.join("\n• ") :
+    lines[0] || (project.name ? "Delo na projektu " + project.name : "");
+  if (note.length <= 500) return note;
+  const prefix = note.slice(0, 499).replace(/[\uD800-\uDBFF]$/, "");
+  return prefix.replace(/\s+\S{0,35}$/, "").replace(/\s*•$/, "") + "…";
+}
+
 function reviewTodos(projects, todos) {
   const summary = Object.create(null);
   const grouped = new Map();
@@ -321,11 +331,14 @@ function reviewTodos(projects, todos) {
   const ordered = Object.create(null);
   for (const id of Object.keys(summary).sort((a, b) => a.localeCompare(b))) ordered[id] = summary[id];
   const objects = new Map();
+  const notes = new Map();
   for (const [id, project] of projectsById) {
-    const chosen = urgentObjectId(project, grouped.get(id) || []);
+    const tasks = grouped.get(id);
+    const chosen = urgentObjectId(project, tasks);
     if (chosen) objects.set(id, chosen);
+    notes.set(id, workNote(project, chosen, tasks));
   }
-  return { summary: ordered, objects };
+  return { summary: ordered, objects, notes };
 }
 
 function urgentObjectId(project, todos) {
@@ -418,6 +431,54 @@ function assignment(teamId, projectId, objectId, people, note, reason) {
   };
 }
 
+// Prefer a complete linked team, then combine teams and independent workers.
+// A CEO remains a reserve across all of these pools, including as a team leader.
+function chooseStaff(ranked, loose, have, crew, roles, users) {
+  const members = new Map();
+  for (const { team, available } of ranked) {
+    for (const email of available) if (!members.has(email)) members.set(email, team.id);
+  }
+  for (const email of loose) members.set(email, null);
+  const reserves = [...members.keys()].filter(email => users[email].roles.includes("CEO"));
+  const reserveSet = new Set(reserves);
+  const ordinary = [...members.keys()].filter(email => !reserveSet.has(email));
+  const pool = new Set(have);
+  const groups = new Map();
+  const meets = people => people.length >= Math.max(crew, 1) && covers(people, roles, users);
+  function add(email, teamId) {
+    if (pool.has(email)) return;
+    pool.add(email);
+    if (!groups.has(teamId)) groups.set(teamId, []);
+    groups.get(teamId).push(email);
+  }
+  // An explicitly required role that only a CEO holds must take a staffing slot.
+  const possible = heldRoles(users, have.concat(ordinary));
+  for (const role of roles) {
+    if (possible.has(role) || covers([...pool], [role], users)) continue;
+    const candidate = reserves.find(email => users[email].roles.includes(role));
+    if (candidate) add(candidate, members.get(candidate));
+  }
+  const teams = ranked.map(({team, available}) => ({
+    id: team.id, people: available.filter(email => !reserveSet.has(email))
+  })).filter(group => group.people.length);
+  const single = teams.find(group => meets([...pool, ...group.people]));
+  for (const group of single ? [single] : teams) {
+    if (meets([...pool])) break;
+    for (const email of group.people) add(email, group.id);
+  }
+  const outside = loose.filter(email => !reserveSet.has(email));
+  for (const role of roles) {
+    if (covers([...pool], [role], users)) continue;
+    const candidate = outside.find(email => users[email].roles.includes(role));
+    if (candidate) add(candidate, null);
+  }
+  for (const email of [...outside, ...reserves]) {
+    if (pool.size >= Math.max(crew, 1)) break;
+    add(email, members.get(email));
+  }
+  return { groups, pool: [...pool], reserveSet };
+}
+
 function propose(input, context) {
   const body = input || {};
   const ctx = context || {};
@@ -448,42 +509,11 @@ function propose(input, context) {
     warnings.push({ code: "APPROVED_LEAVE", date, email, message: LEAVE_MESSAGE });
   }
 
-  function meets(pool, crew, roles) {
-    const crewOk = crew > 0 ? pool.length >= crew : pool.length > 0;
-    return crewOk && covers(pool, roles, users);
-  }
-
-  function freeFill(date, pool, crew, roles) {
-    const picked = [];
-    const blocked = new Set(pool);
-    for (const worker of eligible) {
-      if (worker.inTeam) continue;
-      const email = worker.email;
-      if (blocked.has(email) || picked.includes(email) || booked.has(email + "|" + date)) continue;
-      if (onLeave(leaves, email, date)) {
-        warnLeave(date, email);
-        continue;
-      }
-      if (meets(pool.concat(picked), crew, roles)) break;
-      picked.push(email);
-      if (meets(pool.concat(picked), crew, roles)) break;
-    }
-    return picked;
-  }
-
-  function freeMembers(team, date) {
-    const available = [];
-    for (const email of team.members) {
-      const user = storedUser(users, email);
-      if (!user || user.disabled || isTvScreen(user)) continue;
-      if (booked.has(email + "|" + date)) continue;
-      if (onLeave(leaves, email, date)) {
-        warnLeave(date, email);
-        continue;
-      }
-      available.push(email);
-    }
-    return available;
+  function available(email, date) {
+    if (!isEligibleWorker(storedUser(users, email)) || booked.has(email + "|" + date)) return false;
+    if (!onLeave(leaves, email, date)) return true;
+    warnLeave(date, email);
+    return false;
   }
 
   for (const date of dates) {
@@ -499,7 +529,7 @@ function propose(input, context) {
       for (const email of emailsOf(raw)) {
         if (booked.has(email + "|" + date)) continue;
         const user = storedUser(users, email);
-        if (!user || user.disabled || isTvScreen(user)) continue;
+        if (!isEligibleWorker(user) || people.includes(email)) continue;
         if (onLeave(leaves, email, date)) {
           warnLeave(date, email);
           continue;
@@ -534,70 +564,44 @@ function propose(input, context) {
       const countOk = crew > 0 ? have.length >= crew : have.length > 0;
       if (countOk && covers(have, roles, users)) continue;
       const linked = teams.filter(team => team.projectIds.includes(projectId) && (mode === "merge" || !busyTeams.has(team.id)));
-      const ranked = linked.map(team => ({ team, available: freeMembers(team, date).filter(email => !have.includes(email)) })).filter(row => row.available.length);
+      const ranked = linked.map(team => ({ team, available: team.members.filter(email => available(email, date)) })).filter(row => row.available.length);
       ranked.sort((a, b) => {
         const aStay = yesterday.get(a.team.id) === projectId ? 1 : 0;
         const bStay = yesterday.get(b.team.id) === projectId ? 1 : 0;
         if (aStay !== bStay) return bStay - aStay;
         return a.team.id.localeCompare(b.team.id);
       });
-      const fits = row => {
-        const pool = have.concat(row.available);
-        const crewOk = crew > 0 ? pool.length >= crew : pool.length > 0;
-        return crewOk && covers(pool, roles, users);
-      };
-      let bundle = [];
-      const single = ranked.find(fits);
-      if (single) bundle = [single];
-      else {
-        let pool = have.slice();
-        for (const row of ranked) {
-          bundle.push(row);
-          pool = pool.concat(row.available);
-          const crewOk = crew > 0 ? pool.length >= crew : pool.length > 0;
-          if (crewOk && covers(pool, roles, users)) break;
-        }
-      }
-      let pool = have.slice();
-      for (const row of bundle) pool = pool.concat(row.available);
-      let crewOk = crew > 0 ? pool.length >= crew : pool.length > 0;
-      let rolesOk = covers(pool, roles, users);
-      let freePeople = [];
-      if (!crewOk || !rolesOk) {
-        freePeople = freeFill(date, pool, crew, roles);
-        pool = pool.concat(freePeople);
-        crewOk = crew > 0 ? pool.length >= crew : pool.length > 0;
-        rolesOk = covers(pool, roles, users);
-      }
-      if ((!bundle.length && !freePeople.length) || !crewOk || !rolesOk) {
-        const roleGap = roles.filter(role => !heldRoles(users, pool).has(role)).length;
-        const crewGap = Math.max(0, (crew > 0 ? crew : 1) - pool.length);
+      const loose = eligible.filter(worker => !worker.inTeam && available(worker.email, date)).map(worker => worker.email);
+      const { groups, pool, reserveSet } = chooseStaff(ranked, loose, have, crew, roles, users);
+      const objectId = reviewed.objects.get(projectId) || null;
+      const note = reviewed.notes.get(projectId);
+      const currentRoles = heldRoles(users, have);
+      const need = { count: Math.max(0, Math.max(crew, 1) - have.length), roles: roles.filter(role => !currentRoles.has(role)) };
+      const assignedRoles = heldRoles(users, pool);
+      const roleGap = roles.filter(role => !assignedRoles.has(role)).length;
+      const crewGap = Math.max(0, Math.max(crew, 1) - pool.length);
+      if (roleGap || crewGap || !groups.size) {
         unassigned.push({
-          date,
-          projectId,
-          missing: Math.max(1, rolesOk ? crewGap : Math.max(crewGap, roleGap)),
-          reason: !rolesOk ? "Manjkajo zahtevane vloge." : "Ni dovolj proste ekipe."
+          date, projectId, objectId, note, need,
+          missing: Math.max(1, crewGap, roleGap),
+          reason: roleGap ? "Manjkajo zahtevane vloge." : "Ni dovolj proste ekipe."
         });
         continue;
       }
-      for (const row of bundle) {
-        for (const email of row.available) booked.add(email + "|" + date);
-        busyTeams.add(row.team.id);
-        today.set(row.team.id, projectId);
-        const stayed = yesterday.get(row.team.id) === projectId;
-        const reason = proposalReason(project, stayed, todoSummary);
-        const objectId = reviewed.objects.get(projectId) || null;
-        entries.push(assignment(row.team.id, projectId, objectId, row.available, "Plan ekip", reason));
-        if (!onProject.has(projectId)) onProject.set(projectId, []);
-        onProject.get(projectId).push(...row.available);
+      for (const [teamId, people] of groups) {
+        for (const email of people) booked.add(email + "|" + date);
+        if (teamId) {
+          busyTeams.add(teamId);
+          today.set(teamId, projectId);
+        }
+        let reason = teamId ? proposalReason(project, yesterday.get(teamId) === projectId, todoSummary)
+          : freeWorkerReason(project, todoSummary);
+        if (people.some(email => reserveSet.has(email))) {
+          reason += roles.includes("CEO") ? " Projekt zahteva CEO-ja." : " CEO dopolni manjkajočo zasedbo.";
+        }
+        entries.push({ ...assignment(teamId, projectId, objectId, people, note, reason), need });
       }
-      if (freePeople.length) {
-        for (const email of freePeople) booked.add(email + "|" + date);
-        const objectId = reviewed.objects.get(projectId) || null;
-        entries.push(assignment(null, projectId, objectId, freePeople, "Plan ekip", freeWorkerReason(project, todoSummary)));
-        if (!onProject.has(projectId)) onProject.set(projectId, []);
-        onProject.get(projectId).push(...freePeople);
-      }
+      onProject.set(projectId, pool);
     }
 
     freeWorkers[date] = eligible
@@ -649,7 +653,9 @@ function takeOptionalText(value, code, max) {
   return text;
 }
 
-function sanitizeDays(days, range, projects, users) {
+function sanitizeDays(days, range, { projects, users = {}, teams, leaves }) {
+  const absences = leaveIndex(leaves);
+  const teamMembers = new Map(normalizeTeams(teams).map(t => [t.id, new Set(t.members)]));
   if (!days || typeof days !== "object" || Array.isArray(days)) throw new PlanError("INVALID_DAYS", "days mora biti objekt datumov.");
   const clean = {};
   let total = 0;
@@ -665,6 +671,7 @@ function sanitizeDays(days, range, projects, users) {
       const project = findProject(projects, item.projectId);
       if (!project) throw new PlanError("PROJECT_NOT_FOUND", "Projekt ne obstaja.");
       if (project.locked === true) throw new PlanError("PROJECT_LOCKED", "Projekt je zaklenjen.");
+      if (isClosed(project)) throw new PlanError("PROJECT_CLOSED", "Projekt je že zaključen.");
       const objectId = takeObjectId(project, item.objectId);
       if (!Array.isArray(item.people) || item.people.length === 0 || item.people.length > 50) throw new PlanError("INVALID_PEOPLE", "people mora biti seznam e-pošt.");
       const people = [];
@@ -674,6 +681,8 @@ function sanitizeDays(days, range, projects, users) {
         if (!email || !user) throw new PlanError("UNKNOWN_USER", "Neznan uporabnik.");
         if (user.disabled) throw new PlanError("USER_DISABLED", "Uporabnik je onemogočen.");
         if (isTvScreen(user)) throw new PlanError("TV_READ_ONLY", "TV zaslon ni delovna vloga.");
+        if (!isEligibleWorker(user)) throw new PlanError("NOT_WORKER", "Oseba nima delovne vloge.");
+        if (onLeave(absences, email, key)) throw new PlanError("APPROVED_LEAVE", LEAVE_MESSAGE);
         if (seen.has(email)) throw new PlanError("DUPLICATE_PERSON", "Oseba je na isti dan dodeljena dvakrat.");
         seen.add(email);
         people.push(email);
@@ -681,6 +690,9 @@ function sanitizeDays(days, range, projects, users) {
       const stored = { projectId: String(project.id), people, note: takeNote(item.note) };
       const teamId = takeOptionalText(item.teamId, "INVALID_ITEM", 100);
       const reason = takeOptionalText(item.reason, "INVALID_ITEM", 500);
+      if (teamId && people.some(email => !teamMembers.get(teamId)?.has(email))) {
+        throw new PlanError("INVALID_TEAM", "Preveri člane ekipe.");
+      }
       if (teamId) stored.teamId = teamId;
       if (objectId) stored.objectId = objectId;
       if (reason) stored.reason = reason;
@@ -708,7 +720,7 @@ function buildApply(body, context) {
   const ctx = context || {};
   const range = assertRange(source.from, source.to);
   const mode = normalizeMode(source.mode);
-  const days = sanitizeDays(source.days, range, ctx.projects, ctx.users || {});
+  const days = sanitizeDays(source.days, range, ctx);
   if (mode === "merge") assertMerge(days, typeof ctx.loadExisting === "function" ? ctx.loadExisting(range.from, range.to) : {});
   return { from: range.from, to: range.to, dates: range.dates, mode, days };
 }

@@ -3043,11 +3043,20 @@ app.put("/workplan/month", authRequired, (req, res) => {
     if (!current.days) current.days = {};
 
     const isManager = hasManagerRole(req.user);
+    // Keep existing history intact when editing another assignment in the same month.
+    function hasIneligibleAddition(incoming) {
+      return Object.entries(incoming).some(([date, items]) => items.some(item => {
+        const old = (current.days[date] || []).find(x => x.id === item.id);
+        return (item.people || []).some(email => !old?.people?.includes(email) && !require("./team-planner").eligible(users[email]));
+      }));
+    }
     if(teamPolicy.leaderRole(req.user)&&teamAccess.led(req.user).length){
       try{
         for(const items of Object.values(days))for(const item of items||[])if(projects.some(p=>p.id===item?.projectId&&p.locked===true))return res.status(403).json({error:'PROJECT_LOCKED'});
         for(const items of Object.values(days))for(const item of items||[])if(!item.id)item.id=crypto.randomUUID();
-        const merged=teamAccess.mergePlan(req.user,current,days,yearMonth);writeJSON(planFile,merged);return res.json({success:true,mode:'team-merge'});
+        const merged=teamAccess.mergePlan(req.user,current,days,yearMonth);
+        if (hasIneligibleAddition(merged.days)) return res.status(400).json({error:"Oseba nima delovne vloge za plan."});
+        writeJSON(planFile,merged);return res.json({success:true,mode:'team-merge'});
       }catch(e){return res.status(403).json({error:e.message});}
     }
     if (isManager) {
@@ -3056,7 +3065,7 @@ app.put("/workplan/month", authRequired, (req, res) => {
         const arr = Array.isArray(days[dayKey]) ? days[dayKey] : [];
         normalized.days[dayKey] = arr.map(ensurePlanItemId);
       }
-      for(const [date,items]of Object.entries(normalized.days))for(const item of items){const old=(current.days[date]||[]).find(x=>x.id===item.id);for(const email of item.people||[])if(!(old?.people||[]).includes(email)&&!require('./team-planner').eligible(users[email]||{}))return res.status(400).json({error:'Oseba nima delovne vloge za plan.'});}
+      if (hasIneligibleAddition(normalized.days)) return res.status(400).json({error:"Oseba nima delovne vloge za plan."});
       writeJSON(planFile, normalized);
       return res.json({ success: true, mode: "replace" });
     }
@@ -3151,6 +3160,11 @@ function openTeamPlanTodos(list, projectList) {
     if (!projectsById.has(projectId)) continue;
     const item = { projectId, priority: typeof todo.priority === "string" ? todo.priority : "" };
     if (typeof todo.objectId === "string") item.objectId = todo.objectId;
+    if (todo.audience === "workers" && !todo.planId && typeof todo.text === "string") {
+      item.audience = "workers";
+      item.text = todo.text;
+      item.due = require("./planning-tools").dueDate(todo.due);
+    }
     open.push(item);
   }
   return open;
@@ -3185,7 +3199,7 @@ app.post("/workplan/team-plan/propose", authRequired, (req, res) => {
 app.post("/workplan/team-plan/apply", authRequired, (req, res) => {
   if (!isOwnerOrCEO(req.user)) return res.status(403).json({ error: "Ni dovoljenja" });
   try {
-    const ready = teamPlan.buildApply(req.body || {}, { projects, users, loadExisting: readPlanRange });
+    const ready = teamPlan.buildApply(req.body || {}, { projects, users, teams, leaves, loadExisting: readPlanRange });
     const months = ready.mode === "merge"
       ? [...new Set(Object.keys(ready.days).map(date => teamPlan.monthKey(date)))]
       : [...new Set(ready.dates.map(date => teamPlan.monthKey(date)))];
