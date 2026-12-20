@@ -369,7 +369,15 @@ function createRegistry(entries, jurisdictionsConfig) {
   if (!Array.isArray(entries)) throw new TypeError('entries must be an array');
   const jurisdictions = loadJurisdictions(jurisdictionsConfig);
   const records = [];
-  for (let i = 0; i < entries.length; i++) records.push(copyRecord(entries[i], i));
+  const ids = new Set();
+  for (const [i, entry] of entries.entries()) {
+    const record = copyRecord(entry, i);
+    if (ids.has(record.id)) invalidRecord(i, 'id', 'duplicate rule id');
+    if ((record.priority === 'EU') !== (record.jurisdiction === 'EU'))
+      invalidRecord(i, 'priority', 'EU priority requires EU jurisdiction');
+    ids.add(record.id);
+    records.push(record);
+  }
   deepFreeze(records);
 
   function getJurisdiction(code) {
@@ -431,14 +439,18 @@ function createRegistry(entries, jurisdictionsConfig) {
       return closed(['missing-approved-rule']);
     }
 
+    // A caller can require a particular winner, never suppress its competitors.
+    const candidates = inForce.filter(record => record.status === 'approved');
     let bestRank = 0;
-    for (let i = 0; i < approved.length; i++) {
-      const rank = PRIORITY_RANK.get(approved[i].priority) || 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const rank = PRIORITY_RANK.get(candidates[i].priority) || 0;
       if (rank > bestRank) bestRank = rank;
     }
-    const top = approved.filter(record => PRIORITY_RANK.get(record.priority) === bestRank);
+    const top = candidates.filter(record => PRIORITY_RANK.get(record.priority) === bestRank);
     if (top.length >= 2) return closed(['conflict'], top.slice(), top.slice());
     const winner = top[0];
+    if (hasOwn(query, 'ruleId') && winner.id !== own(query, 'ruleId'))
+      return closed(['priority-mismatch'], [winner]);
     if (winner.priority === 'COMPANY') return closed(['company-cannot-issue'], [winner]);
     return deepFreeze({
       ok: true,

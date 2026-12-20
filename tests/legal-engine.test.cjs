@@ -1273,3 +1273,14 @@ test('invalid inputs, prototype keys, malformed dates and unknown regimes fail c
   assert.equal(ignoredInheritance.clauseText, '');
   assert.equal(Object.prototype.polluted, undefined);
 });
+
+test('LEG-01 selecting a rule cannot hide overlap or override a higher priority',()=>{
+  const base=record(),query={jurisdiction:'SI',date:'2026-12-31',topic:base.topic,ruleId:base.id};
+  const overlap=registry([base,record({id:'other',validFrom:query.date})]);
+  assert.equal(overlap.resolve({...query,date:'2026-12-30'}).canIssue,true);
+  assert.deepEqual(overlap.resolve(query).issues,['conflict']);
+  const european=record({id:'directive',priority:'EU',jurisdiction:'EU'});
+  assert.deepEqual(registry([base,european]).resolve(query).issues,['priority-mismatch']);
+  assert.throws(()=>registry([base,base]),/duplicate/);
+  assert.throws(()=>registry([record({priority:'EU'})]),/priority/);
+});
