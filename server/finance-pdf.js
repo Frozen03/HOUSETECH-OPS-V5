@@ -525,7 +525,7 @@ function create({dataDir,webDir,drive}){const font=fs.readFileSync(path.join(web
   const checksum=filename=>crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
   const saved=record.pdfArchive;
   if(kind==='document'&&record.legalSnapshot){
-    const checked=require('./legal/snapshot').verifySnapshot(record.legalSnapshot);
+    const checked=require('./legal/snapshot').verifyDocumentSnapshot(record);
     if(!checked.valid||['net','vat','gross'].some(k=>checked.snapshot.totals[k+'Cents']!==Math.round(record.totals?.[k]*100)))
       throw new Error('Poškodovan pravni posnetek ali zneski dokumenta.');
   }

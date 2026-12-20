@@ -487,3 +487,36 @@ test('fresh issuance stores a legal snapshot and compliance stays read-only', {t
   assert.equal(fs.readFileSync(path.join(data, 'finance_docs.json'), 'utf8'), beforeVerify);
   assert.equal(snap.getComplianceOverview().liveActivationAllowed, false);
 });
+
+test('LEG-08 binds decision table, tax buckets and document while retaining legacy snapshots',()=>{
+  const doc=invoice();
+  const checked=check.checkDocument(doc);
+  const legalSnapshot=snap.createDocumentSnapshot(doc,checked,{capturedAt:CAPTURED});
+  const result=snap.verifyDocumentSnapshot({...doc,legalSnapshot});
+  assert.equal(result.valid,true);
+  assert.equal(result.snapshot.decisionTable.version,'SI-2026.2');
+  assert.equal(result.snapshot.decisionSha256,digest(snap.canonicalJson(result.snapshot.decisionTable)));
+  assert.deepEqual(result.snapshot.totalsByRate,checked.totalsByRate);
+  assert.equal(snap.verifyDocumentSnapshot({...doc,legalSnapshot,no:'OTHER'}).valid,false);
+  assert.equal(snap.verifyDocumentSnapshot({...doc,legalSnapshot,status:'Plačano',paidDate:'2026-12-10'}).valid,true);
+  const legacy=snap.createSnapshot({date:DATE,documentKind:'invoice'},{capturedAt:CAPTURED});
+  assert.equal(snap.verifyDocumentSnapshot({...doc,legalSnapshot:legacy}).valid,true);
+  const altered=JSON.parse(legalSnapshot.payload);
+  altered.decisionTable.ratesBps.STANDARD=[500];
+  const payload=snap.canonicalJson(altered);
+  assert.equal(snap.verifySnapshot({...legalSnapshot,payload,sha256:digest(payload)}).valid,false);
+});
+
+test('LEG-08 Git pin rejects stale, missing, conflicting and modified release inputs',()=>{
+  const {inspect,table,current}=require('../server/legal/release');
+  const pin=require('../server/legal/release-si.json');
+  assert.equal(current.matchesPin,true);
+  assert.equal(inspect(pack,table,{}).matchesPin,false);
+  assert.equal(inspect(pack,{...table,version:'SI-2026.3'},pin).matchesPin,false);
+  assert.equal(inspect(pack,{...table,privateRenovationMaxMaterialPct:51},pin).matchesPin,false);
+  assert.equal(inspect(pack.map((r,i)=>i?r:{...r,summary:r.summary+'!'}),table,pin).matchesPin,false);
+  assert.throws(()=>inspect([...pack,{...pack[0],id:'SI-conflict-test'}],table,pin));
+  assert.throws(()=>inspect(pack,{...table,sources:['nonexistent']},pin));
+  assert.equal(snap.getComplianceOverview().release.sha256,pin.sha256);
+  assert.equal(snap.getComplianceOverview().release.changes.added.length,6);
+});

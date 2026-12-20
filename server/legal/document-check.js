@@ -108,6 +108,7 @@ const CODE_RULE = new Map([
 ]);
 const BLOCKER_TEXT = new Map([
   ['fiscal-verification-required','Izdaja je podprta za neposredno nakazilo na TRR. Za izbrano plačilo preveri davčno potrjevanje.'],
+  ['unreviewed-ruleset','Pravila in odločitvena tabela se ne ujemajo s pregledano različico v Git.'],
   ['ambiguous-document','Vrsta ali postavke dokumenta se ne ujemajo s pregledom.'],
   ['tax-profile-conflict','Podatki o dobavi ali DDV statusu se ne ujemajo s profilom.'],
   ['reverse-charge-construction-unconfirmed','Potrdi, da je programiranje del enotne gradbene storitve.'],

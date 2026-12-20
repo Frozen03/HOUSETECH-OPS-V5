@@ -3480,7 +3480,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
       if(type==='internal'||type==='offer')continue;
       if(type==='credit'){
         const source=finDocs.find(x=>x.id===d.referenceDocId&&x.type==='invoice'&&x.no&&!/^(osnutek|storn|preklic)/i.test(x.status||''));
-        const original=legalSnapshot.verifySnapshot(source?.legalSnapshot);
+        const original=legalSnapshot.verifyDocumentSnapshot(source);
         const customerKey=c=>String(c?.id||c?.vatId||c?.name||'').trim();
         if(!source||!original.valid||source.date>d.date||!customerKey(source.customer)||customerKey(source.customer)!==customerKey(d.customer)||
            incoming.some(x=>x.id===source.id&&/^(storn|preklic)/i.test(x.status||''))||

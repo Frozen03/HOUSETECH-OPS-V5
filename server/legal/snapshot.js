@@ -86,56 +86,8 @@ function compareText(left, right) {
   return 0;
 }
 
-function canonicalJson(value) {
-  return stringify(value, 0);
-}
-
-function stringify(value, depth) {
-  if (depth > 32) throw new TypeError('depth');
-  if (value === null) return 'null';
-  const type = typeof value;
-  if (type === 'string') return JSON.stringify(value);
-  if (type === 'boolean') return value ? 'true' : 'false';
-  if (type === 'number') {
-    if (!Number.isFinite(value)) throw new TypeError('non-finite number');
-    if (Object.is(value, -0)) return '0';
-    return JSON.stringify(value);
-  }
-  if (type === 'bigint' || type === 'undefined' || type === 'function' || type === 'symbol') {
-    throw new TypeError(type);
-  }
-  if (Array.isArray(value)) {
-    if (Object.getOwnPropertySymbols(value).length > 0) throw new TypeError('symbol key');
-    const parts = new Array(value.length);
-    for (let i = 0; i < value.length; i++) {
-      if (!Object.hasOwn(value, i) && !Object.hasOwn(value, String(i))) throw new TypeError('sparse array');
-      parts[i] = stringify(value[i], depth + 1);
-    }
-    const keys = Object.keys(value);
-    for (let i = 0; i < keys.length; i++) {
-      if (isBlockedKey(keys[i])) throw blockedError(keys[i]);
-      if (!/^(0|[1-9]\d*)$/.test(keys[i]) || Number(keys[i]) >= value.length) throw new TypeError('array property');
-    }
-    return '[' + parts.join(',') + ']';
-  }
-  if (!isPlain(value)) throw new TypeError('unsupported value');
-  if (Object.getOwnPropertySymbols(value).length > 0) throw new TypeError('symbol key');
-  const keys = Object.keys(value);
-  for (let i = 0; i < keys.length; i++) {
-    if (isBlockedKey(keys[i]) || !Object.hasOwn(value, keys[i])) throw blockedError(keys[i]);
-  }
-  keys.sort(compareText);
-  const parts = new Array(keys.length);
-  for (let i = 0; i < keys.length; i++) {
-    parts[i] = JSON.stringify(keys[i]) + ':' + stringify(value[keys[i]], depth + 1);
-  }
-  return '{' + parts.join(',') + '}';
-}
-
-function sha256Hex(text) {
-  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
-}
-
+const {canonicalJson,sha256Hex}=require('./canonical');
+const release=require('./release');
 const PACK_SHA256 = sha256Hex(canonicalJson(siPack));
 
 function failure(reason, errors) {
@@ -284,6 +236,15 @@ function createSnapshot(context, meta) {
     totals: totalsCopy(picked(info, source, 'totals')),
     documentKind: nullableString(picked(info, source, 'documentKind'), 'documentKind')
   };
+  if (source.decisionTable) {
+    const table=source.decisionTable;
+    payloadObject.decisionTable=table;
+    payloadObject.decisionSha256=sha256Hex(canonicalJson(table));
+    payloadObject.releaseSha256=release.current.sha256;
+    payloadObject.documentSha256=source.documentSha256;
+    payloadObject.taxPoint=source.taxPoint;
+    payloadObject.totalsByRate=source.totalsByRate;
+  }
   if (typeof payloadObject.legalText !== 'string') throw new TypeError('legalText');
   const companyId = scopeString(info, source, 'companyId', COMPANY_ID);
   const currency = scopeString(info, source, 'currency', CURRENCY_CODE);
@@ -356,6 +317,14 @@ function verifySnapshot(record) {
     const given = Buffer.from(record.sha256, 'hex');
     if (given.length !== actual.length || !crypto.timingSafeEqual(given, actual)) return failure('sha256-mismatch', ['sha256']);
     const errors = [];
+    if (hasOwn(parsed,'decisionTable')) {
+      if (sha256Hex(canonicalJson(parsed.decisionTable))!==parsed.decisionSha256) errors.push('decisionSha256');
+      if (!HEX64.test(parsed.releaseSha256)||!HEX64.test(parsed.documentSha256)) errors.push('release');
+      if (!Array.isArray(parsed.totalsByRate) || parsed.totalsByRate.some(row=>!isPlain(row)||!Number.isSafeInteger(row.rateBps))) errors.push('totalsByRate');
+      else if (parsed.totalsByRate.length) for (const key of TOTAL_FIELDS) {
+        if (parsed.totalsByRate.reduce((sum,row)=>sum+row[key],0)!==parsed.totals[key]) errors.push(key);
+      }
+    }
     if (parsed.schemaVersion !== record.schemaVersion) errors.push('schemaVersion');
     if (parsed.capturedAt !== record.capturedAt) errors.push('capturedAt');
     if (parsed.packVersion !== record.packVersion) errors.push('packVersion');
@@ -397,6 +366,25 @@ function preferScope(meta, doc, check, key, pattern) {
   return undefined;
 }
 
+// The binding excludes mutable collection status, payment of ordinary invoices and archive destinations.
+function documentDigest(document) {
+  const keys=['id','no','type','date','customer','items','taxProfile','context','totals','settingsSnapshot',
+    'paymentReference','referenceDocId','originalDocNumber','serviceDate','serviceRange','dueDate','advanceDocIds',
+    'companyId','currency','language','taxJurisdiction','jurisdiction','payMethod','ddvClause'];
+  if(document.type==='advance')keys.push('paidDate');
+  const selected=Object.fromEntries(keys.filter(k=>hasOwn(document,k)&&document[k]!==undefined).map(k=>[k,document[k]]));
+  return sha256Hex(canonicalJson(JSON.parse(JSON.stringify(selected))));
+}
+
+function verifyDocumentSnapshot(document) {
+  const result=verifySnapshot(own(document,'legalSnapshot'));
+  if (!result.valid||!result.snapshot.documentSha256) return result;
+  try {
+    if (result.snapshot.documentSha256===documentDigest(document)) return result;
+  } catch {}
+  return failure('document-mismatch',['documentSha256']);
+}
+
 function createDocumentSnapshot(doc, checkResult, meta) {
   const check = isPlain(checkResult) ? checkResult : {};
   const info = isPlain(meta) ? meta : {};
@@ -408,6 +396,10 @@ function createDocumentSnapshot(doc, checkResult, meta) {
     documentKind: typeof check.documentKind === 'string' ? check.documentKind : null,
     packVersion: PACK_VERSION,
     packSha256: PACK_SHA256,
+    decisionTable: release.table,
+    documentSha256: documentDigest(document),
+    taxPoint: check.documentKind==='advance'?document.paidDate||check.date||null:check.date||null,
+    totalsByRate: Array.isArray(check.totalsByRate)?check.totalsByRate:[],
     legalText: typeof check.legalText === 'string' ? check.legalText : '',
     legalClauses: clauses,
     totals: hasOwn(check, 'totals') ? check.totals : undefined
@@ -543,6 +535,8 @@ function diffRulePacks(beforePack, afterPack) {
 function overviewRule(entry) {
   return {
     id: entry.id,
+    article:entry.article,
+    verifiedOn:entry.verifiedOn,
     status: typeof entry.status === 'string' ? entry.status : '',
     effectiveFrom: typeof entry.validFrom === 'string' ? entry.validFrom : null,
     effectiveTo: typeof entry.validUntil === 'string' ? entry.validUntil : null,
@@ -608,6 +602,7 @@ function getComplianceOverview() {
   return deepFreeze({
     schemaVersion: SCHEMA_VERSION,
     approvalMode: 'git_only',
+    release: release.current,
     approverRoles: ['owner', 'ceo'],
     requires2FA: true,
     liveActivationAllowed: false,
@@ -639,6 +634,7 @@ module.exports = {
   createSnapshot,
   snapshot,
   verifySnapshot,
+  verifyDocumentSnapshot,
   verify,
   createDocumentSnapshot,
   diffRulePacks,

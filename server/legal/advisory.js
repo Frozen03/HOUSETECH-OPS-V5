@@ -662,7 +662,7 @@ function legalContext(kind, options) {
     primary = singleResolved(resolved);
   }
   const evidenceMissing = !!primary && own(settings, 'sourcesDir') === undefined && !collected.excerpts.has(primary.id);
-  const canIssue = issuanceAllowed(kind, resolved, evaluated) && !evidenceMissing;
+  const canIssue = require('./release').current.matchesPin && issuanceAllowed(kind, resolved, evaluated) && !evidenceMissing;
   const citations = [];
   const sources = [];
   function pushRule(rule) {

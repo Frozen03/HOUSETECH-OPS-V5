@@ -78,7 +78,7 @@
     "jurisdiction": "SI",
     "topic": "vat-rounding",
     "article": "Pravilnik o izvajanju ZDDV-1 čl. 139 in 140",
-    "summary": "Za isto stopnjo je dovoljeno sešteti osnove. Aplikacija obračuna DDV po skupinah in zaokroži na cente.",
+    "summary": "Za isto stopnjo je dovoljeno sešteti osnove. Aplikacija izračuna DDV enkrat od seštevka osnov v posamezni skupini in zaokroži na cente.",
     "sourceUrl": "https://pisrs.si/pregledPredpisa?id=PRAV7542",
     "verifiedOn": "2026-12-20",
     "validFrom": "2026-01-01",

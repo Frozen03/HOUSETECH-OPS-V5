@@ -7,7 +7,8 @@ if (!siLoaded.ok || !Array.isArray(siLoaded.rules)) throw new Error('SI jurisdic
 const siPack = siLoaded.rules;
 
 const RULE_VERSION = 'SI-2026';
-const decisions = deepFreeze(require('./decisions-si.json'));
+const release=require('./release');
+const decisions = deepFreeze(release.table);
 const REGIMES = Object.freeze(Object.keys(decisions.ratesBps));
 if (decisions.sources.some(id => !siPack.some(row => row.id === id && row.status === 'approved'))) {
   throw new Error('V odločitveni tabeli manjka potrjen vir.');
@@ -339,6 +340,7 @@ function evaluateTaxRule(input) {
   }
 
   const documentIssues = [];
+  if (!release.current.matchesPin) pushIssue(documentIssues, 'unreviewed-ruleset');
   if (scope.blockers.indexOf('non-eur-currency-unverified') !== -1) pushIssue(documentIssues, 'non-eur-currency-unverified');
   if (isPlain(context) && hasOwn(context, 'customerCountry') && own(context, 'customerCountry') !== 'SI') {
     pushIssue(documentIssues, 'customer-country');

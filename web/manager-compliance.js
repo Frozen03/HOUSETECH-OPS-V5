@@ -155,6 +155,20 @@
     const grid = el('div', 'compliance-grid');
     for (let i = 0; i < packs.length; i++) grid.appendChild(packCard(packs[i] || {}));
     section.appendChild(grid);
+    const release=data.release;
+    if (release) {
+      section.appendChild(el('h3',null,'Odločitvena tabela '+release.version));
+      section.appendChild(el('code','compliance-sha',release.sha256));
+      section.appendChild(el('p',release.matchesPin?'compliance-note':'compliance-error',release.matchesPin
+        ? 'Različica se ujema z zapisom v Git. Potrditev računovodje se vodi ločeno.'
+        : 'Različica je spremenjena. Izdaja je blokirana do pregleda sprememb v Git.'));
+      if (release.changes) {
+        section.appendChild(el('h3', null, 'Spremembe glede na '+release.changes.base));
+        for (const [label,keys] of [['Dodano',release.changes.added],['Spremenjeno',release.changes.changed],['Odstranjeno',release.changes.removed]]) {
+          if (Array.isArray(keys)&&keys.length) kv(section,label,keys.join(', '));
+        }
+      }
+    }
     return section;
   }
 
@@ -258,6 +272,8 @@
     head.appendChild(statusBadge(rule && rule.status));
     card.appendChild(head);
     kv(card, 'Tema', rule && rule.topic ? String(rule.topic) : '—');
+    if(rule?.article)kv(card, 'Vir', rule.article);
+    if(rule?.verifiedOn)kv(card, 'Preverjeno', rule.verifiedOn);
     kv(card, 'Velja od', rule && rule.effectiveFrom ? String(rule.effectiveFrom) : '—');
     kv(card, 'Velja do', rule && rule.effectiveTo ? String(rule.effectiveTo) : '—');
     card.appendChild(el('p', 'compliance-summary', rule && rule.summary ? String(rule.summary) : '—'));
@@ -271,7 +287,7 @@
     if (filter === 'unapproved' && approved) return false;
     const needle = String(query || '').trim().toLowerCase();
     if (!needle) return true;
-    const haystack = [rule && rule.id, rule && rule.topic, rule && rule.summary].join('\n').toLowerCase();
+    const haystack = [rule && rule.id, rule && rule.topic, rule && rule.article, rule && rule.summary].join('\n').toLowerCase();
     return haystack.indexOf(needle) !== -1;
   }
 
