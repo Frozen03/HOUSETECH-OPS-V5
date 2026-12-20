@@ -48,7 +48,7 @@
       const select=el('input');select.type='checkbox';select.dataset.invoiceRow=row.id;
       box.appendChild(field('Na račun',select));
     }
-    const who=el('details');
+    const who=el('details',null,'obracun-context');
     who.appendChild(el('summary','Za izpis posameznika'));
     who.appendChild(field('E-pošta osebe',control('input',row.personEmail||row.email,group,'personEmail','email')));
     box.appendChild(who);
@@ -57,54 +57,14 @@
   function render(host, doc){
     if(!host) return;
     const source=doc&&typeof doc==='object'?doc:{};
-    const selected=host._record?.id===source.id||host._keepOutput
-      ?[...host.querySelectorAll('#obracunProfile,#obracunGroup,[data-row=profile],[data-external]')].map(n=>n.type==='checkbox'?n.checked:n.value):[];
-    host._keepOutput=false;
     host.replaceChildren();
     const mode=MODES.find(([id])=>id===source.mode);
     if(mode)host.appendChild(el('h3',mode[1]));
     clearPreview();
     host._record=source;
+    host._owner=source;
     status(source.number?[source.number,source.status].filter(Boolean).join(' · '):'');
-    const profile=document.createElement('select');
-    profile.id='obracunProfile';
-    [['','Celoten obračun'],['ceo','CEO'],['accounting','Računovodstvo'],['individual','Posameznik'],['external','Zunanji']].forEach(([value,label])=>{
-      const option=document.createElement('option');
-      option.value=value;
-      option.textContent=label;
-      profile.appendChild(option);
-    });
-    host.appendChild(field('Profil', profile));
-    const group=document.createElement('select');
-    group.id='obracunGroup';
-    [['none','Brez grupiranja'],['person','Po osebi'],['project','Po projektu'],['site','Po objektu'],['date','Po datumu']].forEach(([value,label])=>{
-      const option=document.createElement('option');
-      option.value=value;
-      option.textContent=label;
-      group.appendChild(option);
-    });
-    host.appendChild(field('Grupiranje', group));
-    host.appendChild(field('Oseba za posameznika', control('input', '', 'profile', 'personEmail')));
-    const external=el('div','','obracun-external');
-    [['showHours','Prikaži ure'],['showMaterials','Prikaži material'],['showPrices','Prikaži prodajne cene'],['showNotes','Prikaži opombe'],['showPeopleNames','Prikaži imena']].forEach(([key,label])=>{
-      const box=document.createElement('input');
-      box.type='checkbox';
-      box.dataset.external=key;
-      if(key==='showHours') box.checked=true;
-      const wrap=el('label','');
-      wrap.appendChild(box);
-      wrap.appendChild(el('span', label));
-      external.appendChild(wrap);
-    });
-    host.appendChild(field('Zunanji profil', external));
-    host.querySelectorAll('#obracunProfile,#obracunGroup,[data-row=profile],[data-external]').forEach((n,i)=>{
-      if(selected[i]!=null)n[n.type==='checkbox'?'checked':'value']=selected[i];
-    });
-    if(api?.canSeeNotes?.()===false){
-      profile.querySelector('[value=ceo]').disabled=true;
-      if(!profile.value||profile.value==='ceo')profile.value='accounting';
-      external.querySelector('[data-external=showNotes]').closest('label').hidden=true;
-    }
+    initExport(source);
     host.appendChild(el('h3', 'Ure'));
     (source.hours||[]).forEach(row=>host.appendChild(rowBox('hours', 'Vrstica ur', [
       field('Oseba', control('input', row.person, 'hours', 'person')),
@@ -149,10 +109,10 @@
       field('Opis', control('input', row.description, 'fixedPayments', 'description')),
       field('Znesek', control('input', row.amount, 'fixedPayments', 'amount', 'number'))
     ], row)));
-    if(!source.issued&&!source.archived&&!['Izdano','Arhivirano'].includes(source.status)){
+    if(!locked(source)){
       const actions=el('div','','row-actions');
       for(const [group,label,row] of [['hours','+ Delo',{person:'',description:'',hours:0,purchaseUnit:0,saleUnit:0,billable:true}],['materials','+ Material',{description:'',qty:0,uom:'kos',purchaseUnit:0,saleUnit:0,billable:true}],['additions','+ Dodatek / odbitek',{kind:'dodatek',person:'',description:'',amount:0}],['fixedPayments','+ Fiksno plačilo',{person:'',description:'',amount:0}]]){
-        const b=el('button',label,'btn');b.type='button';b.onclick=()=>{const parsed=read(host);if(!parsed.ok){document.getElementById('obracunEditorError').textContent=parsed.error;return;}const baseline=host._savedValue;render(host,{...source,...parsed.value,[group]:[...parsed.value[group],row]});host._savedValue=baseline;};actions.append(b);
+        const b=el('button',label,'btn');b.type='button';b.onclick=()=>{const parsed=read(host);if(!parsed.ok){document.getElementById('obracunEditorError').textContent=parsed.error;return;}const baseline=host._savedValue,owner=host._owner;render(host,{...source,...parsed.value,[group]:[...parsed.value[group],row]});host._savedValue=baseline;host._owner=owner;};actions.append(b);
       }
       host.append(actions);
       host.querySelectorAll('[data-row-group]').forEach(box=>{const b=el('button','Odstrani vrstico','btn');b.type='button';b.onclick=()=>{box.remove();host.oninput();};box.append(b);});
@@ -166,14 +126,94 @@
     summary.id='obracunTotals';
     host.appendChild(summary);
     host._savedValue=JSON.stringify(read(host).value);
-    host.oninput=()=>{clearPreview();const parsed=read(host);if(parsed.ok){const t=preview(parsed.value);const extras=parsed.value.additions.reduce((sum,r)=>sum+(r.kind==='odbitek'?-1:1)*r.amount,0)+parsed.value.fixedPayments.reduce((sum,r)=>sum+r.amount,0);summary.textContent='Nabavni znesek '+t.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+t.saleTotal.toFixed(2)+' € · Dodatki / fiksna plačila '+extras.toFixed(2)+' €';}};
-    if(source.status==='Izdano'||source.status==='Arhivirano'||source.issued||source.archived){
+    host.oninput=event=>{
+      clearPreview();
+      const parsed=read(host);
+      if(api?.canSeeNotes&&parsed.ok&&(!event||['person','personEmail'].includes(event.target?.dataset?.field)))fillRecipients(parsed.value);
+      if(parsed.ok){const t=preview(parsed.value);const extras=parsed.value.additions.reduce((sum,r)=>sum+(r.kind==='odbitek'?-1:1)*r.amount,0)+parsed.value.fixedPayments.reduce((sum,r)=>sum+r.amount,0);summary.textContent='Nabavni znesek '+t.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+t.saleTotal.toFixed(2)+' € · Dodatki / fiksna plačila '+extras.toFixed(2)+' €';}};
+    if(locked(source)){
       host.appendChild(el('p', 'Izdan ali arhiviran obračun je nespremenljiv.'));
-      host.querySelectorAll('input,select,textarea').forEach(node=>{if(!node.dataset.invoiceRow && !node.matches?.('#obracunProfile,#obracunGroup,[data-external],[data-row=profile]'))node.disabled=true;});
+      host.querySelectorAll('input,select,textarea').forEach(node=>{if(!node.dataset.invoiceRow)node.disabled=true;});
     }
   }
-  function names(value){
-    return String(value||'').split(',').map(item=>item.trim()).filter(Boolean).map(name=>({name}));
+  const byId=id=>document.getElementById(id);
+  function outputProfile(){
+    return byId('obracunProfile').value==='third'?byId('obracunRecipient').value:byId('obracunProfile').value;
+  }
+  function updateExport(reset=false){
+    const profile=outputProfile(),external=profile==='external',individual=profile==='individual';
+    const admin=api.canSeeNotes();
+    const parts=byId('obracunExport').querySelectorAll('[data-obr-part]');
+    const names=byId('obracunNames'),prices=byId('obracunPrices');
+    if(reset){names.checked=false;prices.checked=false;byId('obracunGroup').value='none';}
+    names.closest('label').hidden=prices.closest('label').hidden=!external;
+    byId('obracunRecipient').closest('label').hidden=!external&&!individual;
+    byId('obracunPerson').closest('label').hidden=!individual;
+    const mayName=!external||names.checked;
+    const group=byId('obracunGroup');
+    group.querySelector('[value=person]').disabled=!mayName;
+    if(!mayName&&group.value==='person')group.value='none';
+    for(const input of parts){
+      const key=input.dataset.obrPart;
+      input.disabled=key==='notes'&&(!admin||individual||profile==='accounting')
+        ||key==='adjustments'&&external||key==='people'&&(!mayName||group.value==='person');
+      input.closest('label').hidden=input.disabled;
+      if(reset)input.checked=!external||['work','summary'].includes(key);
+    }
+    const hints={
+      ceo:'Owner in CEO vidita nabavo, prodajo, maržo in interne opombe.',
+      accounting:'Računovodstvo vidi finančne podatke brez internih opomb.',
+      individual:'Vključene so le vrstice, povezane z izbrano e-pošto. Nabavne cene in marža so skrite.',
+      external:'Imena in prodajne cene so privzeto skriti. Pred deljenjem preglej tudi prosto besedilo.'
+    };
+    byId('obracunAccessHint').textContent=hints[profile];
+    clearPreview();
+  }
+  function fillRecipients(source){
+    const select=byId('obracunPerson'),before=select.value;
+    const people=new Map();
+    for(const row of ['hours','materials','additions','fixedPayments'].flatMap(key=>source[key]||[])){
+      const email=String(row.personEmail||'').trim().toLowerCase();
+      if(email)people.set(email,[row.person,email].filter(Boolean).join(' · '));
+    }
+    select.replaceChildren(new Option(people.size?'Izberi osebo':'V vrstici dopolni e-pošto',''));
+    for(const [email,label] of people)select.add(new Option(label,email));
+    if(people.has(before))select.value=before;
+  }
+  function initExport(source){
+    if(!api?.canSeeNotes)return;
+    const panel=byId('obracunExport'),admin=api.canSeeNotes();
+    const key=source.id||'new';
+    const reset=panel.dataset.record!==key;
+    panel.dataset.record=key;
+    const profile=byId('obracunProfile');
+    profile.querySelector('[value=ceo]').disabled=!admin;
+    if(reset){
+      profile.value=admin?'ceo':'accounting';
+      byId('obracunRecipient').value='external';
+      byId('obracunPerson').value='';
+    }
+    fillRecipients(source);
+    panel.onchange=event=>updateExport(['obracunProfile','obracunRecipient'].includes(event.target.id));
+    updateExport(reset);
+  }
+  function exportParams(){
+    const profile=outputProfile();
+    const params=new URLSearchParams({profile,groupBy:byId('obracunGroup').value});
+    const parts=[...byId('obracunExport').querySelectorAll('[data-obr-part]:checked')].filter(n=>!n.disabled).map(n=>n.dataset.obrPart);
+    if(!parts.length)throw Error('Izberi vsaj en del izpisa.');
+    params.set('parts',parts.join(','));
+    if(profile==='individual'){
+      const email=byId('obracunPerson').value;
+      if(!email)throw Error('Izberi osebo. Vrstice morajo vsebovati njeno e-pošto.');
+      params.set('personEmail',email);
+    }else if(profile==='external'){
+      const flags={showHours:parts.includes('work'),showMaterials:parts.includes('material'),
+        showNotes:parts.includes('notes'),showPrices:byId('obracunPrices').checked,showPeopleNames:byId('obracunNames').checked};
+      for(const [flag,value] of Object.entries(flags))params.set(flag,value?'1':'0');
+      if(!flags.showHours&&!flags.showMaterials)throw Error('Za zunanji izpis izberi delo ali material.');
+    }
+    return params;
   }
   function read(host){
     try{
@@ -214,11 +254,7 @@
     const current=api.document()?.obracun;
     if(!current?.id&&kind!=='preview'){if(error) error.textContent='Najprej shrani obračun.'; return;}
     if(error) error.textContent='';
-    const profile=document.getElementById('obracunProfile');
-    const group=document.getElementById('obracunGroup');
-    const params=new URLSearchParams();
-    if(profile&&profile.value) params.set('profile', profile.value);
-    if(group&&group.value&&group.value!=='none') params.set('groupBy', group.value);
+    const params=exportParams();
     const body=document.getElementById('obracunEditorBody');
     const parsed=read(body);
     if(!parsed.ok)throw Error(parsed.error);
@@ -226,9 +262,6 @@
     if(changed&&kind!=='preview')throw Error('Pred prenosom shrani spremembe obračuna.');
     if(kind==='preview')clearPreview();
     const request=previewRequest;
-    const person=body?.querySelector('[data-row="profile"][data-field="personEmail"]');
-    if(profile&&profile.value==='individual'&&person&&person.value) params.set('personEmail', person.value);
-    body?.querySelectorAll('[data-external]').forEach(node=>{params.set(node.dataset.external,node.checked?'1':'0');});
     const query=params.toString()?'?'+params.toString():'';
     const path=changed?'preview':encodeURIComponent(current.id)+'/'+kind;
     const headers=api.headers?api.headers():{};
@@ -257,6 +290,16 @@
     link.click();
     status(kind==='excel'?'Excel je pripravljen.':'PDF je pripravljen.');
     setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }
+  function locked(record){
+    return record?.issued||record?.archived||['Izdano','Arhivirano'].includes(record?.status);
+  }
+  function canLeave(){
+    const record=api?.document?.()?.obracun,host=byId('obracunEditorBody');
+    if(!record||!host?._record||locked(record))return true;
+    const parsed=read(host);
+    const changed=!parsed.ok||JSON.stringify(parsed.value)!==host._savedValue;
+    return !changed||confirm('V obračunu so neshranjene spremembe. Jih želiš zavreči?');
   }
   function bind(next){
     api=next;
@@ -307,15 +350,16 @@
       if(!parsed.ok){if(error) error.textContent=parsed.error; return;}
       if(!parsed.value.hours.length&&!parsed.value.materials.length&&!parsed.value.additions.length&&!parsed.value.fixedPayments.length){if(error)error.textContent='Dodaj vsaj eno postavko.';return;}
       const current=api.document()?.obracun;
-      if(current&&(current.status==='Izdano'||current.status==='Arhivirano'||current.issued||current.archived)){if(error) error.textContent='Izdan ali arhiviran obračun je nespremenljiv.'; return;}
+      if(locked(current)){if(error) error.textContent='Izdan ali arhiviran obračun je nespremenljiv.'; return;}
       try{
         const saved=current?.id?await api.fetchJSON('/finance/settlement-editor/'+encodeURIComponent(current.id),{method:'PUT',body:parsed.value}):await api.fetchJSON('/finance/settlement-editor',{method:'POST',body:parsed.value});
         if(error) error.textContent='';
-        host._keepOutput=true;
+        const panel=byId('obracunExport');
+        if(panel)panel.dataset.record=saved.id;
         api.assign(saved);
         api.toast('Obračun shranjen.');
       }catch(failure){if(error) error.textContent=failure.message||'Shranjevanje ni uspelo.';}
     });
   }
-  window.HTObracunEditor={render, read, preview, bind, clearPreview, modes:MODES};
+  window.HTObracunEditor={render, read, preview, bind, clearPreview, canLeave, modes:MODES};
 })();

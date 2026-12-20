@@ -92,6 +92,13 @@ function groupsOf(view, groupBy) {
   for (const group of map.values()) group.total = round(group.sale + group.additions + group.fixed);
   return [...map.values()];
 }
+function sections(input){
+  if(input==null)return null;
+  const keys=['summary','people','work','material','adjustments','notes'];
+  const selected=String(input).split(',');
+  if(!selected.length||selected.some(k=>!keys.includes(k)))fail('Izberi veljavne dele izpisa.');
+  return new Set(selected);
+}
 function project(record, options) {
   const source = options && typeof options === 'object' ? options : {};
   const profile = normalizeProfile(source.profile);
@@ -102,6 +109,7 @@ function project(record, options) {
   view.additions = Array.isArray(view.additions) ? view.additions : [];
   view.fixedPayments = Array.isArray(view.fixedPayments) ? view.fixedPayments : [];
   const external = externalFlags(source.external);
+  const parts=sections(source.parts);
   const visibility = {
     cost: profile === 'ceo' || profile === 'accounting',
     spread: profile === 'ceo' || profile === 'accounting',
@@ -113,6 +121,19 @@ function project(record, options) {
     materials: profile !== 'external' || external.showMaterials,
     peopleNames: profile !== 'external' || external.showPeopleNames
   };
+  if(parts){
+    // For external recipients hidden lines must not enter summaries or groups either.
+    if(profile==='external'){
+      visibility.hours=visibility.hours&&parts.has('work');
+      visibility.materials=visibility.materials&&parts.has('material');
+    }
+    visibility.summary=parts.has('summary');
+    visibility.people=parts.has('people')&&visibility.peopleNames;
+    visibility.notes=visibility.notes&&parts.has('notes');
+    visibility.workTable=parts.has('work')&&visibility.hours;
+    visibility.materialTable=parts.has('material')&&visibility.materials;
+    visibility.adjustmentTable=parts.has('adjustments')&&visibility.additions;
+  }
   if(groupBy==='person'&&!visibility.peopleNames)fail('Za razvrščanje po osebi omogoči prikaz imen.');
   if (profile === 'individual') {
     const target = source.person || {};
@@ -173,9 +194,25 @@ function project(record, options) {
     delete view.totals.additions;delete view.totals.fixedPayments;
     view.groups=view.groups.map(({key,hours,sale,total})=>({key,hours,sale,total}));
   }else view.totals.total=round(view.totals.saleTotal+view.totals.additions+view.totals.fixedPayments);
+  if(parts&&!visibility.summary&&![
+    visibility.people&&(view.hours.length||view.materials.length||view.additions.length||view.fixedPayments.length),
+    visibility.workTable&&view.hours.length,visibility.materialTable&&view.materials.length,
+    visibility.adjustmentTable&&(view.additions.length||view.fixedPayments.length),visibility.notes&&String(view.notes||'').trim()
+  ].some(Boolean))fail('Izbrani deli izpisa za tega prejemnika so prazni.');
   view.profile = profile;
   view.groupBy = groupBy;
   view.visibility = visibility;
+  return view;
+}
+function response(record,options){
+  const view=project(record,options);
+  const v=view.visibility;
+  if(v.workTable===false)view.hours=[];
+  if(v.materialTable===false)view.materials=[];
+  if(v.adjustmentTable===false){view.additions=[];view.fixedPayments=[];}
+  if(v.summary===false)view.totals={};
+  if(v.people===false)delete view.people;
+  if(options.parts!=null){delete view.projects;delete view.sites;}
   return view;
 }
 function billableRows(record) {
@@ -216,4 +253,4 @@ function invoiceFrom(record, itemIds) {
   const net = round(items.reduce((sum, item) => sum + round(item.qty * item.price), 0));
   return {type:'invoice',status:'Osnutek',items,totals:{net,vat:null,gross:null},vatConfirmed:false,notes:''};
 }
-module.exports = {project, invoiceFrom, normalizeProfile, normalizeGroup, recompute};
+module.exports = {project, response, invoiceFrom, normalizeProfile, normalizeGroup, recompute};

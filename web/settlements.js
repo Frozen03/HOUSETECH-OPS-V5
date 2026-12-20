@@ -56,7 +56,10 @@
       const date=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
       $('settleFrom').value=date(new Date(year,month,1));$('settleTo').value=date(new Date(year,month+1,0));
       $('settlePdfOptions').addEventListener('change',()=>{if(draft&&!saved)draft.pdfOptions=pdfSelection();buttons();});
-      $('settleKind').onchange=toggleKind;$('settleProject').onchange=renderObjects;
+      $('settleKind').onchange=()=>{
+        if(api.canLeave?.()===false){$('settleKind').value='custom';return;}
+        toggleKind();
+      };$('settleProject').onchange=renderObjects;
       ['settleFrom','settleTo','settlePerson'].forEach(id=>$(id).onchange=invalidate);
       $('settleAllObjects').onchange=()=>{$('settleObjects').classList.toggle('hidden',$('settleAllObjects').checked);invalidate();};
       $('settleObjects').onchange=invalidate;

@@ -639,3 +639,32 @@ body.dark-mode .legal-check .legal-clause,body.dark-mode .legal-check h3{color:#
 
 #advanceBreakdown>div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:4px 0}
 #advanceBreakdown .sheet-total{border-top:1px solid currentColor;font-weight:700}
+
+/* Obračun po meri in izbira prejemnika. */
+#obracunEditorBody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}
+#obracunEditorBody>:is(h3,p,.row-actions,.obracun-row),#obracunEditorBody>.field:has(textarea){grid-column:1/-1}
+#obracunEditorBody h3{margin:.75rem 0 0;font-size:1.04rem}
+.obracun-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));gap:.65rem;align-items:end;border:1px solid var(--border);border-radius:12px;padding:1rem}
+.obracun-row>strong,.obracun-context{grid-column:1/-1}
+.obracun-context summary{cursor:pointer;color:var(--muted);font-size:.87rem}
+.obracun-context .field{display:inline-flex;vertical-align:top;min-width:0;width:min(100%,15rem);margin:.55rem .65rem 0 0}
+.obracun-row>.field:has(textarea){grid-column:1/-1}
+.obracun-row textarea{resize:vertical;min-height:4rem}
+#obracunEditor :is(.field,.obracun-row){min-width:0}
+#obracunEditor input[type=checkbox]{width:1.15rem;height:1.15rem;margin:0}
+#obracunEditor .field:has(>input[type=checkbox]){flex-direction:row;align-items:center;padding-bottom:.65rem}
+#obracunTotals{border-top:1px solid var(--border);padding-top:1rem;font-weight:650;line-height:1.85}
+#obracunEditorFrame{width:100%;height:72vh;border:1px solid var(--border);border-radius:12px}
+#obracunEditor [hidden]{display:none!important}
+@media(max-width:670px){#obracunEditorBody{grid-template-columns:1fr}.obracun-row{padding:.75rem;grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.obracun-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.9rem}
+#obracunExport .settle-pdf-grid{margin-top:1rem}
+#obracunExport .muted{line-height:1.55}
+#obracunEditor .row-actions{flex-wrap:wrap}
+#obracunEditor .row-actions .btn{white-space:normal}
+#obracunEditor .obracun-row .field{display:flex;flex-direction:column;align-items:stretch}
+#obracunEditor .obracun-row .field:has(>input[type=checkbox]){flex-direction:row;align-items:center}
+#obracunEditor .obracun-context>.field{display:inline-flex}
+#obracunEditorBody .obracun-row>strong{color:var(--muted);font-size:.875rem}
+@media(max-width:670px){#obracunEditor .row-actions>.btn{flex:1 1 8rem}#obracunEditorBody .obracun-row>.field:has(textarea){grid-column:1/-1}}

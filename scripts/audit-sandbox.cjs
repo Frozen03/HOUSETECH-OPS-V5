@@ -1034,10 +1034,13 @@ test('OBR-01 • a delayed or failed settlement cannot replace a newer invoice',
  const request=await promise;
  await selectTab(page,'invoice');
  await page.click('.docs-add-btn');
+ const beforePeriod=await page.inputValue('#settleFrom');
  const finished=page.waitForResponse(r=>r.url().endsWith('/settlement-editor/'+id));
  await request.continue();
  await (await finished).finished();
  assert.equal(await page.inputValue('#docType'),'invoice');
+ assert.equal(await page.inputValue('#settleFrom'),beforePeriod);
+ assert.equal(await page.locator('#obracunEditorBody .obracun-row').count(),0);
  await selectTab(page,'settlement');
  await page.route(path,route=>route.fulfill({status:404,json:{error:'Obračun ne obstaja.'}}),{times:1});
  await button.click();
@@ -1136,4 +1139,94 @@ test('OBR-04 • accounting keeps private notes untouched and an explicit subset
  assert.equal((await owner.post(url+'/create-invoice',{data:{itemIds:['obr-item-2']}})).status(),400);
  await selectTab(page,'invoice');
  assert.ok(await page.locator('[data-edit="'+invoice.id+'"]').isVisible());
+});
+
+test('OBR-X01 • one step, three visibility levels, restricted output on a phone and cancelled navigation', async t=>{
+ const owner=await session(t,'owner');
+ const root='/finance/settlement-editor';
+ const data={mode:'custom',periodFrom:'2026-03-01',periodTo:'2026-03-31',notes:'Zaupno vodstvo',
+  hours:['Vezava','Servis'].map((description,i)=>({person:'Oseba '+i,personEmail:email(i?'worker':'lead'),description,hours:2,purchaseUnit:11,saleUnit:24})),
+  materials:[{description:'Preizkusni material',qty:1,purchaseUnit:3,saleUnit:5}]};
+ const doc=await (await owner.post(root,{data})).json();
+ const page=await newPage(t);await login(page,'owner');await finance(page);
+ await selectTab(page,'settlement');await page.click('[data-open-settlement="'+doc.id+'"]');
+ await page.locator('#obracunEditorBody [data-row=hours]').first().waitFor();
+ await page.setViewportSize({width:390,height:844});
+ for(const selector of ['#settleKind','#settleFrom','#settleTo','#obracunEditorSave','#obracunProfile']){
+  assert.equal(await page.locator('#builderStep2 '+selector+':visible').count(),1,selector);
+ }
+ assert.equal(await page.locator('#builderStep2 [data-open-settlement], #settleSave:visible, #builderEditor:visible, #settlePreview:visible, #settlePdfOptions:visible').count(),0);
+ assert.equal(await page.locator('#obracunProfile option').count(),3);
+ assert.equal(await page.inputValue('#settleKind'),'custom');
+ assert.equal(await page.inputValue('#obracunProfile'),'ceo');
+ assert.equal(await page.locator('#settleEdit').count(),0);
+ const preview=async()=>{
+  const ready=page.waitForResponse(r=>r.url().includes('/preview?')&&r.url().includes('settlement-editor'));
+  await page.click('#obracunEditorPreview');const response=await ready;
+  assert.equal(response.status(),200);
+  const parser=new (require('pdf-parse').PDFParse)({data:await response.body()});
+  try{return (await parser.getText()).text;}finally{await parser.destroy();}
+ };
+ assert.match(await preview(),/Zaupno vodstvo/);
+ await page.selectOption('#obracunProfile','accounting');
+ assert.doesNotMatch(await preview(),/Zaupno vodstvo/);
+ await page.selectOption('#obracunProfile','third');
+ assert.equal(await page.locator('#obracunEditorFrame').isVisible(),false);
+ const external=await preview();
+ assert.match(external,/Vezava/);
+ assert.doesNotMatch(external,/Oseba 0|Oseba 1|Zaupno vodstvo|Nabav|Prodaj|Preizkusni material|EUR/);
+ await page.check('[data-obr-part=material]');
+ await page.uncheck('[data-obr-part=work]');
+ await page.uncheck('[data-obr-part=summary]');
+ const justMaterial=await preview();
+ assert.match(justMaterial,/Preizkusni material/);
+ assert.doesNotMatch(justMaterial,/Vezava|Servis|EUR/);
+ await page.uncheck('[data-obr-part=material]');
+ await page.click('#obracunEditorPreview');
+ await page.locator('#obracunEditorError').filter({hasText:'Izberi vsaj en del'}).waitFor();
+ await page.selectOption('#obracunRecipient','individual');
+ await page.selectOption('#obracunPerson',email('worker'));
+ const own=await preview();
+ assert.match(own,/Servis/);assert.doesNotMatch(own,/Vezava|Zaupno vodstvo|Nabav|Preizkusni material/);
+ const edit=page.locator('#obracunEditorBody textarea[data-field=description]').first();
+ await edit.fill('Ročni popravek');
+ page.once('dialog',dialog=>dialog.dismiss());
+ await page.selectOption('#docType','invoice');
+ assert.equal(await page.inputValue('#docType'),'internal');
+ assert.equal(await edit.inputValue(),'Ročni popravek');
+ assert.equal(await page.locator('#obracunEditor').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+});
+
+test('OBR-X01 • keep restricted settings after the first save and export material only',async t=>{
+ const page=await newPage(t);await login(page,'owner');await finance(page);
+ await selectTab(page,'settlement'); await page.click('.docs-add-btn');
+ await page.selectOption('#settleKind','custom');
+ const host=page.locator('#obracunEditor');
+ await host.getByRole('button',{name:'+ Delo',exact:true}).click();
+ await host.getByRole('button',{name:'+ Material',exact:true}).click();
+ async function fill(row,record){for(const [key,value] of Object.entries(record))await host.locator('[data-row="'+row+'"][data-field="'+key+'"]').fill(value)}
+ await fill('hours',{person:'Serviser',hours:'2',purchaseUnit:'25',saleUnit:'34',description:'Delo samo za interno rabo'});
+ await fill('materials',{description:'Kabel',qty:'10',purchaseUnit:'1.21',saleUnit:'1.6'});
+ await page.selectOption('#obracunProfile','third');
+ await page.check('[data-obr-part=material]');
+ await page.uncheck('[data-obr-part=work]');
+ await page.uncheck('[data-obr-part=summary]');
+ const response=page.waitForResponse(r=>r.url().endsWith('/finance/settlement-editor')&&r.request().method()==='POST');
+ await page.click('#obracunEditorSave');
+ assert.equal((await response).status(),201);
+ await page.locator('#obracunEditorStatus').filter({hasText:'Osnutek'}).waitFor();
+ assert.equal(await page.inputValue('#obracunProfile'),'third');
+ assert.equal(await page.isChecked('[data-obr-part=work]'),false);
+ const dl=page.waitForEvent('download');await page.click('#obracunEditorExcel');
+ const bytes=await fs.readFile(await (await dl).path());
+ const wb=new (require('exceljs').Workbook)();await wb.xlsx.load(bytes);
+ assert.deepEqual(wb.worksheets.map(s=>s.name),['Material']);
+ const values=[];wb.worksheets[0].eachRow(row=>row.eachCell(c=>values.push(c.text)));
+ assert.match(values.join(' '),/Kabel/);
+ assert.doesNotMatch(values.join(' '),/Delo samo|Serviser|Nabav|Prodaj|Marža/);
+ await selectTab(page,'settlement');await page.click('.docs-add-btn');
+ await page.selectOption('#settleKind','projects');
+ assert.equal(await page.locator('#settleBuild').isVisible(),true);
+ assert.equal(await page.locator('#settleEdit').count(),0);
+ assert.equal(await host.isVisible(),false);
 });

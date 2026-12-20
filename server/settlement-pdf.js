@@ -25,6 +25,7 @@ function visible(record, key) {
   return !record.visibility || record.visibility[key] !== false;
 }
 function closingSummary(record, stats) {
+  if(!visible(record,'summary'))return '';
   const parts = [];
   if (visible(record, 'cost')) parts.push('Nabavni znesek ' + money(stats.purchase));
   if (visible(record, 'prices')) parts.push('Prodajni znesek ' + money(stats.sale));
@@ -121,7 +122,7 @@ function draw(record, company, reserve) {
   if (visible(record, 'cost')) cards.push(['Nabavni znesek', money(stats.purchase)]);
   if (visible(record, 'prices')) cards.push(['Prodajni znesek', money(stats.sale)]);
   if(visible(record,'prices'))cards.push(['Skupaj', money(stats.grand)]);
-  cards.forEach(([label, value], index) => {
+  if(visible(record,'summary'))cards.forEach(([label, value], index) => {
     const cardWidth=(width-24-(cards.length-1)*4)/cards.length;
     const x = 12 + index * (cardWidth+4);
     const last = label === 'Skupaj';
@@ -136,8 +137,8 @@ function draw(record, company, reserve) {
   });
   doc.setFontSize(8);
   doc.setTextColor(...muted);
-  if (visible(record, 'spread')) doc.text('Marža ' + money(stats.margin), 12, 74);
-  let y = 82;
+  if (visible(record,'summary')&&visible(record, 'spread')) doc.text('Marža ' + money(stats.margin), 12, 74);
+  let y = visible(record,'summary')?82:49;
   const margin = {top: 18, bottom: 16 + reserve, left: 12, right: 12};
   function table(title, head, body, columnStyles) {
     if(y+25>height-margin.bottom){doc.addPage();header();y=24;}
@@ -163,7 +164,7 @@ function draw(record, company, reserve) {
   const prices=visible(record,'prices'),names=visible(record,'peopleNames'),cost=visible(record,'cost');
   const people = peopleRows(record);
   const alignNumbers=(head,start)=>Object.fromEntries(head.slice(start).map((_,i)=>[i+start,{halign:'right'}]));
-  if (names&&people.length) {
+  if (visible(record,'people')&&names&&people.length) {
     const head=['Oseba','Ure',...(prices?['Prodajna postavka','Prodaja dela','Skupaj']:[])];
     const body=people.map(r=>[r.name,qty(r.hours),...(prices?[r.rate==null?'—':money(r.rate),money(r.sale),money(r.total)]:[])]);
     body.push(['Skupaj',qty(stats.hours),...(prices?['',money(stats.sale),money(stats.grand)]:[])]);
@@ -174,7 +175,7 @@ function draw(record, company, reserve) {
     const head=['Skupina','Ure',...(prices?['Prodaja',...(showExtras?['Dodatki','Fiksno']:[]),'Skupaj']:[])];
     table('Grupiranje',head,record.groups.map(r=>[r.key,qty(r.hours),...(prices?[money(r.sale),...(showExtras?[money(r.additions),money(r.fixed)]:[]),money(r.total)]:[])]),alignNumbers(head,1));
   }
-  if (visible(record, 'hours')) {
+  if (visible(record,'workTable')&&visible(record, 'hours')) {
     const head = ['Datum', ...(names?['Oseba']:[]), 'Projekt / objekt', 'Opis dela', 'Količina'];
     const n=head.length;
     if (cost) head.push('Nabavna cena', 'Nabava');
@@ -186,7 +187,7 @@ function draw(record, company, reserve) {
       return cells;
     }), {0:{cellWidth:23},...(names?{1:{cellWidth:26}}:{}),[n-3]:{cellWidth:39},[n-1]:{cellWidth:24,halign:'right'},...Object.fromEntries(head.slice(n).map((_,i)=>[i+n,{cellWidth:27,halign:'right'}]))});
   }
-  if (visible(record, 'materials') && (record.materials || []).length) {
+  if (visible(record,'materialTable')&&visible(record, 'materials') && (record.materials || []).length) {
     const head = ['Material', 'Količina', 'Enota'];
     const purchase = visible(record, 'cost');
     const prices = visible(record, 'prices');
@@ -203,7 +204,7 @@ function draw(record, company, reserve) {
     ...(record.additions || []).map(row => [row.person, row.kind === 'odbitek' ? 'Odbitek' : 'Dodatek', row.description, money(row.kind === 'odbitek' ? -row.amount : row.amount)]),
     ...(record.fixedPayments || []).map(row => [row.person, 'Fiksno plačilo', row.description, money(row.amount)])
   ];
-  if (adjustments.length) table('Fiksna plačila, dodatki in odbitki', ['Oseba', 'Vrsta', 'Opis', 'Znesek'], adjustments, {3: {halign: 'right'}});
+  if (visible(record,'adjustmentTable')&&adjustments.length) table('Fiksna plačila, dodatki in odbitki', ['Oseba', 'Vrsta', 'Opis', 'Znesek'], adjustments, {3: {halign: 'right'}});
   const summary = closingSummary(record, stats);
   doc.setFont('Report','normal');
   doc.setFontSize(8);

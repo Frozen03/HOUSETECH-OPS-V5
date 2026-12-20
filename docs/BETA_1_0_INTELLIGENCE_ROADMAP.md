@@ -54,7 +54,8 @@ Visible Git history includes LEG-01–10, KB-01, FIN-F0–F5, FIN-CLEAN, OBR-01�
 - [ ] AI-06 / F8 confirmed corrections with scope, audit, rollback and opt-in learning; do not train on or share company data by default; do not overwrite legal rules or historical records.
 - [ ] F7 common review for bank, PZI, journal and settlement analyses.
 - [ ] AI-07 / F9 adversarial input/tenant isolation, no model writes, token and memory budgets, Render load measurements, full test suite, sandbox and manual fallback. No claim of production readiness until verified.
-- [ ] Reconcile SEARCH-01, OBR, PLA, MGR, EVI, FIN and FIN-CLEAN remaining acceptance tests against original ZIP before marking done. Payroll issuance requires accountant confirmation.
+- [x] OBR-01, OBR-03, OBR-04 and OBR-X01 verified in the local sandbox. See [settlement checks](OBR.md). OBR-02 was explicitly excluded. Journal reports keep their existing editing rules.
+- [ ] Reconcile SEARCH-01, PLA, MGR, EVI, FIN and FIN-CLEAN remaining acceptance tests against original ZIP before marking done. Payroll issuance requires accountant confirmation.
 
 Release rule: one phase-specific commit per verified change; report actual tests and limitations. Separate safe code changes from production data or deployment actions.
 

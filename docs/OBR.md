@@ -25,3 +25,13 @@ V obstoječem urejevalniku (`web/Finance.html`, `web/finance.js`, `web/obracun-e
 
 - `node --test tests/{obr-*,settlement*,fin-f4-docflow,finance-quick-workflows,document-preparation,payroll-unified-settlement,finance-access-roles,finance-numbering}.test.cjs` je uspel 48/48, tudi `tests/obr-04-limits.test.cjs`.
 - `node --test --test-name-pattern='OBR-|FIN-F4|PLA-01' scripts/audit-sandbox.cjs` je uspel 6/6. Od treh vrstic se je prenesla samo izbrana. Ponovni prenos je bil zavrnjen. Računovodstvo ni moglo prebrati ali prepisati interne opombe.
+
+## OBR-X01 · Vsebina izpisa pri načinu Po meri
+
+Osnova je OBR-04 (`9a2399d`). Obračun je že bil v drugem koraku in opis je bilo že mogoče popraviti. Enotna izbira v `web/Finance.html`, `web/finance.css` in `web/obracun-editor.js` zdaj velja za predogled, PDF in Excel. Vodstvo, Računovodstvo in Tretja oseba so tri ravni. Pri zadnji izbereš zunanji izpis ali osebo s povezano e-pošto. V zunanjem izpisu so imena in cene privzeto skriti. Vnesene opise pred deljenjem preglej. Izbira vsebine se ohrani ob shranjevanju v trenutnem urejevalniku.
+
+`web/finance.js`, `web/document-workflow.js` in `web/settlements.js` usmerjajo uporabnika pri izbiri načina in omogočajo preklic menjave dokumenta med urejanjem. Postopek poročila iz dnevnika ostane ločen. `server/server.js`, `server/settlement-profiles.js`, `server/settlement-pdf.js` in `server/settlement-excel.js` omejijo izpis na dovoljene dele. Izključene zunanje postavke ne prispevajo k skupnim zneskom. Preverjeni obseg je zabeležen v `docs/BETA_1_0_INTELLIGENCE_ROADMAP.md`.
+
+- `node --test tests/{obr-*,settlement*,fin-f4-docflow,finance-quick-workflows,document-preparation,payroll-unified-settlement,finance-access-roles,finance-numbering}.test.cjs` je uspel 51/51, vključno s `tests/obr-x01-content.test.cjs`. `npm run test:security` je uspel 50/50.
+- `node --test --test-name-pattern='OBR-|FIN-F4|PLA-01' scripts/audit-sandbox.cjs` je uspel 8/8. Preverjene so vse ravni vidnosti, preklic menjave, izpis pri širini 390 px in prvi prenos samo lista Material po shranjevanju. Preverjeni širini sta bili 390 in 1450 px.
+- `node --test --test-concurrency=2 tests/*.test.cjs` je uspel 522/531. Vseh devet neuspehov je ponovljivih na osnovi `1115c0d` v datotekah `leaves-panel`, `mgr-01-admin-ui`, `mgr-02-access-controls`, `project-media`, `search-01` in `teams-integration`. Uporabljeni so bili samo začasni lokalni podatki.

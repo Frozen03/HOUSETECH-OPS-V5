@@ -3912,7 +3912,7 @@ app.get('/finance/settlement-editor',authRequired,financeAccess,(req,res)=>res.j
 app.get('/finance/settlement-editor/:id',authRequired,financeAccess,editorExportAccess,(req,res)=>{
   const record=settlementEditors.find(row=>row.id===req.params.id);
   if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});
-  try{res.json(req.query.profile?settlementProfiles.project(record,profileOptions(req)):settlementResponse(req,record));}
+  try{res.json(req.query.profile?settlementProfiles.response(record,profileOptions(req)):settlementResponse(req,record));}
   catch(error){res.status(400).json({error:error.message});}
 });
 app.post('/finance/settlement-editor',authRequired,financeAccess,async(req,res)=>{
@@ -3943,7 +3943,7 @@ function profileOptions(req){
   const external={};
   for(const key of ['showHours','showMaterials','showPrices','showNotes','showPeopleNames']) if(req.query[key]!=null) external[key]=req.query[key]==='1'||req.query[key]==='true';
   if(!settlementIsCeo(req.user))external.showNotes=false;
-  return {profile:req.query.profile||(settlementIsCeo(req.user)?'ceo':'accounting'),groupBy:req.query.groupBy,person,external};
+  return {profile:req.query.profile||(settlementIsCeo(req.user)?'ceo':'accounting'),groupBy:req.query.groupBy,parts:req.query.parts,person,external};
 }
 function profileAccess(req,res,next){
   try{
@@ -3990,7 +3990,7 @@ app.post('/finance/settlement-editor/preview',authRequired,financeAccess,editorE
     await sendEditorExport(req,res,'preview');
   }catch(error){if(!res.headersSent)res.status(400).json({error:error.message});}
 });
-app.get('/finance/settlement-editor/:id/view',authRequired,profileAccess,(req,res)=>{const record=settlementEditors.find(row=>row.id===req.params.id);if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});try{res.json(settlementProfiles.project(record,profileOptions(req)));}catch(e){res.status(e.status||400).json({error:e.message});}});
+app.get('/finance/settlement-editor/:id/view',authRequired,profileAccess,(req,res)=>{const record=settlementEditors.find(row=>row.id===req.params.id);if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});try{res.json(settlementProfiles.response(record,profileOptions(req)));}catch(e){res.status(e.status||400).json({error:e.message});}});
 app.get('/finance/settlement-editor/:id/preview',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'preview').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Predogled obračuna ni uspel.'});}));
 app.get('/finance/settlement-editor/:id/pdf',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'pdf').catch(()=>{if(!res.headersSent)res.status(500).json({error:'PDF obračuna ni uspel.'});}));
 app.get('/finance/settlement-editor/:id/excel',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'excel').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Excel obračuna ni uspel.'});}));

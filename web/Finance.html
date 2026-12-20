@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>HOUSETECH Ops V5.0 · Finance Pro</title>
   <link rel="stylesheet" href="./vendor/fontawesome/css/all.min.css">
-  <link rel="stylesheet" href="./finance.css?v=fin-f3" />
+  <link rel="stylesheet" href="./finance.css?v=obr-x01" />
 <link rel="stylesheet" href="./day-theme.css?v=sky-initial">
 <script src="./day-theme.js?v=sky-initial"></script>
 </head>
@@ -105,7 +105,38 @@
         <article id="settlePreview" class="panel settlement-preview"><p class="muted">Izberi vir in pripravi postavke za dokument.</p></article>
         <div id="settleResultActions" class="row-actions hidden"><button id="settleSave" class="btn btn-primary" type="button">Shrani obračun</button><button id="settleExcel" class="btn" type="button">Excel</button><button id="settlePdf" class="btn" type="button">PDF</button></div>
       </div></div>
-        <section id="obracunEditor" class="panel hidden" aria-label="Urejevalnik obračuna"><h3>Urejevalnik obračuna</h3><p id="obracunEditorLead" class="muted">Obdobje, ure, material, dodatki in fiksna plačila. Nabavne in prodajne cene so ločene.</p><div id="obracunEditorBody"></div><div class="row-actions"><button type="button" id="obracunEditorSave" class="btn btn-primary">Shrani obračun</button><button type="button" id="obracunEditorPreview" class="btn">Predogled</button><button type="button" id="obracunEditorPdf" class="btn">PDF</button><button type="button" id="obracunEditorExcel" class="btn">Excel</button><button type="button" id="obracunEditorInvoice" class="btn" title="Ustvari račun iz izbranih postavk kot osnutek">Pripravi osnutek računa</button></div><p id="obracunEditorStatus" class="muted" role="status"></p><iframe id="obracunEditorFrame" title="Predogled obračuna" hidden></iframe><p id="obracunEditorError" class="validation" role="status"></p></section>
+        <section id="obracunEditor" class="panel hidden" aria-label="Urejevalnik obračuna"><h3>Urejevalnik obračuna</h3><p id="obracunEditorLead" class="muted">Obdobje, ure, material, dodatki in fiksna plačila. Nabavne in prodajne cene so ločene.</p><div id="obracunEditorBody"></div>
+          <fieldset id="obracunExport" class="settle-pdf-options">
+            <legend>Izpis obračuna</legend>
+            <div class="obracun-choices">
+              <label class="field"><span>Vidnost</span><select id="obracunProfile">
+                <option value="ceo">Vodstvo · Owner / CEO</option>
+                <option value="accounting">Računovodstvo</option>
+                <option value="third">Tretja oseba</option>
+              </select></label>
+              <label class="field" hidden><span>Prejemnik</span><select id="obracunRecipient">
+                <option value="external">Zunanji prejemnik</option>
+                <option value="individual">Posameznik · lastne postavke</option>
+              </select></label>
+              <label class="field" hidden><span>Oseba</span><select id="obracunPerson"></select></label>
+              <label class="field"><span>Razvrsti</span><select id="obracunGroup">
+                <option value="none">Brez razvrščanja</option><option value="person">Po osebi</option>
+                <option value="project">Po projektu</option><option value="site">Po objektu</option><option value="date">Po datumu</option>
+              </select></label>
+            </div>
+            <p class="muted" id="obracunAccessHint"></p>
+            <div class="settle-pdf-grid">
+              <label><input type="checkbox" data-obr-part="summary" checked>Povzetek</label>
+              <label><input type="checkbox" data-obr-part="people" checked>Povzetek po osebah</label>
+              <label><input type="checkbox" data-obr-part="work" checked>Popis dela</label>
+              <label><input type="checkbox" data-obr-part="material" checked>Material</label>
+              <label><input type="checkbox" data-obr-part="adjustments" checked>Dodatki in fiksna plačila</label>
+              <label><input type="checkbox" data-obr-part="notes" checked>Opombe</label>
+              <label hidden><input type="checkbox" id="obracunNames">Imena oseb</label>
+              <label hidden><input type="checkbox" id="obracunPrices">Prodajne cene</label>
+            </div>
+            <p class="muted">Izbor velja za predogled, PDF in Excel. Povzetek vključuje vse dovoljene zneske, tudi če skriješ posamezno tabelo.</p>
+          </fieldset><div class="row-actions"><button type="button" id="obracunEditorSave" class="btn btn-primary">Shrani obračun</button><button type="button" id="obracunEditorPreview" class="btn">Predogled</button><button type="button" id="obracunEditorPdf" class="btn">PDF</button><button type="button" id="obracunEditorExcel" class="btn">Excel</button><button type="button" id="obracunEditorInvoice" class="btn" title="Ustvari račun iz izbranih postavk kot osnutek">Pripravi osnutek računa</button></div><p id="obracunEditorStatus" class="muted" role="status"></p><iframe id="obracunEditorFrame" title="Predogled obračuna" hidden></iframe><p id="obracunEditorError" class="validation" role="status"></p></section>
         <div id="plannedExtras" class="row-actions" hidden></div><p id="builderPreparationQuestions" class="validation" role="status"></p><div class="builder-layout" id="builderEditor">
           <form id="docForm" class="panel builder-panel">
             <div class="panel-head"><h2 id="builderHeading">Nov dokument</h2><div class="row-actions"><button type="button" id="newDocBtn" class="btn"><i class="fa-solid fa-plus"></i> Nov</button><button type="button" id="previewDocBtn" class="btn"><i class="fa-solid fa-eye"></i> Predogled PDF</button><button type="button" id="saveDraftBtn" class="btn"><i class="fa-solid fa-floppy-disk"></i> Osnutek</button><button type="button" id="issueDocBtn" class="btn btn-primary"><i class="fa-solid fa-stamp"></i> Shrani/izdaj</button></div></div>
@@ -198,10 +229,10 @@
   <script src="./vendor/jspdf.umd.min.js"></script>
   <script src="./vendor/jspdf.plugin.autotable.min.js"></script>
   <script src="./settlement-layout.js?v=settle-pdf-options-20261219"></script><script src="./settlement-pdf.js?v=obr-03"></script>
-  <script src="./settlements.js?v=obr-01"></script>
+  <script src="./settlements.js?v=obr-x01"></script>
   <script src="./app-session.js?v=stab01"></script>
 <script src="./save-guard.js"></script><script src="./task-priority.js"></script><script src="./v5.js?v=fin-x05b"></script><script src="./document-export.js"></script><script src="./finance-fx.js?v=fin-x03"></script><script src="./inbound.js?v=fin-x03"></script>
   <script src="./finance-calc.js"></script>
-  <script src="./document-items.js?v=fin-f3-20261220"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=fin-f3-20261220"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=obr-04"></script><script src="./finance.js?v=obr-04"></script>
+  <script src="./document-items.js?v=fin-f3-20261220"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=obr-x01"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=obr-x01"></script><script src="./finance.js?v=obr-x01"></script>
 </body>
 </html>

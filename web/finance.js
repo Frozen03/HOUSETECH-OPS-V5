@@ -446,7 +446,10 @@
     renderIssueChecks();
     $('#worklistPanel')?.classList.toggle('hidden', !['offer','proforma'].includes(normalizeType($('#docType').value)));
     window.HTDocumentWorkflow?.render(formDoc);
-    if(window.HTObracunEditor){const host=$("#obracunEditor");if(host){const internal=normalizeType(formDoc.type)==="internal";const custom=internal&&($("#settleKind").value==="custom"||!!formDoc.obracun?.id);host.classList.toggle("hidden",!custom);if(custom)HTObracunEditor.render($("#obracunEditorBody"), formDoc.obracun||{mode:"custom",periodFrom:$("#settleFrom").value,periodTo:$("#settleTo").value});}}
+    if(window.HTObracunEditor){const host=$("#obracunEditor");if(host){const internal=normalizeType(formDoc.type)==="internal";const custom=internal&&($("#settleKind").value==="custom"||!!formDoc.obracun?.id);host.classList.toggle("hidden",!custom);if(custom){
+        const body=$("#obracunEditorBody");
+        if(body._owner!==formDoc.obracun||!body._record)HTObracunEditor.render(body,formDoc.obracun||{mode:"custom",periodFrom:$("#settleFrom").value,periodTo:$("#settleTo").value});
+      }else HTObracunEditor.clearPreview?.();}}
     clearTimeout(legalTimer);legalGeneration++;
     if(window.HTFinanceLegal){HTFinanceLegal.fillHousing(formDoc);HTFinanceLegal.lockForm(document.getElementById("docForm"),formDoc);}
     $("#vatMode").disabled=formDoc.type==="advance"&&!!formDoc.referenceDocId;
@@ -596,9 +599,12 @@
     const q = "?mode=saved&id=" + encodeURIComponent(d.id);
     window.open("./docflow/document-preview.html" + q, "_blank", "noopener");
   }
+  function canLeaveSettlement(){
+    return !formDoc.obracun||window.HTObracunEditor?.canLeave?.()!==false;
+  }
   function editDocument(id){
     const d = state.docs.find(x => x.id === id);
-    if(!d) return;
+    if(!d||!canLeaveSettlement()) return;
     if(d.importedOriginal){openEntity('Uvoženi izvirni dokument',[{id:'imNo',label:'Številka',value:d.no},{id:'imCustomer',label:'Stranka',value:d.customer?.name},{id:'imDate',label:'Datum',value:displayDate(d.date)},{id:'imTotal',label:'Skupaj',value:money(d.totals?.gross)},{id:'imLines',label:'Potrjene postavke',type:'textarea',wide:true,value:(d.items||[]).map(i=>i.desc+' · '+i.qty+' '+i.uom+' × '+money(i.price)+' · DDV '+i.vat+' %').join('\n')}],async()=>{});$('#entityBody').querySelectorAll('input,textarea').forEach(el=>el.readOnly=true);$('#entitySave').textContent='Zapri';return;}
     editingDocId = d.id;
     formDoc = { ...emptyDoc(), ...d, type:normalizeType(d.type), dueDateManual:d.dueDateManual??!!d.dueDate };
@@ -681,7 +687,7 @@
       const path=editor?"/finance/settlement-editor/":"/finance/work-settlements/";
       const record=await fetchJSON(path+encodeURIComponent(id));
       // Do not replace the builder if a more recent click opened another tab or record.
-      if(request!==settlementRequest)return;
+      if(request!==settlementRequest||!canLeaveSettlement())return;
       if(state.items.some(i=>String(i.desc||"").trim()))scheduleDraft();
       resetBuilder("internal");
       switchView("builder");
@@ -1121,6 +1127,7 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);
     document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){
+      if(!canLeaveSettlement())return;
       if(create.dataset.newDocument==='payslip'){
         e.preventDefault();
         switchView('payroll',{preparePayroll:true});
@@ -1140,7 +1147,7 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
       state.items=result.items;formDoc={...formDoc,advanceDocIds:result.advanceDocIds,advancesConfirmed:false};renderItems();scheduleDraft();toast('Plačani avansi so odšteti v zaključku računa.');}catch(e){toast(e.message,true);}};
     window.HTV5.init({fetchJSON,toast,customers:()=>state.customers,reload:loadAll,openDocument:doc=>{if(!doc||typeof doc!=="object")return;editingDocId=doc.id;formDoc={...emptyDoc(),...doc,type:normalizeType(doc.type)};state.items=Array.isArray(doc.items)?doc.items.filter(Boolean).map(i=>({...i})):[];if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
     window.HTDocumentWorkflow.init({includeExtra,fetchJSON,toast,documents:()=>state.docs,settings:()=>state.settings,chain:(id)=>chainDocument(id,'invoice'),projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
-    window.HTSettlements.init({fetchJSON,toast,saved:record=>{if(!state.settlements.some(s=>s.id===record.id))state.settlements.unshift(record);},modeChanged:mode=>{if($("#docType").value!=="internal")return;const custom=mode==="custom",host=$("#obracunEditor");host.classList.toggle("hidden",!custom);if(custom){formDoc.obracun={mode:"custom",periodFrom:$("#settleFrom").value,periodTo:$("#settleTo").value};HTObracunEditor.render($("#obracunEditorBody"),formDoc.obracun);}else formDoc.obracun=null;},useItems:report=>{
+    window.HTSettlements.init({fetchJSON,toast,canLeave:canLeaveSettlement,saved:record=>{if(!state.settlements.some(s=>s.id===record.id))state.settlements.unshift(record);},modeChanged:mode=>{if($("#docType").value!=="internal")return;const custom=mode==="custom",host=$("#obracunEditor");host.classList.toggle("hidden",!custom);if(custom){formDoc.obracun={mode:"custom",periodFrom:$("#settleFrom").value,periodTo:$("#settleTo").value};HTObracunEditor.render($("#obracunEditorBody"),formDoc.obracun);}else formDoc.obracun=null;},useItems:report=>{
       const rows=report.kind==='people'?[
         ...report.work.filter(w=>!w.monthly).map(w=>({...w,description:w.person+' · '+w.description,refKind:'service'})),
         ...report.material.filter(m=>m.ownership==='own').map(m=>({...m,description:m.ownerName+' · '+m.description,refKind:'material'})),
@@ -1191,6 +1198,12 @@ location.replace('./index.html');
         switchView('payroll',{preparePayroll:true});
         return;
       }
+      if(id==="docType"&&(formDoc.type==='internal'||$("#docType").value==='internal')){
+        const wanted=$("#docType").value;
+        if(!canLeaveSettlement()){$("#docType").value=formDoc.type;return;}
+        resetBuilder(wanted);
+        return;
+      }
       if(id==="serviceDate"&&$("#serviceFrom")) $("#serviceFrom").value=$("#serviceDate").value;
       if(id==="dueDate"){
         formDoc.dueDateManual=true;
@@ -1210,8 +1223,8 @@ location.replace('./index.html');
       formDoc = next; renderBuilder(); scheduleDraft();
     }));
     $("#importJobsBtn").onclick=importProjectJobs;
-    $("#openBuilderBtn")?.addEventListener("click",()=>{if(state.newDocType){resetBuilder(state.newDocType);} switchView("builder");});
-    $("#newDocBtn").onclick = ()=>resetBuilder($("#docType").value);
+    $("#openBuilderBtn")?.addEventListener("click",()=>{if(state.newDocType){if(!canLeaveSettlement())return;resetBuilder(state.newDocType);} switchView("builder");});
+    $("#newDocBtn").onclick = ()=>{if(canLeaveSettlement())resetBuilder($("#docType").value);};
     $("#saveDraftBtn").onclick = ()=>saveDocument({ issue:false });
     $("#issueDocBtn").onclick = ()=>saveDocument({ issue:true });
     if(window.HTFinanceLegal){

@@ -39,7 +39,7 @@ function workbook(record, company) {
     return row;
   }
   const show = key => !record.visibility || record.visibility[key] !== false;
-  const summary = sheet('Povzetek', ['Postavka', 'Znesek']);
+  const summary = show('summary')?sheet('Povzetek', ['Postavka', 'Znesek']):null;
   const lines = [['Ure', stats.hours]];
   if (show('cost')) lines.push(['Nabavni znesek', stats.purchase]);
   if (show('prices')) lines.push(['Prodajni znesek', stats.sale]);
@@ -47,13 +47,13 @@ function workbook(record, company) {
   if (show('additions')) lines.push(['Dodatki in odbitki', stats.additions]);
   if (show('fixed')) lines.push(['Fiksna plačila', stats.fixed]);
   if(show('prices'))lines.push(['Skupaj', stats.grand]);
-  for (const [label, value] of lines) {
+  if(summary)for (const [label, value] of lines) {
     const row = textRow(summary, [label, value]);
     row.getCell(2).numFmt = money;
   }
-  if (show('notes')) textRow(summary, ['Opombe', record.notes || '']);
+  if (show('notes')&&record.notes)textRow(summary||sheet('Opombe',['Postavka','Opis']), ['Opombe', record.notes || '']);
   const prices=show('prices'),names=show('peopleNames');
-  if(names){
+  if(names&&show('people')&&peopleRows(record).length){
     const people=peopleRows(record);
     const byPerson=sheet('Po osebah',['Oseba','Ure',...(prices?['Prodajna postavka','Prodaja dela','Skupaj']:[])]);
     for(const row of [...people,{name:'Skupaj',hours:stats.hours,rate:'',sale:stats.sale,total:stats.grand}]){
@@ -61,7 +61,7 @@ function workbook(record, company) {
       for(let column=2;column<=added.cellCount;column++)added.getCell(column).numFmt=money;
     }
   }
-  if (show('hours')) {
+  if (show('workTable')&&show('hours')) {
     const columns=['Datum',...(names?['Oseba']:[]),'Projekt / objekt','Opis dela','Količina'];
     const work=sheet('Popis dela',[...columns,...(show('cost')?['Nabavna cena','Nabava']:[]),...(prices?['Prodajna cena','Prodaja']:[])]);
     (record.hours||[]).forEach(row=>{
@@ -78,7 +78,7 @@ function workbook(record, company) {
       }
     });
   }
-  if (show('materials')) {
+  if (show('materialTable')&&show('materials')) {
     const materials = sheet('Material', ['Material', 'Količina', 'Enota', ...(show('cost') ? ['Nabavna cena', 'Nabava'] : []), ...(show('prices') ? ['Prodajna cena', 'Prodaja'] : [])]);
     (record.materials || []).forEach(row => {
       const values = [row.description, row.qty, row.uom];
@@ -96,7 +96,7 @@ function workbook(record, company) {
       for (let index = 2; index <= values.length; index += 1) if (index !== 3) added.getCell(index).numFmt = index%2?money:'#,##0.00##';
     });
   }
-  if(show('additions')||show('fixed')){
+  if(show('adjustmentTable')&&(show('additions')||show('fixed'))){
     const extras = sheet('Fiksna', ['Oseba', 'Vrsta', 'Opis', 'Znesek']);
     (record.additions || []).forEach(row => {
       const signed = row.kind === 'odbitek' ? -Number(row.amount) : Number(row.amount);
