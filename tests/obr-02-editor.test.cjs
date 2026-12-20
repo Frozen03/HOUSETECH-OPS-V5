@@ -76,6 +76,7 @@ function miniDom(){
     if(id&&elements.has(id)) return elements.get(id);
     const children=[], attrs=new Map();
     const el={id:id||'',className:'',textContent:'',value:'',disabled:false,type:'',dataset:{},tag:'div',children,parentElement:null,
+      append(...nodes){for(const node of nodes)el.appendChild(node);},
       appendChild(child){child.parentElement=el;children.push(child);return child;},
       replaceChildren(...nodes){children.splice(0,children.length,...nodes);nodes.forEach(node=>{node.parentElement=el;});},
       setAttribute(name,value){attrs.set(name,String(value));},
@@ -125,6 +126,8 @@ test('OBR-02 editor UI uses textContent and keeps a bad price on screen',()=>{
   vm.runInContext(source,context,{filename:'web/obracun-editor.js'});
   const host=dom.document.createElement('div');
   const doc=compile(sample('site'));
+  dom.document.getElementById('settleFrom').value=doc.periodFrom;
+  dom.document.getElementById('settleTo').value=doc.periodTo;
   context.HTObracunEditor.render(host,doc);
   const textOf=node=>[node.textContent||'',...(node.children||[]).map(textOf)].join(' ');
   const text=textOf(host);

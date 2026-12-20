@@ -633,7 +633,7 @@
     renderItems();
   }
 
-  function rememberCustomerOption(){const select=$("#customerSelect"); const customer=formDoc.customer; if(!select||!customer||!customer.id) return; const id=String(customer.id); if([...select.querySelectorAll("option")].some(option=>option.value===id)) return; const option=document.createElement("option"); option.value=id; option.textContent=customer.name||"Stranka"; select.appendChild(option);} function contextualNewType(explicit){const requested=String(explicit??"").trim(); const raw=requested||(state.docsFocus&&state.docsFocus!=="all"?state.docsFocus:""); if(!raw) return ""; const key=raw.toLowerCase(); const aliases={settlement:"internal","obračun":"internal",obracun:"internal","obračuni":"internal",obracuni:"internal",internal:"internal",invoice:"invoice","račun":"invoice",racun:"invoice","računi":"invoice",racuni:"invoice",offer:"offer",ponudba:"offer",ponudbe:"offer",proforma:"proforma","predračun":"proforma",predracun:"proforma","predračuni":"proforma",predracuni:"proforma",advance:"advance",avans:"advance",avansi:"advance",avansni:"advance",credit:"credit","credit_note":"credit","credit-note":"credit",dobropis:"credit",dobropisi:"credit"}; if(Object.prototype.hasOwnProperty.call(aliases,key)) return aliases[key]; if(key.includes("predrač")||key.includes("predrac")) return "proforma"; if(key.includes("avans")) return "advance"; if(key.includes("dobrop")) return "credit"; if(key.includes("ponud")) return "offer"; if(key.includes("obrač")||key.includes("obrac")) return "internal"; if(key.includes("račun")||key.includes("racun")) return "invoice"; return "";} function syncDocsAddButton(){const button=document.querySelector("#docsSub .docs-add-btn"); if(!button) return; const kind=contextualNewType(""); button.setAttribute("data-new-document", kind); button.dataset.newDocument=kind; const label=kind?"Nov "+docTypeLabel(kind):"Nov dokument"; button.title=label; button.setAttribute("aria-label", label);} function renderDocs(){const docsBody=$("#docsBody"); if(!docsBody) return; state.docs=(state.docs||[]).filter(d=>d&&typeof d==="object");
+  function rememberCustomerOption(){const select=$("#customerSelect"); const customer=formDoc.customer; if(!select||!customer||!customer.id) return; const id=String(customer.id); if([...select.querySelectorAll("option")].some(option=>option.value===id)) return; const option=document.createElement("option"); option.value=id; option.textContent=customer.name||"Stranka"; select.appendChild(option);} function contextualNewType(explicit){const requested=String(explicit??"").trim(); const raw=requested||(state.docsFocus&&state.docsFocus!=="all"?state.docsFocus:""); if(!raw) return ""; const key=raw.toLowerCase(); const aliases={settlement:"internal","obračun":"internal",obracun:"internal","obračuni":"internal",obracuni:"internal",internal:"internal",invoice:"invoice","račun":"invoice",racun:"invoice","računi":"invoice",racuni:"invoice",offer:"offer",ponudba:"offer",ponudbe:"offer",proforma:"proforma","predračun":"proforma",predracun:"proforma","predračuni":"proforma",predracuni:"proforma",advance:"advance",avans:"advance",avansi:"advance",avansni:"advance",credit:"credit","credit_note":"credit","credit-note":"credit",dobropis:"credit",dobropisi:"credit"}; if(Object.prototype.hasOwnProperty.call(aliases,key)) return aliases[key]; if(key.includes("predrač")||key.includes("predrac")) return "proforma"; if(key.includes("avans")) return "advance"; if(key.includes("dobrop")) return "credit"; if(key.includes("ponud")) return "offer"; if(key.includes("obrač")||key.includes("obrac")) return "internal"; if(key.includes("račun")||key.includes("racun")) return "invoice"; return "";} function syncDocsAddButton(){const button=document.querySelector("#docsSub .docs-add-btn"); if(!button) return; const kind=currentView==="payroll"?"payslip":contextualNewType(""); button.setAttribute("data-new-document", kind); button.dataset.newDocument=kind; const label=kind==="payslip"?"Nov obračun plače":kind?"Nov "+docTypeLabel(kind):"Nov dokument"; button.title=label; button.setAttribute("aria-label", label);} function renderDocs(){const docsBody=$("#docsBody"); if(!docsBody) return; state.docs=(state.docs||[]).filter(d=>d&&typeof d==="object");
     const q = String($("#docSearch").value || "").toLowerCase();
     const ft = $("#docFilterType").value || "all";
     const fs = $("#docFilterStatus").value || "all";
@@ -951,6 +951,7 @@
     if(view!=='payroll')window.HTPayrollDraft?.reset?.();if(view==='v5')view='catalog'; if(view==='settlements'){state.docsFocus='settlement'; view='docs';}
     if(!document.getElementById('view-'+view))return;
     currentView = view;
+    syncDocsAddButton();
     document.querySelectorAll(".nav-btn, .nav-sub-btn").forEach(b=>{
       const typeMatch=!b.dataset.docType || b.dataset.docType===(state.docsFocus||"all");
       b.classList.toggle("active", b.dataset.view===view && typeMatch && (view!=="docs" || !!b.dataset.docType || b.classList.contains("nav-btn")));
@@ -1065,7 +1066,13 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
     }});
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);
-    document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder(contextualNewType(create.dataset.newDocument));switchView('builder');scheduleDraft();}});
+    document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){
+      if(create.dataset.newDocument==='payslip'){
+        e.preventDefault();
+        switchView('payroll',{preparePayroll:true});
+        return;
+      }
+      if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder(contextualNewType(create.dataset.newDocument));switchView('builder');scheduleDraft();}});
     $('#builderAdvances').onchange=()=>{
       formDoc.advanceDocIds=[...$('#builderAdvances').selectedOptions].map(o=>o.value);
       formDoc.advancesConfirmed=false;
@@ -1115,7 +1122,6 @@ location.replace('./index.html');
     document.querySelectorAll("#financeSidebar [data-view]").forEach(b=>b.addEventListener("click", (event)=>{
       if(event.target.closest('[data-new-document]')){event.preventDefault();return;}
       if(b.dataset.docType){state.docsFocus=b.dataset.docType; state.newDocType=contextualNewType(b.dataset.docType);}
-      syncDocsAddButton();
       switchView(b.dataset.view);
     }));
     const taxControls=["builderIssuer","builderRecipient","builderCountry","builderReverse","builderHousing","builderTaxReason","builderTaxManual"];
@@ -1139,7 +1145,7 @@ location.replace('./index.html');
       if(['customerSelect','projectSelect','docType','referenceDoc'].includes(id)){
         state.items=state.items.filter(i=>!i.advanceDeduction);
         formDoc.advancesConfirmed=false;
-        for(const option of $('#builderAdvances').options)option.selected=false;
+        for(const option of $('#builderAdvances').options||[])option.selected=false;
       }
       let next=collectForm();
       if(id==='docType'&&editingDocId&&state.docs.find(d=>d.id===editingDocId)?.type!==next.type){editingDocId=null;next.id=uid();next.no='';next.status='Osnutek';delete next.sourceKey;}

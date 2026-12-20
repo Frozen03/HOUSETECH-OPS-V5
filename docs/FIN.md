@@ -27,3 +27,9 @@ Rok uporablja koledarske dni, tudi nič. Ročno nastavljen datum ima prednost. P
 `server/server.js` in `server/v5-core.js` preverita podlago, datume in vsote plačanih avansov. Urejevalnik v `web/Finance.html`, `finance.js`, `finance.css` in `document-*.js` pokaže plačano, razpoložljivo ter zaključek po številki avansa. Sprememba izbire razveljavi odbitek. Izvorne vrstice ostanejo v podatkih za davčno razčlenitev.
 
 Preverjeno z `node --test tests/{fin-f3-advances,finance-advance-paid-date,fin-f2-fields-validation,fin-f4-docflow,fin-f1-pdf-qr,v5,legal-document-check,finance-calc,document-preparation}.test.cjs` (70/70) in `scripts/audit-sandbox.cjs` FIN-F3 (1/1). Pri 122 € in plačilih 36,60 € ter 24,40 € ostane 61 € tudi po ponovnem odprtju. Potrditev plačila ostaja ročna.
+
+## FIN-F4 · Tok dokumentov
+
+`web/finance.js` prilagodi gumb + odprti vrsti dokumenta. V Plačah odpre pripravo obračuna za izbrani mesec z obstoječim preverjanjem pravic. `web/obracun-editor.js` pokaže način obračuna, `web/Finance.html` osveži skripti. Popravljena preizkusa OBR-01 in OBR-02 preverita ločenost internega obračuna od prodajnega osnutka ter dejanski vnos obdobja.
+
+`node --test tests/{fin-f4-docflow,finance-quick-workflows,obr-0*,payroll-*,finance-advance-paid-date,document-preparation}.test.cjs tests/{fin-f3-advances,finance-advance-paid-date,fin-f2-fields-validation,fin-f4-docflow,fin-f1-pdf-qr,v5,legal-document-check,finance-calc,document-preparation}.test.cjs` 96/96. `scripts/audit-sandbox.cjs` FIN-F4, OBR-01, PLA-01 3/3. Preverjeni so prenos samodejnega predloga, ročne spremembe, ponovno odprtje ter gumb + v šestih zavihkih in Plačah. Brez sprememb izračuna plač.

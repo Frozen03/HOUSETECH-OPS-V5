@@ -202,7 +202,7 @@ test('OBR-01 • contextual add distinguishes invoices and settlements', async t
   const page = await newPage(t);
   await login(page, 'owner');
   await finance(page);
-  for (const [tab, kind] of [['invoice', 'invoice'], ['settlement', 'internal']]) {
+  for (const [tab, kind] of [['offer','offer'],['proforma','proforma'],['advance','advance'],['invoice', 'invoice'], ['settlement', 'internal'],['credit','credit']]) {
     await selectTab(page, tab);
     await page.locator('.docs-add-btn').click();
     await page.locator('#view-builder.active').waitFor();
@@ -221,6 +221,10 @@ test('PLA-01 • payroll add does not inherit the previous advance', async t => 
   await page.locator('#view-payroll.active').waitFor();
   await page.locator('.docs-add-btn').click();
   assert.equal(await page.locator('section.view.active').getAttribute('id'), 'view-payroll');
+  await page.locator('#pdPerson').waitFor();
+  await selectTab(page,'invoice');
+  await page.locator('.docs-add-btn').click();
+  assert.equal(await page.inputValue('#docType'),'invoice');
 });
 
 test('STAB01 • switching users keeps local notes private', async t => {

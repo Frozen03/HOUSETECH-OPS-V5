@@ -162,7 +162,8 @@ test('OBR-01 plus on Ra훾uni opens a ra훾un and plus on Obra훾uni opens an obra�
   assert.equal(window.__plus.getAttribute('data-new-document'),'internal');
   assert.match(window.__plus.getAttribute('aria-label'),/Obra훾un/);
   clickPlus(window);
-  assert.equal(draftOf(window).type,'internal');
+  // Internal settlements have their own editor. Preserve the previous sales draft.
+  assert.equal(draftOf(window).type,'invoice');
   assert.equal(window.document.getElementById('docType').value,'internal');
   assert.match(window.document.getElementById('builderHeading').textContent,/Obra훾un/);
   const empty=window.document.getElementById('docsBody').querySelector('[data-new-document]');
@@ -177,7 +178,8 @@ test('OBR-01 plus on Ra훾uni opens a ra훾un and plus on Obra훾uni opens an obra�
   clickNew(window,'credit_note');
   assert.equal(draftOf(window).type,'credit');
   clickNew(window,'obra훾un');
-  assert.equal(draftOf(window).type,'internal');
+  assert.equal(draftOf(window).type,'credit');
+  assert.equal(window.document.getElementById('docType').value,'internal');
   assert.equal(window.__errors.length,0,window.__errors.join(' | '));
 });
 

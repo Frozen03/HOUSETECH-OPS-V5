@@ -50,6 +50,8 @@
     if(!host) return;
     const source=doc&&typeof doc==='object'?doc:{};
     host.replaceChildren();
+    const mode=MODES.find(([id])=>id===source.mode);
+    if(mode)host.appendChild(el('h3',mode[1]));
     host._record=source;
     const profile=document.createElement('select');
     profile.id='obracunProfile';
