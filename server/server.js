@@ -4340,21 +4340,25 @@ const v5Knowledge=require('./v5-routes')(app,{
   addReceived:rows=>{finReceived.push(...rows);saveFinReceived();},
   analyzeIncoming:file=>require('./invoice-analysis').analyze(file,extractInvoiceText),
   materials:()=>materials,materialPrices:()=>finMaterialPrices.byId,
-  applyMaterialReview:(rows,email)=>{
-    const result=require('./material-review').apply(rows,{materials,catalog:centralCatalog.items,prices:finMaterialPrices.byId},email);
-    // Store a recoverable copy before publishing changes. Issued documents and journal price snapshots remain intact.
-    const backup=path.join(DATA_DIR,'backups','material-review-'+Date.now()+'.json');
-    writeJSON(backup,{materials,centralCatalog,finMaterialPrices,at:Date.now(),by:email});
-    materials=result.materials;centralCatalog.items=result.catalog;finMaterialPrices.byId=result.prices;
-    centralCatalog.mergedItems=[...(centralCatalog.mergedItems||[]),...result.archived];
-    centralCatalog.aliases={...(centralCatalog.aliases||{}),...result.catalogAliases};
-    const map=result.materialAliases;
-    materialNfcPending.forEach(ev=>{if(map[ev.materialId])ev.materialId=map[ev.materialId];});
-    // Stock movement history is retained under the canonical stock id, with the original id for audit.
-    materialTx.forEach(tx=>{if(map[tx.materialId]&&map[tx.materialId]!==tx.materialId){tx.originalMaterialId ||= tx.materialId;tx.materialId=map[tx.materialId];}});
-    for(const adjustment of result.adjustments||[])addMaterialTx(adjustment);
-    for(const row of rows)rememberRule({type:'material-review',from:row.variants.map(x=>x.name).join(' | '),to:row.name,uom:row.uom,category:row.category},email);
-    saveMaterials();saveCatalog();saveFinMaterialPrices();saveMaterialNfcPending();saveMaterialTx();return result;
+  publishMaterialReview:({rows,restoreId,email,space,file})=>{
+    const publication=require('./material-publication');
+    const before={materials,catalog:centralCatalog,prices:finMaterialPrices,pending:materialNfcPending,movements:materialTx,rules:aiRules};
+    const history={jobs,docs:finDocs};
+    const backupFile=path.join(DATA_DIR,'material_review_undo.json');
+    const change=restoreId
+      ?publication.restore(restoreId,readJSON(backupFile,null),before,space,history,email)
+      :publication.prepare(rows,before,space,history,email,(rules,rule)=>{
+        if(finSettings.aiLearning!=='off')corrections.record(rules,rule,email,companyScope.current?.companyId);
+      });
+    const {data,next,backup}=change;
+    const writes=new Map([[P.materials,data.materials],[finCatalog,data.catalog],[FIN.materialPrices,data.prices],
+      [P.materialNfcPending,data.pending],[P.materialTx,data.movements],[finRules,data.rules],[file,next]]);
+    if(backup)writes.set(backupFile,backup);
+    importTx.commit(DATA_DIR,writes,durable.recordGroup);
+    materials=data.materials;centralCatalog=data.catalog;finMaterialPrices=data.prices;
+    materialNfcPending=data.pending;materialTx=data.movements;aiRules=data.rules;
+    Object.assign(space,next);refreshFinanceSearch();
+    return {undoId:next.materialUndo?.id||null};
   },
   commitImport:(purpose,fn)=>withFinanceWrite(()=>{
     const before={finCustomers,finDocs,finReceived,centralCatalog,materials,finMaterialPrices,finServices,aiRules};

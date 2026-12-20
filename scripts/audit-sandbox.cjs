@@ -862,3 +862,34 @@ test('FIN-X04 • issue once, download UBL from the document list and validate i
   assert.equal(batch.rows.length,1,JSON.stringify(batch.errors));assert.equal(batch.rows[0].amount,122);assert.equal(batch.rows[0].no,saved.no);
   assert.equal((await (await owner.get('/finance/docs')).json()).length,before.length+1);
 });
+
+test('FIN-X05 • choose the second article, confirm zero, restore both stocks and original ids',async t=>{
+ const owner=await session(t,'owner'),worker=await session(t,'worker');
+ const labels=['Podometna osnova X05 leva','Podometna osnova X05 desna'];
+ for(const [i,name] of labels.entries())assert.equal((await owner.post('/materials/in',{data:{name,uom:'kos',qty:i+3}})).status(),201);
+ const stock=async()=> (await (await owner.get('/materials')).json()).filter(m=>m.name.includes('osnova X05'));
+ const before=await stock();assert.equal(before.length,2);const target=before.find(m=>m.name===labels[1]);
+ const page=await newPage(t);await login(page,'owner');await finance(page);await page.click('button[data-view=material-maintenance]');
+ const review=page.waitForResponse(r=>r.url().endsWith('/materials/review'));await page.click('#v5ReviewMaterials');
+ const report=await (await review).json();assert.ok(report.proposals,JSON.stringify(report.error));
+ await page.selectOption('#v5MaterialFilter','all');
+ await page.fill('#v5MaterialSearch','osnova X05');
+ const boxes=page.locator('#v5MaterialRows [data-material-proposal]');assert.equal(await boxes.count(),2);
+ await boxes.nth(0).check();await boxes.nth(1).check();
+ page.once('dialog',dialog=>dialog.accept('Podometna osnova X05'));
+ const group=page.waitForResponse(r=>r.url().endsWith('/materials/group'));
+ await page.click('#v5GroupMaterials');const grouped=await (await group).json();assert.ok(grouped.proposals,JSON.stringify(grouped));
+ const row=grouped.proposals[0],option=row.targets.find(x=>x.materialId===target.id);
+ const request={confirmed:true,reviewId:grouped.id,selectedIds:[row.id],edits:[{id:row.id,name:row.name,price:3,countedQty:0}]};
+ assert.equal((await owner.post('/finance/v5/materials/apply',{data:request})).status(),400);
+ await page.selectOption('#v5MaterialRows [data-field=target]',option.key);
+ await page.fill('#v5MaterialRows [data-field=countedQty]','0');await page.click('#v5ApplyMaterials');
+ const apply=page.waitForResponse(r=>r.url().endsWith('/materials/apply'));await page.click('dialog[open] [data-confirm]');
+ const result=await (await apply).json();assert.ok(result.undoId,JSON.stringify(result));
+ const after=await stock();assert.equal(after.length,1);assert.equal(after[0].id,target.id);assert.equal(after[0].qty,0);
+ assert.equal((await worker.post('/finance/v5/materials/undo',{data:{confirmed:true,undoId:result.undoId}})).status(),403);
+ page.once('dialog',dialog=>dialog.accept());
+ const undo=page.waitForResponse(r=>r.url().endsWith('/materials/undo'));
+ await page.click('#v5MaterialUndo');const res=await undo;assert.equal(res.status(),200,await res.text());
+ assert.deepEqual(await stock(),before);
+});

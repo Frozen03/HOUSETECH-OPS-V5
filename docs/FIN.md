@@ -73,3 +73,9 @@ Pregled 20. 12. 2026 po [ZIERDED](https://www.uradni-list.si/glasilo-uradni-list
 `web/Finance.html` in `finance.js` dodata prenos XML iz seznama računov. `server/server.js` preveri pravice in posnetek izdaje. `ubl-invoice.js` uporabi `upn-qr.js` in izdane zneske. `invoice-analysis.js` preveri strukturo, valute, obvezna polja in vsote, pri označenem profilu tudi postavke in razčlenitev. Podprt je omejen izvoz slovenskih računov v EUR z zaračunanim DDV, brez avansnih odbitkov. Brez pošiljanja, podpisa, izvoza e-SLOG ali celovite validacije XSD in Schematron. Pred uporabo na e-poti je potrebna preverba profila prejemnika.
 
 `node --test tests/{fin-x04-ubl,f-import,fin-x03-fx,fin-f1-pdf-qr,legal-snapshot,finance-numbering,upn-qr}.test.cjs` 42/42, `scripts/audit-sandbox.cjs` FIN-X04, FIN-X03 in F6-04 3/3. Preizkušeni so popust, več stopenj DDV, napačna vsota, podvojeni elementi, dovoljenja in ponovni uvoz XML.
+
+## FIN-X05 · Ciljni artikel in inventura
+
+`web/Finance.html` in `v5.js` v Urejanju materiala in cenika ponudita izbiro cilja ter njegove cene. `server/material-review.js` in `v5-routes.js` preverita izbiro v potrjeni skupini. Prazen vnos ohrani vsoto, nič se zabeleži kot izrecna inventura. `server/material-publication.js` in `server.js` skupaj shranita spremembe in kopijo, ohranita prejšnje ID, povezave in zapis inventurnega popravka. Obnovitev zadnje uskladitve je možna do naslednjih sprememb povezanih podatkov, tudi dnevnikov ali računov. Zgodovinskih količin v dnevnikih ne spreminja.
+
+`node --test tests/{material-*,fin-clean,kb-03-context,f-intelligence,review-core,fin-x05-publication}.test.cjs tests/material-review-unit-conflict.test.js` 32/32. `scripts/audit-sandbox.cjs` FIN-X05 1/1. Drugi artikel je izbran kot cilj, 3 + 4 kos je usklajenih na nič, povrnitev vrne obe izvorni stanji in ID-ja. Preverjeni tudi zavrnjena tuja izbira, omejitve dostopa in zavrnitev zastarele povrnitve. `npm run test:security` 50/50.

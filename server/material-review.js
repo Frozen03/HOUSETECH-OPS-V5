@@ -21,6 +21,17 @@ function comparison(mats,cats){
  }
  return {missing,articles:groups.length,prices:[...new Set([...mats.map(m=>m.price),...cats.map(c=>c.activePrice)].filter(p=>p!=null&&p!==''))]};
 }
+function targets(mats,cats){
+ const rows=[];
+ for(const m of mats){
+  const linked=cats.filter(c=>c.materialId===m.id);
+  if(!linked.length)rows.push({key:'m:'+m.id,materialId:m.id,name:m.name,price:m.price??null});
+  for(const c of linked)rows.push({key:'c:'+c.id,materialId:m.id,catalogId:c.id,name:m.name,price:c.activePrice??m.price??null});
+ }
+ for(const c of cats)if(!mats.some(m=>m.id===c.materialId))
+   rows.push({key:'c:'+c.id,catalogId:c.id,name:c.name,price:c.activePrice??null});
+ return rows;
+}
 function proposals(raw,materials,catalog){
  if(!Array.isArray(raw))throw new Error('Neveljaven predlog AI.');
  const seen=new Set();return raw.map(r=>{
@@ -40,7 +51,7 @@ function proposals(raw,materials,catalog){
   const price=require('./knowledge-matching').price({activePrice:chosen?.activePrice??mats[0]?.price});
   return {id:crypto.randomUUID(),materialIds,catalogIds,name,uom:records[0].uom||'kos',category:String(r.category||records[0].category||'MATERIAL').slice(0,100),
    price:price==null?null:Number(price),priceCatalogId:chosen?.id||null,reason:String(r.reason||'Preglej naziv in povezavo s cenikom.').slice(0,1500),
-   comparison:comparison(mats,cats),variants:records.map(x=>({id:x.id,name:x.name,...itemIdentity.properties(x),uom:x.uom,qty:x.qty??null,price:x.activePrice??x.price??null})),qty:mats.reduce((s,m)=>s+Number(m.qty||0),0),selected:false};
+   targets:targets(mats,cats),comparison:comparison(mats,cats),variants:records.map(x=>({id:x.id,name:x.name,...itemIdentity.properties(x),uom:x.uom,qty:x.qty??null,price:x.activePrice??x.price??null})),qty:mats.reduce((s,m)=>s+Number(m.qty||0),0),selected:false};
  });
 }
 // Conservative local matching: normalize punctuation and dimension formatting,
@@ -110,7 +121,11 @@ function apply(rows,{materials,catalog,prices},email){
   if(mats.some(m=>!Number.isFinite(Number(m.qty||0))||!Number.isFinite(Number(m.lastFullQty||0))))throw new Error('Zaloga ni veljavna številka. Najprej preveri izvorne artikle.');
   const oldQty=mats.reduce((s,x)=>s+Number(x.qty||0),0),qty=row.countedQty??oldQty;if(typeof qty!=='number'||!Number.isFinite(qty)||qty<0)throw new Error('Neveljavna prešteta zaloga.');
   const price=row.price;if(price!=null&&(!Number.isFinite(price)||price<0))throw new Error('Neveljavna cena.');
-  const m=mats[0]||{id:crypto.randomUUID(),qty:0,lastFullQty:0},c=cats[0]||{id:crypto.randomUUID(),kind:'MATERIAL',vat:22};
+  const choices=targets(mats,cats);
+  const target=choices.find(x=>x.key===row.targetKey);
+  if(row.targetKey&&!target)throw Error('Ciljni artikel mora biti del pregledane skupine.');
+  if(cats.some(x=>x.mappedTo||x.archivedAt||x.active===false||x.archived))throw Error('Arhiviranega artikla ni mogoče ponovno združiti.');
+  const m=mats.find(x=>x.id===target?.materialId)||mats[0]||{id:crypto.randomUUID(),qty:0,lastFullQty:0},c=cats.find(x=>x.id===target?.catalogId)||cats[0]||{id:crypto.randomUUID(),kind:'MATERIAL',vat:22};
   const attributes=Object.assign({},...[...mats,...cats].map(itemIdentity.properties));
   Object.assign(m,attributes);Object.assign(c,attributes);
   const aliasNames=[...new Set(mats.flatMap(x=>[x.name,...(x.aliasNames||[])]))].filter(n=>n!==row.name);
@@ -124,4 +139,4 @@ function apply(rows,{materials,catalog,prices},email){
  }
  return {materials,catalog,prices,materialAliases,catalogAliases,archived,adjustments};
 }
-module.exports={revision,proposals,exactGroups,possibleMatches,identity,apply};
+module.exports={targets,revision,proposals,exactGroups,possibleMatches,identity,apply};

@@ -2,7 +2,7 @@
 
 ## FIN · Finance PRO na beta_vAi
 
-[Rezultati in omejitve po sklopih](FIN.md) po F9. Izvedba in objava posameznega sklopa sta ločeni.
+[Preverjeni scenariji in omejitve za FIN-F0–F5, FIN-CLEAN in FIN-X01–X05](FIN.md) po F9. Preračun tujih valut zahteva potrjen tečaj in polno plačilo v EUR. Izvoz UBL 2.1 je omejen na opisani obseg, brez pošiljanja po e-poti. Vsak sklop ima svoj commit in ločeno odločitev o objavi.
 
 ## 2026-12-20 · Inteligenca aplikacije na beta_vAi
 

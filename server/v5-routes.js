@@ -219,13 +219,21 @@ module.exports=function installV5(app,c){
   if(require('./material-review').revision(c.materials(),context().catalog)!==review.revision)throw new Error('Zaloga ali cenik se je spremenil. Ponovi pregled.');
   const ids=new Set(req.body.selectedIds||[]),rows=review.proposals.filter(r=>ids.has(r.id)).map(r=>({...r}));if(!rows.length||rows.length!==ids.size)throw new Error('Izberi veljavne predloge.');
   const edits=req.body.edits||[];if(!Array.isArray(edits)||edits.length>rows.length||new Set(edits.map(e=>e.id)).size!==edits.length)throw new Error('Neveljavni popravki.');
-  for(const edit of edits){const row=rows.find(r=>r.id===edit.id);if(!row)throw new Error('Popravek ne pripada izbranemu predlogu.');const name=String(edit.name||'').trim();if(!name||name.length>300)throw new Error('Vnesi veljaven naziv.');if(edit.price!==null&&(typeof edit.price!=='number'||!Number.isFinite(edit.price)||edit.price<0))throw new Error('Vnesi veljavno ceno.');row.name=name;row.price=edit.price;if(edit.countedQty!==undefined&&edit.countedQty!==null){if(typeof edit.countedQty!=='number'||!Number.isFinite(edit.countedQty)||edit.countedQty<0)throw new Error('Prešteta zaloga mora biti nenegativna številka.');row.countedQty=edit.countedQty;}}
+  for(const edit of edits){const row=rows.find(r=>r.id===edit.id);if(!row)throw new Error('Popravek ne pripada izbranemu predlogu.');const name=String(edit.name||'').trim();if(!name||name.length>300)throw new Error('Vnesi veljaven naziv.');if(edit.price!==null&&(typeof edit.price!=='number'||!Number.isFinite(edit.price)||edit.price<0))throw new Error('Vnesi veljavno ceno.');row.name=name;row.price=edit.price;row.targetKey=edit.targetKey;if(edit.countedQty!==undefined&&edit.countedQty!==null){if(typeof edit.countedQty!=='number'||!Number.isFinite(edit.countedQty)||edit.countedQty<0)throw new Error('Prešteta zaloga mora biti nenegativna številka.');row.countedQty=edit.countedQty;}}
 
-  for(const row of rows)assertReview('stock-merge',row);
-  const result=c.applyMaterialReview(rows,req.user.email),aliases=result.catalogAliases;
-  function remap(value){if(!value||typeof value!=='object')return;for(const [key,v]of Object.entries(value)){if(key==='catalogId'&&aliases[v])value[key]=aliases[v];else if(v&&typeof v==='object')remap(v);}}
-  for(const key of ['recipes','pzi','meetings'])remap(space[key]);
-  space.materialReview=null;save();res.json({published:rows.length});
+  for(const row of rows){
+   assertReview('stock-merge',row);
+   const options=require('./material-review').targets(c.materials().filter(m=>row.materialIds.includes(m.id)),context().catalog.filter(x=>row.catalogIds.includes(x.id)));
+   if((options.length>1||row.targetKey)&&!options.some(x=>x.key===row.targetKey))throw Error('Izberi ciljni artikel v vsaki skupini.');
+  }
+  const result=c.publishMaterialReview({rows,email:req.user.email,space,file});
+  res.json({published:rows.length,...result});
+ }));
+ router.post('/materials/undo',wrap(async(req,res)=>{
+  if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
+  if(req.body.confirmed!==true||!req.body.undoId||req.body.undoId!==space.materialUndo?.id)throw Error('Potrdi povrnitev zadnje uskladitve.');
+  c.publishMaterialReview({restoreId:req.body.undoId,email:req.user.email,space,file});
+  res.json({restored:true});
  }));
  router.post('/tax-preview',wrap(async(req,res)=>{
   const profile=req.body.taxProfile||{};
