@@ -31,9 +31,9 @@ module.exports=function(app,c){
  c.drive?.setConnectedFolders?.(()=>space.folders,save);
  // Preserve all existing originals; no deletion or migration on service startup.
  function cleanupStaged(files){for(const f of files){const target=path.resolve(f);if(!target.startsWith(path.resolve(dir)+path.sep)||!/^[-a-f0-9]{36}\.(pdf|xlsx|xls|csv)$/i.test(path.basename(target)))continue;try{if(fs.lstatSync(target).isFile()&&!space.batches.some(b=>b.rows.some(r=>!r.applied&&r.localFile===target)))fs.unlinkSync(target);}catch{}}}
- const publicBatch=(b,email)=>({id:b.id,analysis:intelligence.importReview(b),purpose:b.purpose,relatedBatchIds:b.purpose==='issued-documents'?(b.relatedBatchIds||[]):[],createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>({...r,reviewIssues:require('./review-core').review(b.purpose,r,validDate),hasOriginal:Boolean(uploadedOriginal),...(b.purpose==='received'?{legalReview:reviewWithLegal('received',r,validDate)}:{})})),draft:(b.drafts||[]).find(d=>d.by===email)||null});
+ const publicBatch=(b,email)=>({id:b.id,analysis:intelligence.importReview(b),purpose:b.purpose,materialsOnly:!!b.materialsOnly,relatedBatchIds:b.purpose==='issued-documents'?(b.relatedBatchIds||[]):[],createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>({...r,reviewIssues:require('./review-core').review(b.purpose,r,validDate),hasOriginal:Boolean(uploadedOriginal),...(b.purpose==='received'?{legalReview:reviewWithLegal('received',r,validDate)}:{})})),draft:(b.drafts||[]).find(d=>d.by===email)||null});
  const localDir=path.join(c.dataDir,'inbound-originals');fs.mkdirSync(localDir,{recursive:true});
- const sourcePath=id=>{if(typeof id!=='string'||!/^[-a-f0-9]{36}\.(pdf|xml)$/.test(id))throw new Error('Neveljavna povezava do izvirnika.');return path.join(localDir,id);};
+ const sourcePath=id=>{if(typeof id!=='string'||!/^[-a-f0-9]{36}\.(pdf|xml|xlsx|xls|csv)$/.test(id))throw new Error('Neveljavna povezava do izvirnika.');return path.join(localDir,id);};
  const localUpload=require('multer')({dest:os.tmpdir(),limits:{fileSize:zip.LIMITS.archive,files:1,fields:4,fieldSize:1000,parts:5}}).single('file');
  let localBusy=false;
 
@@ -42,6 +42,10 @@ module.exports=function(app,c){
   res.set('Cache-Control','private, no-store');next();
  });
  router.get('/history',(req,res)=>res.json({events:c.transfer.list(space.batches.filter(b=>!sales.purchaseBatch(b))).map(({ids,...e})=>e)}));
+ router.get('/workbooks/:kind',wrap(async(req,res)=>{
+  const data=require('./transfer-workbook').workbook(req.params.kind,c);
+  res.set('X-Content-Type-Options','nosniff').attachment(req.params.kind+'.xlsx').send(data);
+ }));
  router.get('/workspace',(req,res)=>res.json({folders:space.folders,batches:space.batches.filter(b=>!sales.purchaseBatch(b)).map(b=>({id:b.id,purpose:b.purpose,sourceType:b.sourceType,hasDraft:(b.drafts||[]).some(d=>d.by===req.user.email&&d.selectedIds?.length),rejected:b.rows.filter(r=>r.rejected).length,createdAt:b.createdAt,count:b.rows.length,remaining:b.rows.filter(r=>!r.applied&&!r.rejected&&(!r.duplicate||b.purpose==='issued-documents')).length,by:b.by,errors:b.errors?.length||0}))}));
  router.get('/archive',(req,res)=>res.json(space.archive.map(({uploadedOriginal,importHash,...r})=>r)));
  router.get('/archive/:id/original',wrap(async(req,res)=>{const r=space.archive.find(x=>x.id===req.params.id);if(!r)return res.sendStatus(404);const target=sourcePath(r.uploadedOriginal);if(!fs.existsSync(target)||!fs.lstatSync(target).isFile())return res.sendStatus(404);res.set('Cache-Control','no-store').type('application/pdf').attachment(path.basename(r.sourceFile)).sendFile(target);}));
@@ -51,7 +55,10 @@ module.exports=function(app,c){
   if(!row?.uploadedOriginal||sales.purchaseBatch(batch))return res.sendStatus(404);
   const local=sourcePath(row.uploadedOriginal),published=path.join(c.dataDir,'uploads','finance-received',row.uploadedOriginal);
   const target=[local,published].find(f=>fs.existsSync(f)&&fs.lstatSync(f).isFile());if(!target)return res.sendStatus(404);
-  res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff').type(target.endsWith('.xml')?'application/xml':'application/pdf').attachment(path.basename(row.sourceFile||'racun.pdf')).sendFile(target);
+  const bytes=fs.readFileSync(target);
+  if(bytes.length>zip.LIMITS.entry||crypto.createHash('sha256').update(bytes).digest('hex')!==row.importHash)throw Error('Izvirnik je spremenjen.');
+  const ext=path.extname(row.uploadedOriginal),name=path.basename(row.sourceFile||'izvirnik');
+  res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff').attachment(path.extname(name).toLowerCase()===ext?name:'izvirnik'+ext).send(bytes);
  }));
  router.post('/folders',wrap(async(req,res)=>{
   if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);
@@ -81,7 +88,7 @@ module.exports=function(app,c){
  function rethrowLimit(error){
   if(['PDF_LIMIT','IMPORT_LIMIT','RETAIN_FAILED'].includes(error.code))throw error;
  }
- async function stage(files,purpose,useAI,email){
+ async function stage(files,purpose,useAI,email,materialsOnly=false){
   const retained=[];
   async function retain(f){
    const id=crypto.randomUUID()+path.extname(f.originalname).toLowerCase(),target=sourcePath(id);
@@ -101,7 +108,11 @@ module.exports=function(app,c){
    const digest=await fileDigest(f.path);
    if(purpose==='customers'){
     const extracted=await customers.extract(f);errors.push(...extracted.errors.map(error=>({file:f.originalname,error})));
-    rows.push(...customers.preview(extracted.rows,c.customers()).map(r=>({...r,sourceFile:f.originalname})));
+    const proposed=customers.preview(extracted.rows,c.customers());
+    if(proposed.length){
+     const uploadedOriginal=await retain(f);
+     rows.push(...proposed.map(r=>({...r,sourceFile:f.originalname,uploadedOriginal,importHash:digest})));
+    }
    }else if(purpose==='issued-documents'){
     let data,items=[];try{const layout=require('./invoice-pdf-layout').parse(await require('./pdf-layout').read(f));if(layout){({items,...data}=layout);}}catch(e){rethrowLimit(e);}
     if(!data)try{
@@ -125,14 +136,23 @@ module.exports=function(app,c){
    }else{
     const lines=await documents.extract(f);
     if(!lines.length)throw new Error('Ni razpoznavnega popisa.');
-    rows.push(...intelligence.analyze('catalog-review',{rows:lines},analysisScope()).result.proposals.map(r=>({...r,sourceFile:f.originalname,selected:false})));
+    for(const line of lines){
+     if(materialsOnly)line.kind='MATERIAL';
+     if(f.localUpload&&/\.(?:xlsx?|csv)$/i.test(f.originalname))line.referenceCatalog=true;
+    }
+    const proposed=intelligence.analyze('catalog-review',{rows:lines},analysisScope()).result.proposals;
+    if(proposed.length){
+     const uploadedOriginal=await retain(f);
+     rows.push(...proposed.map(r=>({...r,sourceFile:f.originalname,selected:false,uploadedOriginal,importHash:digest})));
+    }
    }
   }catch(e){rethrowLimit(e);errors.push({file:f.originalname,error:e.message});}finally{if(f.remote)try{fs.unlinkSync(f.path);}catch{}}
    if(rows.length>5000)throw new Error('Razdeli uvoz na manj kot 5.000 postavk.');
   }
-  batch={id:crypto.randomUUID(),purpose,rows,errors,createdAt:Date.now(),by:email};
+  batch={id:crypto.randomUUID(),purpose,materialsOnly,rows,errors,createdAt:Date.now(),by:email};
   await c.storage.exclusive(()=>{
-   for(const row of rows)if(row.uploadedOriginal)c.storage.storeOriginal?.(sourcePath(row.uploadedOriginal),row.importHash);
+   const originals=new Map(rows.filter(r=>r.uploadedOriginal).map(r=>[r.uploadedOriginal,r.importHash]));
+   for(const [id,digest] of originals)c.storage.storeOriginal?.(sourcePath(id),digest);
    space.batches.push(batch);save();
   });
   }catch(error){
@@ -159,8 +179,8 @@ module.exports=function(app,c){
   try{
    if(!upload)throw new Error('Izberi datoteko.');
    if(localBusy)throw new Error('Drug uvoz še poteka. Poskusi čez trenutek.');localBusy=true;ownsBusy=true;
-   const purpose=String(req.body.purpose||'');if(!['received','catalog','issued-documents','customers'].includes(purpose))throw new Error('Izberi namen uvoza.');
-   const allowed=importFiles.allowed[purpose];
+   const materialsOnly=req.body.purpose==='materials',purpose=materialsOnly?'catalog':String(req.body.purpose||'');if(!['received','catalog','issued-documents','customers'].includes(purpose))throw new Error('Izberi namen uvoza.');
+   const allowed=importFiles.allowed[materialsOnly?'customers':purpose];
    const ext=path.extname(upload.originalname).toLowerCase();
    if(ext==='.zip'){temp=fs.mkdtempSync(path.join(os.tmpdir(),'ht-import-'));files=await zip.unpack(upload,temp,allowed);}
    else{if(!allowed.includes(ext)||upload.size>zip.LIMITS.entry)throw new Error('Nepodprta ali prevelika datoteka (največ 8 MB).');files=[upload];}
@@ -170,7 +190,7 @@ module.exports=function(app,c){
     if(total>zip.LIMITS.total)throw new Error('Razpakirane datoteke presegajo 24 MB.');
     f.localUpload=true;f.workbookChecked=true;
    }
-   const result=await stage(files,purpose,false,req.user.email);res.json(result);
+   const result=await stage(files,purpose,false,req.user.email,materialsOnly);res.json(result);
   }finally{/* Retained original PDFs are never removed by import cleanup. Only temporary upload files are cleaned. */if(temp)fs.rmSync(temp,{recursive:true,force:true});if(upload)try{fs.unlinkSync(upload.path);}catch{}if(ownsBusy)localBusy=false;}
  }));
  router.post('/batches/:id/reject',wrap(async(req,res)=>{
@@ -216,7 +236,9 @@ module.exports=function(app,c){
   if(!ids.size||requested.length!==ids.size)throw Error('Izberi veljavne predloge.');
   const rows=requested.filter(r=>!r.applied&&(!r.duplicate||batch.purpose==='issued-documents'));
   if(!rows.length)return {reply:{added:0,skipped:requested.length,batch:publicBatch(current,req.user.email)}};
-  for(const source of rows)if(source.uploadedOriginal){
+  const verified=new Set();
+  for(const source of rows)if(source.uploadedOriginal&&!verified.has(source.uploadedOriginal)){
+   verified.add(source.uploadedOriginal);
    const target=sourcePath(source.uploadedOriginal),stat=fs.lstatSync(target);
    if(!stat.isFile()||stat.size>zip.LIMITS.entry||crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex')!==source.importHash)
     throw Error('Izvirnik je bil spremenjen. Ponovno pripravi pregled.');
@@ -264,6 +286,7 @@ module.exports=function(app,c){
    c.addReceived(pending);added=pending.length;
   }else{
    const selected=rows.map(r=>({...r,...edits[r.id]}));
+   if(batch.materialsOnly&&selected.some(r=>r.kind!=='MATERIAL'))throw Error('Paket materiala sme vsebovati le material.');
    for(const r of selected)assertReview('catalog',r,validDate);
    for(const r of selected)if(!r.name||!r.uom||r.proposedPrice==null||r.proposedPrice===''||!Number.isFinite(Number(r.proposedPrice))||Number(r.proposedPrice)<0||!['MATERIAL','STORITVE','DELO','MERITVE','PROGRAMIRANJE','PREVOZ','OSTALO'].includes(r.kind))throw new Error('Preveri naziv, enoto, vrsto in ceno vsake postavke.');
    added=c.applyCatalog(require('./knowledge-context').create(analysisScope()).publication(selected),req.user.email).published;

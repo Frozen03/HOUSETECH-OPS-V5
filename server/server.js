@@ -4313,7 +4313,7 @@ const v5Knowledge=require('./v5-routes')(app,{
   addCustomers:rows=>{finCustomers.push(...rows);saveFinCustomers();},
   addReceived:rows=>{finReceived.push(...rows);saveFinReceived();},
   analyzeIncoming:file=>require('./invoice-analysis').analyze(file,extractInvoiceText),
-  materials:()=>materials,
+  materials:()=>materials,materialPrices:()=>finMaterialPrices.byId,
   applyMaterialReview:(rows,email)=>{
     const result=require('./material-review').apply(rows,{materials,catalog:centralCatalog.items,prices:finMaterialPrices.byId},email);
     // Store a recoverable copy before publishing changes. Issued documents and journal price snapshots remain intact.

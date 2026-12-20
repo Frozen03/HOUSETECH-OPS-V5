@@ -781,3 +781,30 @@ test('FIN-X01 • preserve the series, review duplicates and keep sale proposals
  assert.equal(docs.filter(d=>d.no===edit.no||d.no===alias.no).length,1);
  assert.deepEqual(await (await owner.get('/catalog')).json(),before);
 });
+
+test('FIN-X02 • two material confirmations, one retained original and role-limited Excel export',async t=>{
+ const page=await newPage(t);await login(page,'owner');await finance(page);await page.click('button[data-view=imports]');
+ const bytes=Buffer.from('Naziv;Enota;Zaloga;Cena brez DDV\nMontažni podstavek X02;kos;90;23\nVodilo X02;kos;60;12');
+ await page.selectOption('#localImportPurpose','materials');
+ await page.setInputFiles('#localImportFile',{name:'cenik.csv',mimeType:'text/csv',buffer:bytes});
+ const staged=page.waitForResponse(r=>r.url().endsWith('/imports/local'));
+ await page.click('#localImportStart');
+ const batch=await (await staged).json();
+ assert.equal(batch.rows.length,2,JSON.stringify(batch.errors));assert.ok(batch.rows.every(r=>r.hasOriginal&&r.kind==='MATERIAL'));
+ await page.click('#inboundSelect');await page.click('#inboundApply');
+ const next=page.locator('dialog[open] [data-review-confirm]');
+ await next.waitFor();assert.equal(await next.textContent(),'Potrdi in pojdi naprej');
+ await next.click();await page.getByText('Preostalih: 1',{exact:false}).first().waitFor();
+ await next.click();await page.locator('#inboundProgress').filter({hasText:'Uvoženih: 2'}).waitFor();
+ const prefix='/finance/v5/imports/',source=prefix+'batches/'+batch.id+'/original/'+batch.rows[1].id;
+ assert.deepEqual(await (await page.request.get(source)).body(),bytes);
+ const worker=await session(t,'worker');
+ assert.equal((await worker.get(source)).status(),403);
+ assert.equal((await worker.get(prefix+'workbooks/materials')).status(),403);
+ const X=require('@e965/xlsx');
+ for(const kind of ['materials','customers','catalog']){
+   const response=await page.request.get(prefix+'workbooks/'+kind);assert.equal(response.status(),200);
+   const book=X.read(await response.body()),rows=X.utils.sheet_to_json(book.Sheets[book.SheetNames[0]]);
+   if(kind==='materials')assert.equal(rows.find(r=>r.Naziv==='Vodilo X02').Zaloga,0);
+ }
+});

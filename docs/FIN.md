@@ -51,3 +51,9 @@ V `web/Finance.html` in `web/finance.js` izbira po imenu in enoti nadomesti prep
 `server/issued-document-import.js`, `server/v5-inbound-routes.js` in `server/server.js` ločijo številčne serije od zunanjih oznak ter pred pripenjanjem preverijo tudi datum, osnovo in DDV. `web/inbound.js` in `web/Finance.html` pokažeta rezultat obdelave in potrjeno številko v paketu. Uvoz ne izda novega dokumenta. Predlogi prodajnih cen ostanejo v ločenem pregledu.
 
 `node --test tests/{issued-document-import,f-import,finance-numbering,import-review-draft,f-intelligence}.test.cjs` 28/28. `scripts/audit-sandbox.cjs` FIN-X01 in F6-05 2/2. Uvoz 052/2024, zaznava 52/2024, naslednja 053/2024, izvoz enakega PDF, nespremenjen cenik. Posebne zunanje oznake se ohranijo.
+
+## FIN-X02 · Uvoz in izvoz seznamov
+
+`server/transfer-workbook.js`, `v5-documents.js`, `v5-inbound-routes.js`, `server.js` in `import-original.js` povežejo izvoz Excel s pregledom strank, materiala in cenika ter s hrambo izvirnika CSV/XLS/XLSX. `web/Finance.html` in `web/inbound.js` dodata izbiro materiala in izvoze ob obstoječih CSV ter izvozih dokumentov. Pregled poteka po posameznih zapisih. Pri ZIP je izvirnik posamezna razpakirana datoteka. Zaloga je v izvozu informativna, uvoz je ne prepiše. Excel je omejen na 5000 vrstic.
+
+`node --test tests/{f-import,import-review-draft,catalog-review-core,customer-register,inbound-planning,issued-document-import,fin-x02-transfer}.test.cjs` 31/31. `scripts/audit-sandbox.cjs` FIN-X02 in F6-01/04/05/06 5/5. Preverjeni so pravice, zaporedna potrditev dveh postavk, ohranitev šifre, prenos izvirnika in obnova iz shranjenih bajtov.

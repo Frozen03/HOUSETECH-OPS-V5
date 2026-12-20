@@ -3,7 +3,7 @@
 // process can stream one file at a time. Never include bytes in the workspace.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const limit=require('./bounded-zip').LIMITS.entry;
-const match=name=>/^inbound-originals\/([a-f0-9-]{36}\.(?:pdf|xml))\.json$/.exec(name);
+const match=name=>/^inbound-originals\/([a-f0-9-]{36}\.(?:pdf|xml|xlsx|xls|csv))\.json$/.exec(name);
 function digest(bytes){return crypto.createHash('sha256').update(bytes).digest('hex');}
 function verify(bytes,hash){
  if(!bytes.length||bytes.length>limit||digest(bytes)!==hash)throw Error('Izvirnik se ne ujema s kontrolno vsoto.');
