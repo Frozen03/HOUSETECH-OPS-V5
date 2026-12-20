@@ -3456,6 +3456,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
       delete d.legalSnapshot;
       delete d.pdfArchive;
       if(!Array.isArray(d.items)||d.items.some(i=>!i||typeof i!=='object'))return res.status(400).json({error:'Neveljavne postavke dokumenta.'});
+      if(!d.status||/^(draft|predlog)$/i.test(d.status))return res.status(400).json({error:'Neveljavno stanje izdaje.'});
       const fieldErrors=require('../web/finance-calc').issueFieldErrors(d);
       if(fieldErrors.length)return res.status(400).json({error:fieldErrors[0]});
       const linkedAdvance=d.type==='advance'&&!!d.referenceDocId;
@@ -3486,7 +3487,12 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
       let advanced;try{advanced=require('./v5-core').applyAdvances({...d,items:tax.map(i=>({...i,vat:i.tax.vat}))},incoming);}catch(e){return res.status(400).json({error:e.message});}d.items=advanced.items;d.advanceDocIds=advanced.advanceDocIds;d.ddvClause=require('./v5-core').taxClause(d.items);d.taxReview=false;d.taxRulesVersion='SI-2026-reviewed-input-v1';
       try{d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);}catch(e){return res.status(400).json({error:e.message,message:e.message});}
       d.priceSnapshot=JSON.parse(JSON.stringify(d.items||[]));
-      if(d.external===true) continue;
+      if(d.external===true){
+        // A legacy reference may be listed, but it does not authorize local issuance or a replacement PDF.
+        d.externalReferenceOnly=true;
+        continue;
+      }
+      delete d.externalReferenceOnly;
       const year=finDocYear(d);if(!year)return res.status(400).json({error:'Neveljaven datum dokumenta.'});
       const type=normalizeFinDocType(d.type),prefix=FIN_DOC_SERIES[type]||'';
       const wasFresh=freshIssue.has(d.id);
@@ -3512,7 +3518,14 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
       }
       const legalBlock=documentCheck.financeIssueGate(d);
       if(legalBlock)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Dokumenta ni dovoljeno izdati.',documentCheck:legalBlock});
-      if(wasFresh)d.legalSnapshot=legalSnapshot.createDocumentSnapshot(d, documentCheck.checkDocument(d,{purpose:'finance-issue'}));
+      if(['invoice','advance','credit'].includes(type)){
+        const missing=require('../web/finance-calc').issueFieldErrors(d,{strict:true});
+        if(missing.length)return res.status(400).json({error:missing[0],fields:missing});
+      }
+      if(wasFresh){
+        d.taxRulesVersion=require('./legal/release').current.version;
+        d.legalSnapshot=legalSnapshot.createDocumentSnapshot(d,documentCheck.checkDocument(d,{purpose:'finance-issue'}));
+      }
     }
   }
   for(const d of incoming)if(finDocDraft(d)){d.no='';delete d.legalSnapshot;}
@@ -3527,7 +3540,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
   for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length){try{const advanced=require('./v5-core').applyAdvances(d,incoming);d.items=advanced.items;d.advanceDocIds=advanced.advanceDocIds;}catch(e){return res.status(400).json({error:e.message});}}
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);
-    if(lockedFiscal(old))continue;
+    if(lockedFiscal(old)||d.externalReferenceOnly)continue;
     if(!old||JSON.stringify(old)!==JSON.stringify(d)||!d.pdfArchive){
       const pdf=await archiveFinancePdf('document',d);
       if(!pdf&&d.legalSnapshot&&!d.importedOriginal)return res.status(400).json({error:'Izdaja ustavljena. Lokalnega PDF ni mogoče pripraviti.'});
@@ -3683,24 +3696,27 @@ app.get('/finance/docs/:id/upn-qr.svg', authRequired, financeAccess, async (req,
     const doc = (finDocs || []).find(item => String(item.id) === String(req.params.id));
     if (!doc) return res.status(404).json({error:'NOT_FOUND'});
     if (finDocDraft(doc)) return res.status(400).json({error:'DRAFT'});
-    const reference = upnQr.si00Reference(doc);
+    if(doc.externalReferenceOnly||doc.type==='credit')return res.status(400).json({error:'NO_PAYMENT'});
+    if(doc.legalSnapshot&&!legalSnapshot.verifyDocumentSnapshot(doc).valid)return res.status(400).json({error:'INVALID_SNAPSHOT'});
+    const payee=doc.legalSnapshot&&doc.settingsSnapshot||finSettings;
+    const reference = financePdfLib.paymentReference(doc);
     if (!reference) return res.status(400).json({error:'DRAFT'});
-    const iban = String((finSettings && finSettings.iban) || '').replace(/[\s\u0000-\u001F\u007F]/g, '');
+    const iban = String((payee && payee.iban) || '').replace(/[\s\u0000-\u001F\u007F]/g, '');
     if (!iban) return res.status(400).json({error:'MISSING_IBAN'});
     const totals = doc.totals || {};
     const reverse = doc.vatMode === 'reverse' || Number(totals.reverseChargeVat) > 0 || (Array.isArray(totals.vatBreakdown) && totals.vatBreakdown.some(row => row && row.reverseCharge));
     const customer = doc.customer || {};
     const qr = await upnQr.buildUpnQr({
-      amount: Number(reverse ? totals.net : totals.gross),
+      amount: Number(doc.legalSnapshot ? totals.gross : reverse ? totals.net : totals.gross),
       payerName: customer.name,
       payerAddress: customer.address,
       payerCity: customer.post || customer.city,
-      payeeIban: finSettings.iban,
-      payeeName: finSettings.companyName,
-      payeeAddress: finSettings.address,
-      payeeCity: finSettings.post || finSettings.city,
+      payeeIban: payee.iban,
+      payeeName: payee.companyName,
+      payeeAddress: payee.address,
+      payeeCity: payee.post || payee.city,
       reference,
-      purposeCode: finSettings.purposeCode || 'OTHR',
+      purposeCode: payee.purposeCode || 'OTHR',
       purpose: 'Placilo racuna ' + String(doc.no || ''),
       dueDate: doc.dueDate || ''
     });

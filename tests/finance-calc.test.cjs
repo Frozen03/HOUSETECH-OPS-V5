@@ -1,4 +1,5 @@
 'use strict';
+const issueFields=require('./legal-issue-fixture.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -346,8 +347,8 @@ test('draft PUT keeps client totals, issuing recalculates, an issued document ke
   }
   const three = [line(1, 0.105, 22), line(1, 0.105, 22), line(1, 0.105, 22)].map((row, index) => ({...row, id:'l' + index, desc:'Postavka', taxCategory:'goods'}));
   const draft = {
-    id:'doc-three', type:'invoice', status:'Osnutek', no:'TEST-1', date:'2026-11-01',
-    customer:{id:'c1', name:'Test kupec'}, items:three,
+    ...issueFields('2026-11-01'),id:'doc-three', type:'invoice', status:'Osnutek', no:'TEST-1', date:'2026-11-01',
+    customer:{id:'c1', name:'Test kupec',address:'Test'}, items:three,
     totals:{net:0.315, vat:0.0693, gross:0.3843},
     taxProfile:{issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'}
   };
@@ -386,8 +387,8 @@ test('draft PUT keeps client totals, issuing recalculates, an issued document ke
   assert.deepEqual(payable(stored().find(doc => doc.id === 'doc-three').totals), {net:0.33, vat:0.07, gross:0.40});
 
   const one = {
-    id:'doc-one', type:'invoice', status:'Izdano', no:'TEST-2', date:'2026-11-01',
-    customer:{id:'c1', name:'Test kupec'},
+    ...issueFields('2026-11-01'),id:'doc-one', type:'invoice', status:'Izdano', no:'TEST-2', date:'2026-11-01',
+    customer:{id:'c1', name:'Test kupec',address:'Test'},
     items:[{id:'only', desc:'Tri', qty:3, price:0.105, discount:0, vat:22, taxCategory:'goods'}],
     totals:{net:0, vat:0, gross:0},
     taxProfile:{issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'}
@@ -470,7 +471,7 @@ test('FIN-B1: a journal billed in one invoice is not offered again and cannot be
     return {status:res.status, data:await res.json()};
   }
   const doc = (id, status, jobIds, extra = {}) => ({
-    id, type:'invoice', status, no:'', date:'2026-11-05', customer:{name:'Test kupec'}, sourceJobIds:jobIds,
+    ...issueFields('2026-11-05'),id, type:'invoice', status, no:'', date:'2026-11-05', customer:{name:'Test kupec',address:'Test'}, sourceJobIds:jobIds,
     items:[{id:'i-' + id, desc:'Delo', qty:1, price:10, discount:0, vat:22, taxCategory:'service'}],
     totals:{net:10, vat:2.2, gross:12.2}, taxProfile:{issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'}, ...extra
   });

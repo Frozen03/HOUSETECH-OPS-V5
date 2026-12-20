@@ -1,4 +1,5 @@
 'use strict';
+const issueFields=require('./legal-issue-fixture.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=require('node:net');
@@ -94,7 +95,7 @@ test('LEG-10 two real instances reject a foreign session, company override and S
   const first=await boot(t,a,secret),second=await boot(t,b,secret);
   assert.equal((await second.call('/finance/docs',undefined,first.token)).status,401);
   assert.equal((await first.call('/finance/docs',undefined,second.token)).status,401);
-  const doc={id:'same',type:'invoice',status:'Izdano',date:example.date,customer:{name:'Demo'},
+  const doc={...issueFields(example.date),id:'same',type:'invoice',status:'Izdano',date:example.date,customer:{name:'Demo',address:'Test'},
     items:[{id:'x',desc:'Delo',qty:1,price:100,vat:22,taxCategory:'service'}],
     taxProfile:{issuerStatus:'regular-si',recipientStatus:'consumer',country:'SI'}};
   const issued=await first.call('/finance/docs',[doc]);

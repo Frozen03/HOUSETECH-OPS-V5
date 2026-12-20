@@ -10,7 +10,7 @@
     return paymentReferenceIssue(parts[0]+parts[1]);
   }
   const compact=value.toUpperCase();
-  if(!/^SI\d{2}/.test(compact)||compact!==value.toUpperCase()) return 'invalid-payment-reference';
+  if(!/^SI\d{2}/.test(compact)||compact!==value) return 'invalid-payment-reference';
   const model=compact.slice(2,4);
   const body=compact.slice(4);
   if(model==='99') return body===''?null:'invalid-payment-reference';
@@ -29,7 +29,7 @@
   return null;
  }
  function displayReference(doc){
-  const explicit=String(doc&&(doc.paymentReference||doc.sklic)||'').trim();
+  const explicit=String(doc&&(doc.paymentReference||doc.sklic||doc.reference||doc.upnReference)||'').trim();
   if(explicit) return paymentReferenceIssue(explicit)?'':explicit;
   const status=String(doc&&doc.status||'').toLowerCase();
   if(status==='osnutek') return '';
@@ -114,7 +114,7 @@
     settingsSnapshot:source.settingsSnapshot
   };
   for(const key of Object.keys(body))if(body[key]===undefined)delete body[key];
-  const reference=String(source.paymentReference||'').trim();
+  const reference=String(source.paymentReference||source.sklic||source.reference||source.upnReference||'').trim();
   if(reference) body.paymentReference=reference;
   return body;
  }

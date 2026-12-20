@@ -1,4 +1,5 @@
 'use strict';
+const issueFields=require('./legal-issue-fixture.cjs');
 
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -485,7 +486,7 @@ test('issued invoice snapshot survives a simulated rule-pack change and complian
     type: 'invoice',
     status: 'Osnutek',
     no: '',
-    date: DATE,
+    ...issueFields(DATE),date: DATE,
     customer: CUSTOMER,
     items: [line],
     totals: {net: 0, vat: 0, gross: 0},
@@ -564,7 +565,7 @@ test('issued invoice snapshot survives a simulated rule-pack change and complian
     id: 'reduced',
     type: 'invoice',
     status: 'Izdano',
-    date: DATE,
+    ...issueFields(DATE),date: DATE,
     customer: CUSTOMER,
     items: [{id: 'line', desc: 'Elektroinštalacije stanovanja', qty: 1, price: 100, discount: 0, vat: 9.5, taxCategory: 'housing-installation'}],
     totals: {net: 0, vat: 0, gross: 0},
@@ -590,7 +591,7 @@ test('issued invoice snapshot survives a simulated rule-pack change and complian
     id: 'reverse',
     type: 'invoice',
     status: 'Izdano',
-    date: DATE,
+    ...issueFields(DATE),date: DATE,
     customer: CUSTOMER,
     propertyAddress: 'Testna 1',
     items: [{id: 'line', desc: 'Montaža z materialom', qty: 1, price: 100.25, discount: 0, vat: 22, taxCategory: 'construction'}],
@@ -611,7 +612,7 @@ test('issued invoice snapshot survives a simulated rule-pack change and complian
     type: 'advance',
     status: 'Izdano',
     date: DATE,
-    paidDate: '2026-06-10',
+    settingsSnapshot:issueFields(DATE).settingsSnapshot,paidDate: '2026-06-10',
     customer: CUSTOMER,
     items: [{id: 'line', desc: 'Avans', qty: 1, price: 150, discount: 0, vat: 22, taxCategory: 'service'}],
     totals: {net: 0, vat: 0, gross: 0},

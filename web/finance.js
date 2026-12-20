@@ -223,7 +223,7 @@
       pdfLatePercent:0,
       pdfQuestions:"Če imate kakršna koli vprašanja glede tega računa, se obrnite na\n({email})",
       pdfVatStandard:"DDV obračunan po splošni stopnji v skladu s 41. členom ZDDV-1.",
-      pdfVatReduced:"DDV obračunan po znižani stopnji {rate}% v skladu s prvim odstavkom 54. člena ZDDV-1.",
+      pdfVatReduced:"DDV po nižji stopnji 9,5 % po 41. členu ZDDV-1 in Prilogi I.",
       pdfVatReverse:"Po 76.a členu ZDDV-1 se DDV ne obračuna – obrnjena davčna obveznost.",
       hourlyRate:null,
       warnDueDays:3,
@@ -475,7 +475,9 @@
       advanceDocIds:[...$('#builderAdvances').selectedOptions].map(o=>o.value),
       sourceKey:formDoc.sourceKey,sourceOfferId:formDoc.sourceOfferId||"",sourceOfferNo:formDoc.sourceOfferNo||"",sourcePziId:formDoc.sourcePziId,vatConfirmed:formDoc.vatConfirmed===true,advancesConfirmed:formDoc.advancesConfirmed===true,
       taxProfile:{supplyType:$('[name="builderSupplyType"]:checked')?.value||'',issuerStatus:$('#builderIssuer').value,recipientStatus:$('#builderRecipient').value,country:$('#builderCountry').value,construction76a:$('#builderReverse').checked,housingReducedConfirmed:$('#builderHousing').checked},
-      context:window.HTFinanceLegal?HTFinanceLegal.readHousing():(formDoc.context||{}),
+      context:window.HTFinanceLegal?{...(typeof formDoc.context?.partOfConstruction==='boolean'?{partOfConstruction:formDoc.context.partOfConstruction}:{}),...HTFinanceLegal.readHousing()}:(formDoc.context||{}),
+      ...($("#paymentReference")?.value.trim()?{paymentReference:$("#paymentReference").value.trim()}:{}),
+      ...(formDoc.currency?{currency:formDoc.currency}:{}),...(formDoc.language?{language:formDoc.language}:{}),
       createdAt:formDoc.createdAt??formDoc.ts??(editingDocId?(Date.parse(formDoc.date||'')||Date.now()):Date.now()),
       totals, sourceJobIds:formDoc.sourceJobIds||[], settingsSnapshot: state.settings, ts: formDoc.ts || Date.now(), updatedAt: Date.now()
     };
@@ -545,6 +547,7 @@
     if(!issue){const priceWarn=errs.find(e=>e.startsWith("Brez cene")); if(priceWarn) toast(priceWarn, true);}
     const docs = state.docs.slice();
     const idx = docs.findIndex(x => x.id === d.id);
+    if(issue&&['invoice','credit','advance','proforma'].includes(d.type))d.previewTotals=d.totals;
     if(idx >= 0) docs[idx] = d; else docs.push(d);
     try{state.docs = await fetchJSON("/finance/docs", { method:"PUT", body:docs });}catch(e){if(e.data&&e.data.error==="LEGAL_BLOCKED"&&e.data.documentCheck&&window.HTFinanceLegal){HTFinanceLegal.renderCompliance($("#legalCheck"),e.data.documentCheck);const first=e.data.documentCheck.blockers&&e.data.documentCheck.blockers[0];return toast((first&&first.message)||e.data.message||"Dokumenta ni dovoljeno izdati.",true);}if(e.status===409)return toast("Številka dokumenta je že zasedena (409). Osveži predogled številke in shrani znova.", true); return toast(e.message||"Shranjevanje ni uspelo.", true);}
     editingDocId = d.id;

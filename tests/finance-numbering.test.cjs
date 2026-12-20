@@ -1,10 +1,11 @@
+const issueFields=require('./legal-issue-fixture.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os'),net=require('net'),{spawn}=require('child_process'),jwt=require('jsonwebtoken');
 const root=path.resolve(__dirname,'..');
 function freePort(){return new Promise((resolve,reject)=>{const server=net.createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const {port}=server.address();server.close(()=>resolve(port));});});}
 function taxProfile(){return {issuerStatus:'regular-si', recipientStatus:'consumer', country:'SI'};}
 function item(id){return {id:'line-'+id, desc:'Delo', qty:1, price:10, discount:0, vat:22, taxCategory:'service'};}
 function doc(id, extra={}){
- const row={id, type:'invoice', status:'Osnutek', no:'CLIENT-'+id, date:'2026-11-01', customer:{name:'Kupec'}, items:[item(id)], totals:{net:10, vat:2.2, gross:12.2}, taxProfile:taxProfile(), ...extra};
+ const row={...issueFields(extra.date||'2026-11-01'),id, type:'invoice', status:'Osnutek', no:'CLIENT-'+id, date:'2026-11-01', customer:{name:'Kupec',address:'Test'}, items:[item(id)], totals:{net:10, vat:2.2, gross:12.2}, taxProfile:taxProfile(), ...extra};
  if(row.type==='advance' && !row.paidDate){
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   row.paidDate=row.date<=today?row.date:today;
@@ -150,7 +151,7 @@ test('published reference rows leave the pending catalog review', {timeout:90000
 });
 test('pdf download name uses the document number and customer', {timeout:90000}, async t=>{
  const {base,headers,put}=await boot(t);
- const issued=await put([doc('pdf1',{status:'Izdano',no:'X',date:'2026-03-03',customer:{name:'Novak'}})]);
+ const issued=await put([doc('pdf1',{status:'Izdano',no:'X',date:'2026-03-03',customer:{name:'Novak',address:'Test'}})]);
  assert.equal(issued.status,200,JSON.stringify(issued.data));
  const res=await fetch(base+'/finance/docs/pdf1/pdf',{headers:{Authorization:headers.Authorization}});
  const disposition=res.headers.get('content-disposition')||'';

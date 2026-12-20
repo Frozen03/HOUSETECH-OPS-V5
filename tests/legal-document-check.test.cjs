@@ -1,4 +1,5 @@
 'use strict';
+const issueFields=require('./legal-issue-fixture.cjs');
 
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -582,12 +583,20 @@ test('server issuing blocks legal failures and does not rewrite an issued invoic
   }
   const profile = {issuerStatus: 'regular-si', recipientStatus: 'consumer', country: 'SI'};
   const line = {id: 'line', desc: 'Delo', qty: 1, price: 10, discount: 0, vat: 22, taxCategory: 'service'};
-  const draft = {id: 'inv', type: 'invoice', status: 'Osnutek', no: '', date: '2026-11-01', customer: {name: 'Kupec'}, items: [line], totals: {net: 0, vat: 0, gross: 0}, taxProfile: profile};
+  const draft = {...issueFields('2026-11-01'),id: 'inv', type: 'invoice', status: 'Osnutek', no: '', date: '2026-11-01', customer: {name: 'Kupec',address:'Test'}, items: [line], totals: {net: 0, vat: 0, gross: 0}, taxProfile: profile};
   assert.equal((await put([draft])).status, 200);
   const issued = await put([{...draft, status: 'Izdano'}]);
   assert.equal(issued.status, 200, JSON.stringify(issued.data));
   assert.equal(issued.data.find(doc => doc.id === 'inv').no, '001/2026');
   assert.equal(issued.data.find(doc => doc.id === 'inv').totals.vat, 2.2);
+  for (const key of ['customer','serviceDate','settingsSnapshot','dueDate']) {
+    const incomplete={...draft,id:'incomplete',status:'Izdano'};
+    delete incomplete[key];
+    const rejected=await put([...stored(),incomplete]);
+    assert.equal(rejected.status,400,key);
+    assert.ok(rejected.data.fields?.length,key);
+    assert.equal(stored().length,1);
+  }
   const firstPdf = issued.data[0].pdfArchive;
   assert.match(firstPdf.pdfSha256,/^[a-f0-9]{64}$/);
   const kept = await put([{
@@ -647,17 +656,18 @@ test('server issuing blocks legal failures and does not rewrite an issued invoic
   assert.ok((await blocked({previewTotals: {netCents: 1, vatCents: 1, grossCents: 2}}, 'preview')).includes('totals-mismatch'));
   assert.ok((await blocked({lateInterestRate: 8}, 'interest')).includes('late-interest-unlisted'));
 
-  await blocked({date:'2027-01-02',enforceLegal:false},'future');
-  await blocked({date:'2025-12-31'},'past');
+  await blocked({date:'2027-01-02',dueDate:'2027-01-02',enforceLegal:false},'future');
+  await blocked({date:'2025-12-31',dueDate:'2025-12-31'},'past');
   assert.ok((await blocked({payMethod:'kartica'},'card')).includes('fiscal-verification-required'));
+  assert.ok((await blocked({reference:'SI00 1-2026',paymentReference:'SI00 2-2026'},'ambiguous-ref')).includes('invalid-payment-reference'));
   const reverseProfile = {issuerStatus: 'regular-si', recipientStatus: 'regular-si', country: 'SI', construction76a: true, supplyType: 'install_with_material'};
   const reverse = await put([...stored(), {
-    id: 'reverse-ok',
+    ...issueFields('2026-11-01'),id: 'reverse-ok',
     type: 'invoice',
     status: 'Izdano',
     no: 'X',
     date: '2026-11-01',
-    customer: {name: 'Podjetje', vatId: 'SI12345678'},
+    customer: {name: 'Podjetje',address:'Test', vatId: 'SI12345678'},
     propertyAddress: 'Slovenska cesta 1, Ljubljana',
     items: [{...line, price: 100, taxCategory: 'construction'}],
     totals: {net: 0, vat: 0, gross: 0},

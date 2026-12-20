@@ -1,4 +1,5 @@
 'use strict';
+const issueFields=require('./legal-issue-fixture.cjs');
 
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -302,7 +303,7 @@ test('fresh issuance stores a legal snapshot and compliance stays read-only', {t
     status: 'Izdano',
     no: '001/2026',
     date: '2026-01-15',
-    customer: {name: 'Kupec'},
+    customer: {name: 'Kupec',address:'Test'},
     items: [financeLine()],
     totals: {net: 10, vat: 2.2, gross: 12.2},
     taxProfile: {issuerStatus: 'regular-si', recipientStatus: 'consumer', country: 'SI'}
@@ -381,12 +382,12 @@ test('fresh issuance stores a legal snapshot and compliance stays read-only', {t
   assert.equal(stored().find(doc => doc.id === 'legacy').items[0].price, 10);
 
   const draft = {
-    id: 'fresh',
+    ...issueFields('2026-11-01'),id: 'fresh',
     type: 'invoice',
     status: 'Osnutek',
     no: 'HACK',
     date: '2026-11-01',
-    customer: {name: 'Kupec'},
+    customer: {name: 'Kupec',address:'Test'},
     items: [financeLine()],
     totals: {net: 0, vat: 0, gross: 0},
     taxProfile: {issuerStatus: 'regular-si', recipientStatus: 'consumer', country: 'SI'},

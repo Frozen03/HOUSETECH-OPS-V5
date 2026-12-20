@@ -42,7 +42,7 @@ const pdfDefaults={
   pdfLatePercent:'0',
   pdfQuestions:'Če imate kakršna koli vprašanja glede tega računa, se obrnite na\n({email})',
   pdfVatStandard:'DDV obračunan po splošni stopnji v skladu s 41. členom ZDDV-1.',
-  pdfVatReduced:'DDV obračunan po znižani stopnji {rate}% v skladu s prvim odstavkom 54. člena ZDDV-1.',
+  pdfVatReduced:'DDV po nižji stopnji 9,5 % po 41. členu ZDDV-1 in Prilogi I.',
   pdfVatReverse:'Po 76.a členu ZDDV-1 se DDV ne obračuna – obrnjena davčna obveznost.',
   footer:'ZAHVALJUJEMO SE VAM ZA SODELOVANJE'
 };
@@ -86,7 +86,7 @@ function serviceText(record){
   return shortDate(from);
 }
 function paymentReference(record){
-  const explicit=String(record&&(record.paymentReference||record.sklic)||'').trim();
+  const explicit=String(record&&(record.paymentReference||record.sklic||record.reference||record.upnReference)||'').trim();
   if(explicit) return upnQr.isValidReference(explicit)?explicit:'';
   return upnQr.si00Reference(record);
 }
@@ -190,6 +190,7 @@ function classicHeader(doc, record, settings, fontName){
   if((type==='invoice'||type==='credit')&&service) meta('Datum opr. storitve:', service);
   if(type==='advance'&&record.paidDate) meta('Prejeto plačilo:', shortDate(record.paidDate));
   meta(classicNumbers[type]||'ŠT.:', record.no||'');
+  if(type==='credit'&&record.originalDocNumber)meta('Izvirni račun',record.originalDocNumber);
   useClassicFont(doc, fontName, 'normal');
   doc.text('ID št. za DDV: '+(settings.companyVat||''), 121.6, y);y+=3.8;
   doc.text('Matična številka: '+(settings.companyReg||''), 121.6, y);y+=3.8;
@@ -407,6 +408,9 @@ async function classicDocumentPdf(record, fallbackFont){
   rows.push({label:'VSOTA Z POPUSTOM (brez DDV)', value:eurClassic(before-discount), fill:true, bold:true, dark:true});
   const vatRows=breakdown.length?breakdown:[{rate:settings.defaultVat||22, vat:record.totals?.vat||0, informativeVat:record.totals?.reverseChargeVat||0, reverseCharge:reverse}];
   vatRows.forEach(row=>{
+    if(vatRows.length>1&&Number.isFinite(row.net)){
+      rows.push({label:(row.reverseCharge?'Osnova pri prejemniku ':'Osnova ')+pctClassic(row.rate),value:eurClassic(sign*row.net),fill:false});
+    }
     const amount=row.reverseCharge?row.informativeVat:row.vat;
     rows.push({label:(row.reverseCharge?'Informativni DDV  ':'DDV  ')+pctClassic(row.rate), value:eurClassic(sign*(amount||0)), fill:false});
   });
@@ -468,7 +472,7 @@ async function classicDocumentPdf(record, fallbackFont){
   }
   const map={iban:settings.iban||'', email:settings.email||'', days:String(settings.paymentDays||record.paymentDays||8), latePercent:String(pdfSetting(settings,'pdfLatePercent')), rate:String((vatRows[0]&&vatRows[0].rate)||settings.defaultVat||22), web:settings.website||''};
   const paymentLine='Nakazilo na TRR: '+(settings.iban||'')+' .'+(upn.reference?' Sklic: '+upn.reference:'');
-  y=writeWrapped(doc, fontName, paymentLine, 17.2, y, upn.qr?132:175, 'normal');
+  if(record.type!=='credit')y=writeWrapped(doc, fontName, paymentLine, 17.2, y, upn.qr?132:175, 'normal');
   let qrBottom=y;
   if(upn.qr){
     if(y>230){doc.addPage();y=16;}
@@ -493,6 +497,19 @@ async function classicDocumentPdf(record, fallbackFont){
   let clause=pdfSetting(settings,'pdfVatStandard');
   if(reverse) clause=pdfSetting(settings,'pdfVatReverse');
   else if(vatRows.some(row=>Number(row.rate)&&Number(row.rate)<22)) clause=fillTemplate(pdfSetting(settings,'pdfVatReduced'), map);
+  if(record.legalSnapshot){
+    const checked=require('./legal/snapshot').verifyDocumentSnapshot(record);
+    if(!checked.valid)throw new Error('Poškodovan pravni posnetek.');
+    const rules=checked.snapshot.rules;
+    const notes=[];
+    if(vatRows.some(r=>!r.reverseCharge&&r.rate===22))notes.push('DDV po splošni stopnji 22 % po 41. členu ZDDV-1.');
+    if(vatRows.some(r=>r.rate===9.5)){
+      const reduced=rules.find(r=>r.topic==='vat-reduced-95-private'||r.topic==='vat-reduced-95-social');
+      if(reduced)notes.push('Nižja stopnja 9,5 % po 41. členu ZDDV-1. '+reduced.article+'.');
+    }
+    if(vatRows.some(r=>r.reverseCharge))notes.push(rules.find(r=>r.topic==='vat-reverse-charge-76a')?.clauseText||pdfDefaults.pdfVatReverse);
+    if(notes.length)clause=notes.join(' ');
+  }
   y=writeWrapped(doc, fontName, clause, 17.2, y+1, upn.qr?132:175, 'bold')+1;
   y=Math.max(y,qrBottom+4);
   const type=record.type||'invoice';
@@ -523,6 +540,7 @@ async function documentPdf(d, font, logo){
 function create({dataDir,webDir,drive}){const font=fs.readFileSync(path.join(webDir,'vendor/fonts/DejaVuSans.ttf')).toString('base64'),logoPath=path.join(webDir,'img/logo.png'),logo=fs.existsSync(logoPath)?fs.readFileSync(logoPath).toString('base64'):null;
  async function prepare(kind,record,{retry=false}={}){
   const checksum=filename=>crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
+  if(kind==='document'&&record.externalReferenceOnly)throw new Error('Za zunanji dokument je potreben uvožen izvirnik.');
   const saved=record.pdfArchive;
   if(kind==='document'&&record.legalSnapshot){
     const checked=require('./legal/snapshot').verifyDocumentSnapshot(record);
@@ -566,5 +584,5 @@ function contentDisposition(name){
   const ascii=clean.replace(/[^\x20-\x7E]/g,'_');
   return 'inline; filename="'+ascii+'"; filename*=UTF-8\'\''+encodeURIComponent(clean);
 }
-module.exports={create,documentPdf,downloadName,contentDisposition,approvedPaymentTerm};
+module.exports={create,documentPdf,downloadName,contentDisposition,approvedPaymentTerm,paymentReference};
 

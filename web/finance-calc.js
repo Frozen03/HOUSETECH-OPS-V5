@@ -213,18 +213,18 @@
     }else if(['offer','proforma'].includes(type)&&isoDate(doc.date)&&isoDate(doc.dueDate)&&doc.dueDate<doc.date){
       errors.push('Rok plačila ne sme biti pred datumom izdaje.');
     }
-    const payable=type==='invoice'||type==='advance';
+    const payable=type==='invoice'||type==='advance'||type==='credit';
     const snapshot=doc.settingsSnapshot;
     if(payable&&snapshot&&typeof snapshot==='object'){
       if(!String(snapshot.companyName||'').trim()) errors.push('Manjka naziv izdajatelja.');
       if(!String(snapshot.address||'').trim()) errors.push('Manjka naslov izdajatelja.');
       if(!String(snapshot.companyVat||snapshot.vatId||'').trim()) errors.push('Manjka davčna številka izdajatelja.');
-      if(!String(snapshot.iban||'').replace(/\s/g,'')) errors.push('Manjka TRR izdajatelja.');
+      if(type!=='credit'&&!String(snapshot.iban||'').replace(/\s/g,'')) errors.push('Manjka TRR izdajatelja.');
     }else if(payable&&strict){
       errors.push('Manjka naziv izdajatelja.');
       errors.push('Manjka naslov izdajatelja.');
       errors.push('Manjka davčna številka izdajatelja.');
-      errors.push('Manjka TRR izdajatelja.');
+      if(type!=='credit')errors.push('Manjka TRR izdajatelja.');
     }
     const lines=(Array.isArray(doc.items)?doc.items:[]).filter(item=>item&&item.type!=='section');
     if(!lines.length) errors.push('Dodaj vsaj eno postavko.');

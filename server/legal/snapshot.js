@@ -369,7 +369,7 @@ function preferScope(meta, doc, check, key, pattern) {
 // The binding excludes mutable collection status, payment of ordinary invoices and archive destinations.
 function documentDigest(document) {
   const keys=['id','no','type','date','customer','items','taxProfile','context','totals','settingsSnapshot',
-    'paymentReference','referenceDocId','originalDocNumber','serviceDate','serviceRange','dueDate','advanceDocIds',
+    'paymentReference','reference','sklic','upnReference','referenceDocId','originalDocNumber','serviceDate','serviceRange','dueDate','advanceDocIds',
     'companyId','currency','language','taxJurisdiction','jurisdiction','payMethod','ddvClause'];
   if(document.type==='advance')keys.push('paidDate');
   const selected=Object.fromEntries(keys.filter(k=>hasOwn(document,k)&&document[k]!==undefined).map(k=>[k,document[k]]));

@@ -350,7 +350,7 @@ function paymentReferenceIssue(value) {
     return paymentReferenceIssue(parts[0] + parts[1]);
   }
   const compact = value.toUpperCase();
-  if (!/^SI\d{2}/.test(compact) || compact !== value.toUpperCase()) return 'invalid-payment-reference';
+  if (!/^SI\d{2}/.test(compact) || compact !== value) return 'invalid-payment-reference';
   const model = compact.slice(2, 4);
   const body = compact.slice(4);
   if (model === '99') return body === '' ? null : 'invalid-payment-reference';
@@ -837,7 +837,9 @@ function checkDocument(document, options) {
 
   const statedReference = explicitPaymentReference(input);
   if (statedReference !== undefined) {
-    const issue = paymentReferenceIssue(statedReference);
+    const refs=PAYMENT_REFERENCE_KEYS.filter(key=>hasOwn(input,key)).map(key=>input[key]);
+    const conflict=refs.some(ref=>paymentReferenceIssue(ref)!==null||ref.replace(' ','')!==String(statedReference).replace(' ',''));
+    const issue = conflict?'invalid-payment-reference':paymentReferenceIssue(statedReference);
     if (issue) pushCode(blockers, seen, issue);
   } else if ((requireReference || (purpose === 'issue' && statusIssued(input))) && (documentKind === 'invoice' || documentKind === 'advance')) {
     const derived = derivedSi00(input);

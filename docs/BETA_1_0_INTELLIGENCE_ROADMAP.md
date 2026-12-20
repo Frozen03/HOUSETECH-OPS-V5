@@ -1,5 +1,9 @@
 # HOUSETECH OPS / CloudOPS — intelligence continuation on beta_1.0
 
+## 2026-12-20 · STAB02 in LEG na beta_vAi
+
+Nadaljevanje od `aee6585` je po izbiri lastnika na veji `beta_vAi`. [Obnova in povrnitev](STAB02.md) ter [pregled LEG-01 do LEG-10](LEG-AUD.md) vključujeta rezultate testov, omejitve in odprte postopke pred produkcijo. Spodnji zapis opisuje predhodno izhodišče.
+
 ## F0 — current architecture audit (2026-12-19)
 
 Target branch: `beta_1.0` only. Baseline `2a4c6b1` (FURS streaming and earlier navigation fix); KB-02 follow-up `04e0c96`. The original 54-phase ZIP is a requirements list, not a completion record. Its phase ordering differs from the actual branch history. Do not copy beta_1.1 over newer changes. Never edit main, real records, or production settings.
