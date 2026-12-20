@@ -5,7 +5,11 @@
  const number=(id,label,value,step='0.01',max='')=>`<label class="field"><span>${label}</span><input id="${id}" type="number" step="${step}" min="0" ${max?'max="'+max+'"':''} value="${esc(value??0)}" required></label>`;
  const select=(id,label,rows,value)=>`<label class="field"><span>${label}</span><select id="${id}">${rows.map(([key,title])=>`<option value="${key}" ${key===value?'selected':''}>${title}</option>`).join('')}</select></label>`;
  function value(id){const el=$(id);if(!el.checkValidity()||el.value==='')throw Error('Preveri polje '+el.closest('label')?.innerText);return Number(el.value);}
- function staff(){return (data?.membersDirectory||[]).filter(u=>!['TV','TV zaslon','tv','tv zaslon'].includes(u.role));}
+ function staff(){return (data?.membersDirectory||[]).filter(u=>!['TV','TV zaslon','tv','tv zaslon'].includes(u.role)).map(u=>{
+   const role=String(u.role).toLowerCase();
+   const suggestedEmployment=['student','študent'].includes(role)?'student':['sp','s.p.','s. p.'].includes(role)?'contractor':'full_time';
+   return {...u,suggestedEmployment};
+ });}
  function member(email){
   const d=data.payroll.defaults,person=staff().find(u=>u.email===email),role=person?.role;
   const type=person?.suggestedEmployment||(['sp','s.p.','s. p.'].includes(String(role).toLowerCase())?'contractor':['student','študent'].includes(String(role).toLowerCase())?'student':'full_time');

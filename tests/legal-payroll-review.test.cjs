@@ -77,7 +77,9 @@ test('informative settlement and official payroll stay separate and fail closed 
   assert.deepEqual(codes(informative), []);
   assert.deepEqual(informative.warnings.map(item => item.code), ['statutory-payroll-unverified']);
   assert.equal(informative.advisory.canIssue, false);
-  assert.match(informative.advisory.uncertainty, /Nepodprta vrsta/);
+  assert.match(informative.advisory.uncertainty, /potrditev računovodje/);
+  assert.deepEqual(informative.advisory.citations.map(r=>r.topic),['payroll-slip','payroll-report']);
+  assert.ok(informative.advisory.citations.every(r=>r.status==='draft'&&r.requiresReview));
   assert.equal(informative.legalLabel.includes('22 %'), false);
   assert.equal(informative.legalLabel.includes('plačilna lista'), true);
   assert.doesNotThrow(() => review.assertPayrollCanIssue(informative));
@@ -616,4 +618,29 @@ test('server payroll routes keep auth and block unapproved official payroll', {t
   assert.equal(stored.length, 1);
   assert.equal(Object.hasOwn(stored[0], 'payrollReview'), false);
   assert.equal(stored[0].number, created.data.number);
+});
+
+test('LEG-07 settlement reviews the entire interval, server-approved absences and affected people only',()=>{
+  const input={kind:'people',from:'2026-10-01',to:'2026-10-31',absences:[]};
+  const fixture=context({leaves:[
+    {email:'worker',type:'sick',status:'approved',from:'2026-10-23',to:'2026-11-02'},
+    {email:'worker',type:'leave',status:'pending',from:'2026-10-01',to:'2026-10-02'},
+    {email:'worker',type:'leave',status:'approved',from:'2025-02-01',to:'2025-02-02'},
+    {email:'other',type:'leave',status:'approved',from:'2026-10-01',to:'2026-10-31'}
+  ]});
+  const {report,review:checked}=reviewSettlement(input,fixture);
+  assert.equal(checked.canIssue,true);
+  assert.equal(checked.absenceSummary.count,1);
+  assert.equal(checked.absenceSummary.items[0].to,'2026-10-31');
+  assert.equal(checked.absenceSummary.sick,true);
+  assert.equal(report.byPerson[0].benefits.meal,0);
+  assert.equal(report.official,false);
+  assert.ok(report.notes.includes(LABEL));
+  assert.ok(checked.advisory.citations.some(r=>r.topic==='payroll-absence'&&r.status==='draft'));
+  const cross=reviewSettlement({...input,from:'2026-12-31',to:'2027-01-02'},fixture);
+  assert.equal(cross.review.canIssue,false);
+  assert.ok(codes(cross.review).includes('future-rules-pending'));
+  assert.equal(reviewSettlement({...input,currency:'USD'},fixture).review.canIssue,false);
+  assert.equal(review.reviewPayroll(settlement({to:'2026-06-01'})).canIssue,false);
+  assert.equal(review.reviewPayroll(payroll({from:'2026-06-15',to:'2026-06-16',accountantApproved:true})).canIssue,false);
 });

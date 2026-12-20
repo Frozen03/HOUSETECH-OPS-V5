@@ -126,10 +126,16 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
 function reviewSettlement(input, context) {
   const report = buildSettlement(input, context || {});
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
-  const leaves = Array.isArray(source.absences) ? source.absences : (Array.isArray(source.odsotnosti) ? source.odsotnosti : (Array.isArray(context && context.leaves) ? context.leaves : []));
+  // The same server-side absences feed benefits and the legal review.
+  const relevant = new Set(report.byPerson.map(row=>row.email));
+  const supplied = Array.isArray(source.absences) ? source.absences : source.odsotnosti;
+  const leaves = Array.isArray(context?.leaves)
+    ? context.leaves.filter(row=>row && row.status==='approved' && (!row.email || relevant.has(row.email)))
+    : supplied || [];
   const review = require('./legal/payroll-review').reviewPayroll({
     kind: 'settlement',
-    jurisdiction: Object.prototype.hasOwnProperty.call(source, 'jurisdiction') ? source.jurisdiction : 'SI',
+    ...Object.fromEntries(['jurisdiction','taxJurisdiction','companyId','currency','language'].filter(k=>Object.hasOwn(source,k)).map(k=>[k,source[k]])),
+    from:report.from, to:report.to,
     date: report.from,
     period: typeof source.period === 'string' ? source.period : String(report.from || '').slice(0, 7),
     absences: leaves,
@@ -145,6 +151,10 @@ function reviewSettlement(input, context) {
       pdfArchive: source.pdfArchive
     }
   });
+  report.official=false;
+  report.informativeOnly=true;
+  report.legalLabel=review.legalLabel;
+  report.notes=review.legalLabel+' '+report.notes;
   return {report, review};
 }
 module.exports={buildSettlement,settlementOptions,reviewSettlement};

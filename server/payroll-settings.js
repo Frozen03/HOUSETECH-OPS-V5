@@ -151,9 +151,7 @@ function accessFor(user, payroll) {
   };
 }
 
-function directory(users, stored) {
-  const defaults=presentDefaults(readOwn(stored,'defaults'));
-  const members=readOwn(stored,'members')||{};
+function directory(users) {
   const list = [];
   if (!isPlain(users)) return list;
   for (const email of Object.keys(users)) {
@@ -165,7 +163,6 @@ function directory(users, stored) {
       email,
       name: typeof user.name === 'string' ? user.name : '',
       role: roles[0] || '',
-      suggestedEmployment:suggestedEmployment(user,readOwn(members,email),defaults),
       active: user.disabled !== true
     });
   }
@@ -778,7 +775,7 @@ function buildPreview({from, to, jobs, leaves, payroll, users}) {
   const legalReview = payrollReview.reviewPayroll({
     kind: 'settlement',
     jurisdiction: 'SI',
-    date: range.from,
+    date: range.from, from: range.from, to: range.to,
     absences: reviewAbsences,
     benefits: reviewBenefits
   });

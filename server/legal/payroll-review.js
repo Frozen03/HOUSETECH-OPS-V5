@@ -317,18 +317,26 @@ function reviewAbsences(source, kind, blockers, blockerSeen, warnings, warningSe
     return {count: 0, sick: false, statutory: false, items, benefitLeaves};
   }
   const rows = Array.isArray(loaded.value) ? loaded.value : [];
+  const windowFrom = canonicalDate(own(source,'from'));
+  const windowTo = canonicalDate(own(source,'to'));
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (!isPlain(row)) {
       pushCode(blockers, blockerSeen, 'malformed-absence', blocker);
       continue;
     }
+    if (['rejected','cancelled','denied','pending'].includes(own(row,'status'))) continue;
     const typed = absenceCanonical(row);
-    const from = canonicalDate(own(row, 'from') || own(row, 'date'));
+    let from = canonicalDate(own(row, 'from') || own(row, 'date'));
     const toRaw = hasOwn(row, 'to') && own(row, 'to') !== undefined && own(row, 'to') !== null && own(row, 'to') !== ''
       ? own(row, 'to')
       : (from || own(row, 'from'));
-    const to = canonicalDate(toRaw);
+    let to = canonicalDate(toRaw);
+    if (from && to && from <= to && windowFrom && windowTo) {
+      if (to < windowFrom || from > windowTo) continue;
+      if (from < windowFrom) from = windowFrom;
+      if (to > windowTo) to = windowTo;
+    }
     let rangeOk = true;
     if (!from || !to || to < from) {
       rangeOk = false;
@@ -552,6 +560,15 @@ function reviewPayroll(input) {
   }
   if (selected.missing) pushCode(blockers, blockerSeen, 'missing-kind', blocker);
   else if (selected.unknown) pushCode(blockers, blockerSeen, 'unknown-kind', blocker);
+  const rangeFrom = hasOwn(source,'from') ? canonicalDate(own(source,'from')) : when.date;
+  const rangeTo = hasOwn(source,'to') ? canonicalDate(own(source,'to')) : when.date;
+  if (!rangeFrom || !rangeTo || rangeTo < rangeFrom) {
+    if (!when.mismatch) pushCode(blockers, blockerSeen, 'invalid-date', blocker);
+  } else {
+    if (when.date && when.date !== rangeFrom) pushCode(blockers, blockerSeen, 'period-mismatch', blocker);
+    if (rangeFrom < PACK_START) pushCode(blockers, blockerSeen, 'historical-date-unverified', blocker);
+    if (rangeTo >= FUTURE_START) pushCode(blockers, blockerSeen, 'future-rules-pending', blocker);
+  }
   if (when.mismatch) pushCode(blockers, blockerSeen, 'period-mismatch', blocker);
   else if (when.invalid) pushCode(blockers, blockerSeen, 'invalid-date', blocker);
   if (!jurisdiction || jurisdiction.supported !== true || jurisdiction.code !== 'SI' || scope.supported !== true || scope.jurisdiction !== 'SI') {
@@ -573,7 +590,19 @@ function reviewPayroll(input) {
   const official = kind === 'payroll';
   const informativeOnly = kind === 'settlement';
   const settlementAllowed = kind === 'settlement' && blockers.length === 0;
-  const legalAdvisory = loadAdvisory(kind, jurisdiction, when.date, source);
+  const references = [];
+  if (scope.supported && scope.jurisdiction==='SI' && rangeFrom>=PACK_START && rangeTo<FUTURE_START &&
+      rangeFrom<=rangeTo && !when.mismatch && !when.invalid && jurisdiction?.code==='SI') {
+    for (const topic of ['payroll-slip','payroll-report',...(absences.count?['payroll-absence']:[])]) {
+      const hits=advisory.searchOfficialSources({jurisdiction:'SI',date:when.date,topic,limit:1});
+      if (hits[0]?.ruleId) references.push(hits[0]);
+    }
+  }
+  const legalAdvisory = references.length ? {
+    ...closedAdvisory(), source:references[0].source, sources:references.map(r=>r.source),
+    citations:references, excerpt:references[0].excerpt,
+    uncertainty:official ? ISSUE_MESSAGE : 'Zakonski obračun plače zahteva potrditev računovodje.'
+  } : loadAdvisory(kind, jurisdiction, when.date, source);
   return deepFreeze({
     ok: settlementAllowed,
     canIssue: settlementAllowed,
