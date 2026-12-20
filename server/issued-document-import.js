@@ -13,6 +13,7 @@ function parse(text){
 }
 function clean(row){
  const r={type:str(row.type),no:str(row.no),customerName:str(row.customerName),date:date(row.date),dueDate:date(row.dueDate),net:amount(row.net),vatAmount:amount(row.vatAmount),amount:amount(row.amount)};
+ require('./review-core').assertReview('issued-documents',r);
  if(!Object.hasOwn(TYPES,r.type)||!r.no||!r.customerName||!r.date||(row.dueDate&&!r.dueDate)||[r.net,r.vatAmount,r.amount].some(x=>x===null)||Math.abs(r.net+r.vatAmount-r.amount)>.02)throw new Error('Preveri vrsto, številko, stranko, datum ter zneske: osnova + DDV = skupaj.');
  return r;
 }
@@ -28,6 +29,7 @@ function lineItems(raw,reverse=false){
  });
 }
 function toDocument(row,items,source,customer,email,calc){
+ if(row.vatMode!=null&&!['standard','reverse'].includes(row.vatMode))throw new Error('Preveri način DDV na izvirniku.');
  const r=clean(row),reverse=row.vatMode==='reverse',lines=lineItems(items,reverse),totals=calc(lines),expected={net:r.net,vat:r.vatAmount,gross:r.amount};
  if(reverse&&(r.vatAmount!==0||amount(row.reverseChargeVat)===null||Math.abs(totals.reverseChargeVat-Math.abs(amount(row.reverseChargeVat)))>.02))throw new Error('Informativni DDV se ne ujema z izvirnikom. Preveri obrnjeno davčno obveznost.');
  if(r.type==='credit'&&r.amount<0)for(const k of Object.keys(expected))expected[k]=-expected[k];

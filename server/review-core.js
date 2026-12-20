@@ -2,14 +2,20 @@
 // Shared review rules: missing values must never silently become zero.
 const present=v=>typeof v==='string'?v.trim()!=='':typeof v==='number'&&Number.isFinite(v);
 const numeric=v=>typeof v==='number'?Number.isFinite(v):typeof v==='string'&&/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(v.trim())&&Number.isFinite(Number(v));
-function review(kind,row,validDate){
+function review(kind,row,validDate=require('./journal-date').validDate){
  row=row&&typeof row==='object'&&!Array.isArray(row)?row:{};
  const issues=[];
  const add=(field,message)=>issues.push({field,message,severity:'error'});
  const required=k=>{if(typeof row[k]!=='string'||!present(row[k]))add(k,'Obvezen podatek.');};
  const positive=k=>{if(!numeric(row[k])||Number(row[k])<=0)add(k,'Vnesi veljavno pozitivno količino ali znesek.');};
  const nonnegative=k=>{if(!numeric(row[k])||Number(row[k])<0)add(k,'Vnesi veljaven nenegativen znesek.');};
- if(kind==='received'){
+ if(kind==='issued-documents'){
+  ['customerName','no','type'].forEach(required);
+  if(!validDate(row.date))add('date','Neveljaven datum izdaje.');
+  if(!Object.hasOwn(require('./issued-document-import').TYPES,row.type))add('type','Neznana vrsta dokumenta.');
+  for(const field of ['net','vatAmount','amount'])if(!numeric(row[field]))add(field,'Vnesi znesek z izvirnika.');
+  if(['net','vatAmount','amount'].every(k=>numeric(row[k]))&&Math.abs(Number(row.net)+Number(row.vatAmount)-Number(row.amount))>0.02000001)add('amount','Preveri vsoto na izvirniku.');
+ }else if(kind==='received'){
   ['supplier','no'].forEach(required);
   if(!validDate(row.date))add('date','Neveljaven datum izdaje.');
   if(present(row.dueDate)&&!validDate(row.dueDate))add('dueDate','Neveljaven rok plačila.');
@@ -19,9 +25,14 @@ function review(kind,row,validDate){
   ['name','uom'].forEach(required);nonnegative('proposedPrice');
   if(!['MATERIAL','STORITVE','DELO','MERITVE','PROGRAMIRANJE','PREVOZ','OSTALO'].includes(row.kind))add('kind','Neveljavna vrsta postavke.');
  }else if(kind==='document-line'||kind==='pzi'||kind==='material'){
-  if(!present(row.name)&&!present(row.description))add('name','Manjka naziv postavke.');
+  if(![row.name,row.description].some(v=>typeof v==='string'&&v.trim()))add('name','Manjka naziv postavke.');
   required('uom');positive('qty');
   if(kind!=='material')nonnegative('price');
+  for(const field of ['discount','vat'])if(Object.hasOwn(row,field)&&(!numeric(row[field])||Number(row[field])<0||Number(row[field])>100))add(field,'Vnesi odstotek od 0 do 100.');
+ }else if(kind==='stock-merge'){
+  required('name');required('uom');nonnegative('qty');
+  if(row.price!=null)nonnegative('price');
+  if(row.countedQty!=null)nonnegative('countedQty');
  }else if(kind==='bank'){
   if(!validDate(row.date))add('date','Neveljaven datum transakcije.');
   positive('amount');if(!['in','out'].includes(row.type))add('type','Izberi priliv ali odliv.');
@@ -33,7 +44,7 @@ function review(kind,row,validDate){
  }else add('kind','Nepodprta vrsta pregleda.');
  return issues;
 }
-function assertReview(kind,row,validDate){const issues=review(kind,row,validDate);if(issues.length)throw new Error(issues.map(i=>i.field+': '+i.message).join(' '));}
+function assertReview(kind,row,validDate){const issues=review(kind,row,validDate);if(issues.length)throw Object.assign(new Error(issues.map(i=>i.field+': '+i.message).join(' ')),{issues});}
 const CONTEXT_FIELDS=['partOfConstruction','issuerStatus','paymentReceivedDate','originalDocNumber','originalRuleVersion','customerVatId','fursStatus','propertyAddress','supplyType','customerCountry','isInvestor','isSubcontractor','permanentResidence','buildingType','areaM2','workType','materialSharePct'];
 function ownRow(row,key){return row!==null&&typeof row==='object'&&Object.prototype.hasOwnProperty.call(row,key)?row[key]:undefined;}
 function legalOptionsFor(row,legalOptions){

@@ -204,6 +204,7 @@ module.exports=function installV5(app,c){
   const edits=req.body.edits||[];if(!Array.isArray(edits)||edits.length>rows.length||new Set(edits.map(e=>e.id)).size!==edits.length)throw new Error('Neveljavni popravki.');
   for(const edit of edits){const row=rows.find(r=>r.id===edit.id);if(!row)throw new Error('Popravek ne pripada izbranemu predlogu.');const name=String(edit.name||'').trim();if(!name||name.length>300)throw new Error('Vnesi veljaven naziv.');if(edit.price!==null&&(typeof edit.price!=='number'||!Number.isFinite(edit.price)||edit.price<0))throw new Error('Vnesi veljavno ceno.');row.name=name;row.price=edit.price;if(edit.countedQty!==undefined&&edit.countedQty!==null){if(typeof edit.countedQty!=='number'||!Number.isFinite(edit.countedQty)||edit.countedQty<0)throw new Error('Prešteta zaloga mora biti nenegativna številka.');row.countedQty=edit.countedQty;}}
 
+  for(const row of rows)assertReview('stock-merge',row);
   const result=c.applyMaterialReview(rows,req.user.email),aliases=result.catalogAliases;
   function remap(value){if(!value||typeof value!=='object')return;for(const [key,v]of Object.entries(value)){if(key==='catalogId'&&aliases[v])value[key]=aliases[v];else if(v&&typeof v==='object')remap(v);}}
   for(const key of ['recipes','pzi','meetings'])remap(space[key]);
@@ -294,7 +295,7 @@ module.exports=function installV5(app,c){
  router.post('/pzi',wrap(async(req,res)=>{
   if(!c.projects().some(p=>p.id===req.body.projectId))throw new Error('Izberi projekt.');
   const items=core.cleanItems(req.body.items||[]);if(!items.length)throw new Error('Dodaj popis PZI.');
-  if(req.body.confirmed===true&&items.some(i=>!i.description.trim()||i.qty==null||i.qty<=0))throw Error('Potrdi opise in pozitivne načrtovane količine. Cene lahko dopolniš pri predračunu.');
+  if(req.body.confirmed===true&&items.some(i=>!i.description.trim()||!i.uom||i.qty==null||i.qty<=0))throw Error('Potrdi opise, enote in pozitivne načrtovane količine. Cene lahko dopolniš pri predračunu.');
   items.forEach(i=>{i.objectId ||= String(req.body.objectId||'');});
   const pzi={id:crypto.randomUUID(),name:String(req.body.name||'PZI').slice(0,200),projectId:req.body.projectId,objectId:String(req.body.objectId||''),items,createdAt:Date.now(),by:req.user.email};space.pzi.push(pzi);save();res.status(201).json(pzi);
  }));
@@ -332,7 +333,11 @@ module.exports=function installV5(app,c){
   if(!items.length)throw new Error('Ni preostalih potrjenih količin za dokument.');
   res.json(await createDocument({...req.body,type,items,projectId:pzi.projectId,sourceKey:`pzi:${pzi.id}:${type}:${crypto.createHash('sha256').update(JSON.stringify(items.map(i=>[i.id,i.qty,i.price]))).digest('hex')}`},req));
  }));
- router.post('/quote-document',wrap(async(req,res)=>{intelligence.confirm(req.body,'Potrdi pregled postavk.');res.json(await createDocument({...req.body,items:core.cleanItems(req.body.items),sourceKey:req.body.requestId?'quote:'+req.body.requestId:undefined},req));}));
+ router.post('/quote-document',wrap(async(req,res)=>{intelligence.confirm(req.body,'Potrdi pregled postavk.');
+  const raw=req.body.items;
+  if(!Array.isArray(raw)||!raw.length||raw.length>2000)throw new Error('Preveri seznam postavk.');
+  for(const item of raw)assertReview('document-line',{...item,qty:core.amount(item?.qty),price:core.amount(item?.price)});
+  res.json(await createDocument({...req.body,items:core.cleanItems(req.body.items),sourceKey:req.body.requestId?'quote:'+req.body.requestId:undefined},req));}));
  router.post('/settlement/:id/document',wrap(async(req,res)=>{
   const report=c.settlements().find(s=>s.id===req.params.id);if(!report||report.kind!=='projects')throw new Error('Izberi obračun projekta.');
   const projectIds=new Set([...report.work,...report.material].map(r=>r.projectId));if(projectIds.size!==1)throw new Error('Za račun pripravi obračun enega projekta.');

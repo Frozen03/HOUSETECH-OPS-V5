@@ -15,3 +15,20 @@ test('F1 only explicit confirmation passes, errors retain legacy text and field'
  });
  assert.doesNotThrow(()=>engine.confirm({confirmed:true}));
 });
+const {assertReview,review}=require('../server/review-core');
+test('F2 strict row validation preserves zero and rejects blank and invalid values before publication',()=>{
+ const line={name:'A',qty:1,uom:'kos',price:0,vat:0,discount:0};
+ for(const kind of ['pzi','document-line']){
+  assertReview(kind,line);
+  for(const bad of [{price:''},{qty:null},{vat:' '},{discount:101},{name:9},{uom:''}]){
+   assert.throws(()=>assertReview(kind,{...line,...bad}),e=>e.issues[0].field===Object.keys(bad)[0]);
+  }
+ }
+ assertReview('stock-merge',{...line,qty:0,price:null});
+ assert.throws(()=>assertReview('stock-merge',{...line,countedQty:' '}));
+ assert.throws(()=>assertReview('customers',{name:12}));
+ assert.throws(()=>assertReview('bank',{amount:1,type:'in',currency:'EUR',date:'2026-02-29'}));
+ const doc={type:'credit',no:'A',customerName:'C',date:'2026-02-01',net:-10,vatAmount:0,amount:-10};
+ assertReview('issued-documents',doc);
+ assert.equal(review('issued-documents',{...doc,amount:null})[0].field,'amount');
+});
