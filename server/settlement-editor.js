@@ -53,6 +53,7 @@ function hoursRow(row, index) {
     billable: row.billable === true,
     selected: row.selected === true,
     hours,
+    uom: String(row.uom || 'h'),
     purchaseUnit,
     purchaseTotal: round(hours * purchaseUnit),
     saleUnit,

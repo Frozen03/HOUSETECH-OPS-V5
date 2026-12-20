@@ -1047,3 +1047,55 @@ test('OBR-01 • a delayed or failed settlement cannot replace a newer invoice',
  assert.equal(await page.inputValue('#docType'),'internal');
  assert.equal(await page.locator('#builderStep2 #settleKind:visible').count(),1);
 });
+
+test('OBR-03 • transient PDF shows edits without writing, saved PDF and Excel downloads agree',async t=>{
+ const owner=await session(t,'owner');
+ const list=async()=> (await owner.get('/finance/settlement-editor')).json();
+ const before=await list();
+ const page=await newPage(t);await login(page,'owner');await finance(page);
+ await selectTab(page,'settlement');await page.click('.docs-add-btn');
+ await page.selectOption('#settleKind','custom');
+ await page.getByRole('button',{name:'+ Delo',exact:true}).click();
+ const edit=key=>page.locator('#obracunEditorBody [data-row="hours"][data-field="'+key+'"]');
+ await edit('hours').fill('2');
+ await edit('description').fill('Kontrolni priklop');
+ await edit('purchaseUnit').fill('13.50');
+ await edit('saleUnit').fill('32');
+ async function preview(){
+  const wait=page.waitForResponse(r=>r.url().includes('/settlement-editor/preview')&&r.request().method()==='POST');
+  await page.click('#obracunEditorPreview');
+  const response=await wait;
+  assert.equal(response.status(),200);
+  const {PDFParse}=require('pdf-parse');
+  const parser=new PDFParse({data:await response.body()});
+  try{return (await parser.getText()).text;}finally{await parser.destroy();}
+ }
+ assert.match(await preview(),/Kontrolni priklop/);
+ assert.deepEqual(await list(),before);
+ const create=page.waitForResponse(r=>r.url().endsWith('/settlement-editor')&&r.request().method()==='POST');
+ await page.click('#obracunEditorSave');
+ const doc=await (await create).json();
+ assert.equal(doc.totals.saleTotal,64);
+ await page.locator('#obracunEditorStatus').filter({hasText:doc.number}).waitFor();
+ for(const kind of ['Pdf','Excel']){
+  const wait=page.waitForEvent('download');
+  await page.click('#obracunEditor'+kind);
+  const download=await wait;
+  assert.equal(download.suggestedFilename(),doc.number+(kind==='Pdf'?'.pdf':'.xlsx'));
+  const bytes=await fs.readFile(await download.path());
+  if(kind==='Pdf'){
+   const parser=new (require('pdf-parse').PDFParse)({data:bytes});
+   try{assert.match((await parser.getText()).text,/64,00 EUR/);}finally{await parser.destroy();}
+  }else{
+   const wb=new (require('exceljs').Workbook)();
+   await wb.xlsx.load(bytes);
+   assert.equal(wb.getWorksheet('Povzetek').getCell('B10').value,64);
+  }
+ }
+ await edit('description').fill('Še neshranjena sprememba');
+ await page.click('#obracunEditorPdf');
+ assert.match(await page.locator('#obracunEditorError').innerText(),/Pred prenosom shrani/);
+ assert.match(await preview(),/Še neshranjena sprememba/);
+ const stored=await (await owner.get('/finance/settlement-editor/'+doc.id)).json();
+ assert.equal(stored.hours[0].description,'Kontrolni priklop');
+});

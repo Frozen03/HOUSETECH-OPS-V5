@@ -18,11 +18,14 @@
     doc.text(doc.splitTextToSize(address,269),14,44);
     const cards=[['Delo',report.totals.labour],['Lastni material',report.totals.ownMaterial],[report.kind==='people'?'Dodatki / odbitki':'Material HOUSETECH',report.kind==='people'?report.totals.adjustments:report.totals.companyMaterial],['SKUPAJ',report.totals.total]];
     if(parts.summary)cards.forEach(([label,value],i)=>{const x=14+i*68;doc.setFillColor(...(i===3?navy:[239,246,245]));doc.roundedRect(x,53,64,25,2,2,'F');doc.setTextColor(...(i===3?[255,255,255]:muted));doc.setFontSize(8);doc.text(label,x+4,61);doc.setFontSize(13);doc.setTextColor(...(i===3?[255,255,255]:navy));doc.text(money(value),x+4,72);});
+    doc.setFontSize(8);
+    const notes=doc.splitTextToSize(report.notes||'',269);
+    const reserve=Math.min(54,notes.length*4+7);
     let y=parts.summary?84:57;
     function table(title,head,body,columnStyles){
-      if(y>height-45){doc.addPage();header();y=26;}
+      if(y>height-45-reserve){doc.addPage();header();y=26;}
       doc.setFontSize(12);doc.setTextColor(...teal);doc.text(title,14,y);y+=4;
-      autoTable(doc,{startY:y,margin:{top:24,bottom:18,left:14,right:14},head:[head],body:body.length?body:[['Ni postavk.']],rowPageBreak:'avoid',
+      autoTable(doc,{startY:y,margin:{top:24,bottom:18+reserve,left:14,right:14},head:[head],body:body.length?body:[['Ni postavk.']],rowPageBreak:'avoid',
         styles:{font:'Report',fontStyle:'normal',fontSize:7.8,cellPadding:2,overflow:'linebreak',valign:'top',textColor:navy,lineColor:[224,231,237],lineWidth:0.1},
         headStyles:{fillColor:navy,textColor:[255,255,255],fontStyle:'normal',fontSize:8},alternateRowStyles:{fillColor:[246,248,250]},columnStyles,
         didDrawPage:()=>header()});
@@ -33,8 +36,17 @@
     const exportMaterial=report.kind==='people'?report.material.filter(m=>m.ownership==='own'):report.material;
     if(parts.material&&exportMaterial.length)table(report.kind==='people'?'Lastni material sodelavca':'Porabljen material',['Datum',...(view.showObject?[view.showPeople?'Projekt / objekt':'Objekt']:[]),'Material',...(view.showPeople?['Lastnik']:[]),'Količina','Cena/enoto','Vrednost'],exportMaterial.map(m=>[m.date,...(view.showObject?[view.showPeople?m.project+'\n'+m.object:objectLabel(report,m)]:[]),m.description,...(view.showPeople?[m.ownership==='own'?'Lastni: '+m.ownerName:'HOUSETECH']:[]),qty(m.qty)+' '+m.uom,m.price==null?'—':unitMoney(m.price),m.price==null?'—':money(m.value)]),{0:{cellWidth:24}});
     if(parts.adjustments&&report.adjustments.length)table('Fiksna plačila, dodatki in odbitki',['Oseba','Postavka','Znesek'],report.adjustments.map(a=>[a.person,a.description,money(a.value)]),{2:{halign:'right'}});
-    if(y>height-26){doc.addPage();header();y=28;}
-    doc.setTextColor(...muted);doc.setFontSize(8);doc.text(doc.splitTextToSize(report.notes,269),14,y);
+    for(let i=0;i<notes.length;){
+      if(y>189){
+        doc.addPage();header();doc.setFontSize(10);doc.setTextColor(...teal);
+        doc.text(report.title+' · '+report.from+' – '+report.to,14,24);
+        if(parts.summary)doc.text('Skupaj '+money(report.totals.total),14,30);
+        y=38;
+      }
+      const chunk=notes.slice(i,i+Math.max(1,Math.floor((193-y)/4)));
+      doc.setTextColor(...muted);doc.setFontSize(8);doc.text(chunk,14,y);
+      i+=chunk.length;y+=chunk.length*4;
+    }
     const pages=doc.getNumberOfPages();for(let p=1;p<=pages;p++){doc.setPage(p);doc.setDrawColor(213,224,231);doc.line(14,197,283,197);doc.setFontSize(8);doc.setTextColor(...muted);doc.text('HOUSETECH | '+(report.number||''),14,203);doc.text(`Stran ${p} / ${pages}`,283,203,{align:'right'});}
     return doc;
   }

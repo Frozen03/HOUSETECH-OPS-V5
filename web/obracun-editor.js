@@ -52,7 +52,9 @@
     host.replaceChildren();
     const mode=MODES.find(([id])=>id===source.mode);
     if(mode)host.appendChild(el('h3',mode[1]));
+    clearPreview();
     host._record=source;
+    status(source.number?[source.number,source.status].filter(Boolean).join(' · '):'');
     const profile=document.createElement('select');
     profile.id='obracunProfile';
     [['','Celoten obračun'],['ceo','CEO'],['accounting','Računovodstvo'],['individual','Posameznik'],['external','Zunanji']].forEach(([value,label])=>{
@@ -131,10 +133,10 @@
     if(!source.issued&&!source.archived&&!['Izdano','Arhivirano'].includes(source.status)){
       const actions=el('div','','row-actions');
       for(const [group,label,row] of [['hours','+ Delo',{person:'',description:'',hours:0,purchaseUnit:0,saleUnit:0,billable:true}],['materials','+ Material',{description:'',qty:0,uom:'kos',purchaseUnit:0,saleUnit:0,billable:true}],['additions','+ Dodatek / odbitek',{kind:'dodatek',person:'',description:'',amount:0}],['fixedPayments','+ Fiksno plačilo',{person:'',description:'',amount:0}]]){
-        const b=el('button',label,'btn');b.type='button';b.onclick=()=>{const parsed=read(host);if(!parsed.ok){document.getElementById('obracunEditorError').textContent=parsed.error;return;}render(host,{...source,...parsed.value,[group]:[...parsed.value[group],row]});};actions.append(b);
+        const b=el('button',label,'btn');b.type='button';b.onclick=()=>{const parsed=read(host);if(!parsed.ok){document.getElementById('obracunEditorError').textContent=parsed.error;return;}const baseline=host._savedValue;render(host,{...source,...parsed.value,[group]:[...parsed.value[group],row]});host._savedValue=baseline;};actions.append(b);
       }
       host.append(actions);
-      host.querySelectorAll('[data-row-group]').forEach(box=>{const b=el('button','Odstrani vrstico','btn');b.type='button';b.onclick=()=>{box.remove();};box.append(b);});
+      host.querySelectorAll('[data-row-group]').forEach(box=>{const b=el('button','Odstrani vrstico','btn');b.type='button';b.onclick=()=>{box.remove();host.oninput();};box.append(b);});
     }
     const notes=document.createElement('textarea');
     notes.dataset.field='notes';
@@ -144,7 +146,8 @@
     const summary=el('p', 'Nabavni znesek '+totals.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+totals.saleTotal.toFixed(2)+' € · Marža '+totals.margin.toFixed(2)+' €');
     summary.id='obracunTotals';
     host.appendChild(summary);
-    host.oninput=()=>{const parsed=read(host);if(parsed.ok){const t=preview(parsed.value);const extras=parsed.value.additions.reduce((sum,r)=>sum+(r.kind==='odbitek'?-1:1)*r.amount,0)+parsed.value.fixedPayments.reduce((sum,r)=>sum+r.amount,0);summary.textContent='Nabavni znesek '+t.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+t.saleTotal.toFixed(2)+' € · Dodatki / fiksna plačila '+extras.toFixed(2)+' €';}};
+    host._savedValue=JSON.stringify(read(host).value);
+    host.oninput=()=>{clearPreview();const parsed=read(host);if(parsed.ok){const t=preview(parsed.value);const extras=parsed.value.additions.reduce((sum,r)=>sum+(r.kind==='odbitek'?-1:1)*r.amount,0)+parsed.value.fixedPayments.reduce((sum,r)=>sum+r.amount,0);summary.textContent='Nabavni znesek '+t.purchaseTotal.toFixed(2)+' € · Prodajni znesek '+t.saleTotal.toFixed(2)+' € · Dodatki / fiksna plačila '+extras.toFixed(2)+' €';}};
     if(source.status==='Izdano'||source.status==='Arhivirano'||source.issued||source.archived){
       host.appendChild(el('p', 'Izdan ali arhiviran obračun je nespremenljiv.'));
       host.querySelectorAll('input,select,textarea').forEach(node=>{node.disabled=true;});
@@ -179,10 +182,17 @@
     const node=document.getElementById('obracunEditorStatus');
     if(node) node.textContent=message||'';
   }
+  let previewUrl='',previewRequest=0;
+  function clearPreview(){
+    ++previewRequest;
+    const frame=document.getElementById('obracunEditorFrame');
+    if(frame){frame.hidden=true;frame.removeAttribute?.('src');}
+    if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}
+  }
   async function download(kind){
     const error=document.getElementById('obracunEditorError');
     const current=api.document()?.obracun;
-    if(!current?.id){if(error) error.textContent='Najprej shrani obračun.'; return;}
+    if(!current?.id&&kind!=='preview'){if(error) error.textContent='Najprej shrani obračun.'; return;}
     if(error) error.textContent='';
     const profile=document.getElementById('obracunProfile');
     const group=document.getElementById('obracunGroup');
@@ -190,16 +200,33 @@
     if(profile&&profile.value) params.set('profile', profile.value);
     if(group&&group.value&&group.value!=='none') params.set('groupBy', group.value);
     const body=document.getElementById('obracunEditorBody');
+    const parsed=read(body);
+    if(!parsed.ok)throw Error(parsed.error);
+    const changed=!current?.id||JSON.stringify(parsed.value)!==body._savedValue;
+    if(changed&&kind!=='preview')throw Error('Pred prenosom shrani spremembe obračuna.');
+    if(kind==='preview')clearPreview();
+    const request=previewRequest;
     const person=body?.querySelector('[data-field="personEmail"]');
     if(profile&&profile.value==='individual'&&person&&person.value) params.set('personEmail', person.value);
     body?.querySelectorAll('[data-external]').forEach(node=>{if(node.checked) params.set(node.dataset.external,'1');});
     const query=params.toString()?'?'+params.toString():'';
-    const response=await fetch('/finance/settlement-editor/'+encodeURIComponent(current.id)+'/'+kind+query,{headers:api.headers?api.headers():{},credentials:'same-origin'});
-    if(!response.ok){if(error) error.textContent='Prenos ni uspel.'; return;}
+    const path=changed?'preview':encodeURIComponent(current.id)+'/'+kind;
+    const headers=api.headers?api.headers():{};
+    const response=await fetch('/finance/settlement-editor/'+path+query,{
+      credentials:'same-origin',headers:changed?{...headers,'Content-Type':'application/json'}:headers,
+      ...(changed?{method:'POST',body:JSON.stringify(parsed.value)}:{})
+    });
+    if(!response.ok){
+      const reason=await response.json().catch(()=>({}));
+      if(error&&request===previewRequest)error.textContent=reason.message||reason.error||'Prenos ni uspel.';
+      return;
+    }
     const blob=await response.blob();
+    if(request!==previewRequest||current!==api.document()?.obracun)return;
     const url=URL.createObjectURL(blob);
     if(kind==='preview'){
       const frame=document.getElementById('obracunEditorFrame');
+      previewUrl=url;
       if(frame){frame.hidden=false; frame.src=url;}
       status('Predogled je pripravljen.');
       return;
@@ -213,6 +240,7 @@
   }
   function bind(next){
     api=next;
+    for(const id of ['settleFrom','settleTo'])document.getElementById(id)?.addEventListener('input',clearPreview);
     const button=document.getElementById('obracunEditorSave');
     [['obracunEditorPreview','preview'],['obracunEditorPdf','pdf'],['obracunEditorExcel','excel']].forEach(([id,kind])=>{
       const node=document.getElementById(id);
@@ -256,5 +284,5 @@
       }catch(failure){if(error) error.textContent=failure.message||'Shranjevanje ni uspelo.';}
     });
   }
-  window.HTObracunEditor={render, read, preview, bind, modes:MODES};
+  window.HTObracunEditor={render, read, preview, bind, clearPreview, modes:MODES};
 })();

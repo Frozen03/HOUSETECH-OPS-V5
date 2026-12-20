@@ -32,9 +32,15 @@ function closingSummary(record, stats) {
   if (visible(record, 'spread')) parts.push('Marža ' + money(stats.margin));
   return parts.join(' · ');
 }
+function workedHours(row) {
+  return /^(h|ur|ura|ure)$/i.test(row.uom||'h')?Number(row.hours||0):0;
+}
+function unitMoney(value) {
+  return new Intl.NumberFormat('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:4}).format(value)+' EUR';
+}
 function figures(record) {
   const totals = record.totals || {};
-  const hours = round((record.hours || []).reduce((sum, row) => sum + Number(row.hours || 0), 0));
+  const hours = round((record.hours || []).reduce((sum, row) => sum + workedHours(row), 0));
   const purchase = round(totals.purchaseTotal || 0);
   const sale = round(totals.saleTotal || 0);
   const margin = round(totals.margin || 0);
@@ -50,12 +56,12 @@ function peopleRows(record) {
   (record.fixedPayments || []).forEach(row => push(row.person));
   const rows = names.map(name => {
     const hours = (record.hours || []).filter(row => String(row.person || 'Brez osebe') === name);
-    const worked = round(hours.reduce((sum, row) => sum + Number(row.hours || 0), 0));
+    const worked = round(hours.reduce((sum, row) => sum + workedHours(row), 0));
     const sale = round(hours.reduce((sum, row) => sum + Number(row.saleTotal || 0), 0));
     const purchase = round(hours.reduce((sum, row) => sum + Number(row.purchaseTotal || 0), 0));
     const extras = round((record.additions || []).filter(row => String(row.person || 'Brez osebe') === name).reduce((sum, row) => sum + (row.kind === 'odbitek' ? -Number(row.amount) : Number(row.amount)), 0));
     const fixed = round((record.fixedPayments || []).filter(row => String(row.person || 'Brez osebe') === name).reduce((sum, row) => sum + Number(row.amount || 0), 0));
-    return {name, hours: worked, rate: worked ? round(sale / worked) : 0, purchase, sale, extras, fixed, total: round(sale + extras + fixed)};
+    return {name, hours: worked, rate: worked && hours.every(r=>workedHours(r)===Number(r.hours)) ? round(sale / worked) : null, purchase, sale, extras, fixed, total: round(sale + extras + fixed)};
   });
   if ((record.materials || []).length) {
     const sale = round(record.materials.reduce((sum, row) => sum + Number(row.saleTotal || 0), 0));
@@ -116,10 +122,11 @@ function draw(record, company, reserve) {
   if (visible(record, 'prices')) cards.push(['Prodajni znesek', money(stats.sale)]);
   cards.push(['Skupaj', money(stats.grand)]);
   cards.forEach(([label, value], index) => {
-    const x = 12 + index * 71;
+    const cardWidth=(width-24-(cards.length-1)*4)/cards.length;
+    const x = 12 + index * (cardWidth+4);
     const last = label === 'Skupaj';
     doc.setFillColor(...(last ? navy : [239, 246, 245]));
-    doc.roundedRect(x, 46, 67, 22, 1.5, 1.5, 'F');
+    doc.roundedRect(x, 46, cardWidth, 22, 1.5, 1.5, 'F');
     doc.setFontSize(8);
     doc.setTextColor(...(last ? [255, 255, 255] : muted));
     doc.text(label, x + 3, 54);
@@ -133,6 +140,7 @@ function draw(record, company, reserve) {
   let y = 82;
   const margin = {top: 18, bottom: 16 + reserve, left: 12, right: 12};
   function table(title, head, body, columnStyles) {
+    if(y+25>height-margin.bottom){doc.addPage();header();y=24;}
     doc.setFont('Report', 'normal');
     doc.setFontSize(11);
     doc.setTextColor(...teal);
@@ -154,23 +162,23 @@ function draw(record, company, reserve) {
   }
   const people = peopleRows(record);
   if (people.length) {
-    const body = people.map(row => [row.name, qty(row.hours), money(row.rate), money(row.sale), money(row.total)]);
+    const body = people.map(row => [row.name, qty(row.hours), row.rate==null?'—':money(row.rate), money(row.sale), money(row.total)]);
     body.push(['Skupaj', qty(round(people.reduce((sum, row) => sum + row.hours, 0))), '', money(round(people.reduce((sum, row) => sum + row.sale, 0))), money(round(people.reduce((sum, row) => sum + row.total, 0)))]);
     table('Povzetek po osebah', ['Oseba', 'Ure', 'Prodajna postavka', 'Prodaja dela', 'Skupaj'], body, {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}});
   }
   if ((record.groups || []).length) table('Grupiranje', ['Skupina', 'Ure', 'Prodaja', 'Dodatki', 'Fiksno', 'Skupaj'], record.groups.map(row => [row.key, qty(row.hours), money(row.sale), money(row.additions), money(row.fixed), money(row.total)]), {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}, 5: {halign: 'right'}});
   if (visible(record, 'hours')) {
-    const head = ['Datum', 'Oseba', 'Projekt / objekt', 'Opis dela', 'Ure'];
+    const head = ['Datum', 'Oseba', 'Projekt / objekt', 'Opis dela', 'Količina'];
     const purchase = visible(record, 'cost');
     const prices = visible(record, 'prices');
     if (purchase) head.push('Nabavna cena', 'Nabava');
     if (prices) head.push('Prodajna cena', 'Prodaja');
     table('Popis opravljenega dela', head, (record.hours || []).map(row => {
-      const cells = [row.date, row.person, [row.project, row.site].filter(Boolean).join(' / '), row.description, qty(row.hours)];
-      if (purchase) cells.push(money(row.purchaseUnit), money(row.purchaseTotal));
-      if (prices) cells.push(money(row.saleUnit), money(row.saleTotal));
+      const cells = [row.date, row.person, [row.project, row.site].filter(Boolean).join(' / '), row.description, qty(row.hours)+' '+(row.uom||'h')];
+      if (purchase) cells.push(unitMoney(row.purchaseUnit), money(row.purchaseTotal));
+      if (prices) cells.push(unitMoney(row.saleUnit), money(row.saleTotal));
       return cells;
-    }), {});
+    }), {0:{cellWidth:23},1:{cellWidth:26},2:{cellWidth:39},4:{cellWidth:24,halign:'right'},...Object.fromEntries(head.slice(5).map((_,i)=>[i+5,{cellWidth:27,halign:'right'}]))});
   }
   if (visible(record, 'materials') && (record.materials || []).length) {
     const head = ['Material', 'Količina', 'Enota'];
@@ -180,10 +188,10 @@ function draw(record, company, reserve) {
     if (prices) head.push('Prodajna cena', 'Prodaja');
     table('Material', head, record.materials.map(row => {
       const cells = [row.description, qty(row.qty), row.uom];
-      if (purchase) cells.push(money(row.purchaseUnit), money(row.purchaseTotal));
-      if (prices) cells.push(money(row.saleUnit), money(row.saleTotal));
+      if (purchase) cells.push(unitMoney(row.purchaseUnit), money(row.purchaseTotal));
+      if (prices) cells.push(unitMoney(row.saleUnit), money(row.saleTotal));
       return cells;
-    }), {});
+    }), {1:{cellWidth:25,halign:'right'},2:{cellWidth:18},...Object.fromEntries(head.slice(3).map((_,i)=>[i+3,{cellWidth:31,halign:'right'}]))});
   }
   const adjustments = [
     ...(record.additions || []).map(row => [row.person, row.kind === 'odbitek' ? 'Odbitek' : 'Dodatek', row.description, money(row.kind === 'odbitek' ? -row.amount : row.amount)]),
@@ -191,17 +199,19 @@ function draw(record, company, reserve) {
   ];
   if (adjustments.length) table('Fiksna plačila, dodatki in odbitki', ['Oseba', 'Vrsta', 'Opis', 'Znesek'], adjustments, {3: {halign: 'right'}});
   const summary = closingSummary(record, stats);
-  const noteLines = visible(record, 'notes') ? doc.splitTextToSize(String(record.notes || ''), 270) : [];
-  const block = ['Opombe', summary, ...noteLines];
+  doc.setFont('Report','normal');
+  doc.setFontSize(8);
+  const noteLines = visible(record, 'notes') && record.notes ? doc.splitTextToSize(String(record.notes), 270) : [];
+  const block = [...(summary?[summary]:[]), ...(noteLines.length?['Opombe',...noteLines]:[])];
   const noteHeight = block.length * 4 + 2;
-  const fits = y + noteHeight <= footerY - 6;
+  const fits = y + noteHeight <= 193;
   if (fits) {
     doc.setFont('Report', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...muted);
     block.forEach(lineText => { doc.text(lineText, 12, y); y += 4; });
   }
-  return {doc, fits, noteHeight};
+  return {doc, fits, noteHeight, header, noteLines, y};
 }
 function paintFooters(doc, company, record) {
   const who = issuer(record, company);
@@ -222,23 +232,26 @@ function paintFooters(doc, company, record) {
 function create(record, company) {
   const source = record && typeof record === 'object' ? record : {};
   const first = draw(source, company, 0);
-  const chosen = first.fits ? first : draw(source, company, first.noteHeight + 6);
+  // Keep the last table row and short notes together. Multi-page notes repeat context.
+  const chosen = first.fits||first.noteHeight>65 ? first : draw(source, company, first.noteHeight + 10);
   if (!chosen.fits) {
-    const doc = chosen.doc;
-    const stats = figures(source);
-    const summary = closingSummary(source, stats);
-    doc.addPage();
-    doc.setFont('Report', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(...muted);
-    doc.text(summary, 12, 22);
-    const lines = doc.splitTextToSize(String(source.notes || ''), 270);
-    let y = 28;
-    ['Opombe', ...lines].forEach(lineText => {
-      if (y > footerY - 8) { doc.addPage(); doc.text(summary, 12, 22); y = 28; }
-      doc.text(lineText, 12, y);
-      y += 4;
-    });
+    const {doc,header,noteLines}=chosen;
+    const summary=closingSummary(source,figures(source));
+    let y=chosen.y;
+    function nextPage(){
+      doc.addPage();header();y=23;
+      doc.setFontSize(11);doc.setTextColor(...teal);
+      doc.text('Obračun · '+source.periodFrom+' – '+source.periodTo,12,y);y+=7;
+      doc.setFontSize(8);doc.setTextColor(...muted);
+      if(summary){doc.text(summary,12,y);y+=6;}
+    }
+    if(y>178)nextPage();
+    else if(summary){doc.text(summary,12,y);y+=6;}
+    if(noteLines.length){doc.text('Opombe',12,y);y+=4;}
+    for(const text of noteLines){
+      if(y>193)nextPage();
+      doc.text(text,12,y);y+=4;
+    }
   }
   paintFooters(chosen.doc, company, source);
   return chosen.doc;

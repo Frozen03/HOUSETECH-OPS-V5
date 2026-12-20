@@ -3957,7 +3957,7 @@ function profileAccess(req,res,next){
 function editorExportAccess(req,res,next){return req.query.profile?profileAccess(req,res,next):financeAccess(req,res,next);}
 function editorCompany(){return {name:finSettings.companyName||'HOUSETECH',address:finSettings.address||'',post:finSettings.post||'',vat:finSettings.companyVat||'',email:finSettings.email||''};}
 async function sendEditorExport(req,res,kind){
-  const stored=settlementEditors.find(row=>row.id===req.params.id);
+  const stored=req.previewDraft||settlementEditors.find(row=>row.id===req.params.id);
   if(!stored)return res.status(404).json({error:'Obračun ne obstaja.'});
   let record=stored;
   if(req.query.profile){try{record=settlementProfiles.project(stored,profileOptions(req));}catch(e){return res.status(e.status||400).json({error:e.message});}}
@@ -3974,6 +3974,13 @@ async function sendEditorExport(req,res,kind){
   res.setHeader('Content-Disposition',obracunPdf.contentDisposition(kind==='preview'?'inline':'attachment',name));
   res.send(Buffer.from(obracunPdf.create(record,company).output('arraybuffer')));
 }
+// Transient PDF. No number, write, archive or journal update.
+app.post('/finance/settlement-editor/preview',authRequired,financeAccess,editorExportAccess,async(req,res)=>{
+  try{
+    req.previewDraft={...settlementEditor.compile(req.body),number:'PREDOGLED'};
+    await sendEditorExport(req,res,'preview');
+  }catch(error){if(!res.headersSent)res.status(400).json({error:error.message});}
+});
 app.get('/finance/settlement-editor/:id/view',authRequired,profileAccess,(req,res)=>{const record=settlementEditors.find(row=>row.id===req.params.id);if(!record)return res.status(404).json({error:'Obračun ne obstaja.'});try{res.json(settlementProfiles.project(record,profileOptions(req)));}catch(e){res.status(e.status||400).json({error:e.message});}});
 app.get('/finance/settlement-editor/:id/preview',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'preview').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Predogled obračuna ni uspel.'});}));
 app.get('/finance/settlement-editor/:id/pdf',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'pdf').catch(()=>{if(!res.headersSent)res.status(500).json({error:'PDF obračuna ni uspel.'});}));
