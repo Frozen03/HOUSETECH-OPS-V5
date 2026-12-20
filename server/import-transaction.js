@@ -25,7 +25,7 @@ function recover(root){
  }
  finish(dir);
 }
-function commit(root,writes,record,rename=fs.renameSync){
+function commit(root,writes,record,rename=fs.renameSync,originals=new Map()){
  if(!writes.size)return;
  const dir=path.join(root,pending),tmp=fs.mkdtempSync(path.join(root,'.inbound-build-'));
  const entries=[];
@@ -35,7 +35,9 @@ function commit(root,writes,record,rename=fs.renameSync){
    if(!/^[\w.-]+\.json$/.test(name))throw Error('Neveljaven cilj uvoza.');
    const existed=fs.existsSync(file);
    if(existed)fs.copyFileSync(file,path.join(tmp,'old-'+name));
-   fs.writeFileSync(path.join(tmp,'new-'+name),JSON.stringify(value),{mode:0o600,flush:true});
+   const source=originals.get(file)??JSON.stringify(value);
+   if(originals.has(file)&&JSON.stringify(JSON.parse(source))!==JSON.stringify(value))throw Error('Kopija ne ustreza podatkom.');
+   fs.writeFileSync(path.join(tmp,'new-'+name),source,{mode:0o600,flush:true});
    entries.push({name,existed});
   }
   fs.writeFileSync(path.join(tmp,'undo'),JSON.stringify(entries),{mode:0o600,flush:true});

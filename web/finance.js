@@ -734,6 +734,17 @@
     return `<details><summary>Zgodovina cen (${rows.length})</summary><small>Povprečna: ${money(prices.reduce((a,b)=>a+b,0)/prices.length)} · Min: ${money(Math.min(...prices))} · Max: ${money(Math.max(...prices))}</small>${rows.map(x=>`<small>${esc(x.date|| (x.at?new Date(x.at).toLocaleDateString('sl-SI'):''))} · ${money(x.price)} · ${esc(x.documentNo||x.sourceFile||'Potrjena sprememba')}</small>`).join('')}</details>`;
   }
   function renderCatalog(){
+    for(const field of ['cleanupFrom','cleanupTo']){
+      const select=$('#'+field);
+      if(!select||select.tagName!=='SELECT')continue;
+      const previous=select.value;
+      select.replaceChildren(new Option('Izberi postavko',''));
+      for(const row of state.catalog?.items||[]){
+        if(row.active===false||row.mappedTo||row.archived||row.archivedAt)continue;
+        select.add(new Option([row.name,row.uom,row.sku||row.model||row.id].filter(Boolean).join(' · '),row.id));
+      }
+      select.value=previous;
+    }
     const query=($('#catalogSearch')?.value||'').trim().toLocaleLowerCase('sl'),matches=x=>[x.name,x.category,x.uom].join(' ').toLocaleLowerCase('sl').includes(query);
     const services=state.services.filter(matches),materials=state.materials.filter(matches);
     $('#catalogCount').textContent=services.length+' storitev · '+materials.length+' materialov';
@@ -1262,20 +1273,50 @@ location.replace('./index.html');
     if(!allowed) return;
     const status=$("#catalogCleanupStatus");
     const report=$("#cleanupReport");
-    let planHash="", backupId="";
-    const mappings=()=>[{fromId:$("#cleanupFrom").value.trim(),toId:$("#cleanupTo").value.trim()}];
-    const show=result=>{
-      if(result.planHash) planHash=result.planHash;
-      if(result.backupId) backupId=result.backupId;
-      const approvals=result.approvals||0;
-      const required=result.required||result.requiredApprovals||0;
-      if(status) status.textContent="Odobritve "+approvals+" / "+required+(backupId?" · kopija "+backupId:"");
-      if(report) report.textContent=result.errors&&result.errors.length?result.errors.join(" "):"Predogled: "+((result.mappings||[]).length)+" preslikav. Zgodovinske količine ostanejo. Brisanje: 0.";
-    };
-    $("#cleanupPreview").onclick=()=>fetchJSON("/finance/catalog/cleanup/preview",{method:"POST",body:{mappings:mappings()}}).then(show).catch(error=>toast(error.message,true));
-    $("#cleanupApprove").onclick=()=>fetchJSON("/finance/catalog/cleanup/approve",{method:"POST",body:{mappings:mappings(),planHash}}).then(show).catch(error=>toast(error.message,true));
-    $("#cleanupApply").onclick=()=>fetchJSON("/finance/catalog/cleanup/apply",{method:"POST",body:{mappings:mappings(),planHash}}).then(result=>{if(result.backupId)backupId=result.backupId;if(status)status.textContent="Odobritve izvedene · kopija "+backupId;if(report)report.textContent="Katalog je preslikan. Zgodovinske količine so ohranjene. Brisanje: 0.";}).catch(error=>toast(error.message,true));
-    $("#cleanupRollback").onclick=()=>backupId?fetchJSON("/finance/catalog/cleanup/rollback",{method:"POST",body:{backupId}}).then(()=>{if(report)report.textContent="Katalog je povrnjen iz kopije "+backupId;}).catch(error=>toast(error.message,true)):toast("Najprej izvedi čiščenje.",true);
+    let planHash='',backupId='',version=0;
+    const approve=$('#cleanupApprove'),apply=$('#cleanupApply'),undo=$('#cleanupRollback');
+    function reset(){
+      version++;planHash='';apply.disabled=approve.disabled=true;
+      report.textContent='Za pregled izberi izvorno in ciljno postavko.';
+    }
+    function latest(id){
+      backupId=id||'';undo.disabled=!backupId;
+      undo.title=backupId?'Povrni kopijo '+backupId:'Brez preverjene kopije';
+    }
+    reset();latest();
+    $('#cleanupFrom').onchange=$('#cleanupTo').onchange=reset;
+    const route='/finance/catalog/cleanup/';
+    fetchJSON(route+'latest').then(r=>{if(!backupId)latest(r.backupId);}).catch(()=>{});
+    async function run(action){
+      const mappings=[{fromId:$('#cleanupFrom').value,toId:$('#cleanupTo').value}];
+      if(action==='rollback'&&!confirm('Povrnem kopijo '+backupId+'?'))return;
+      if(action==='apply'&&!confirm('Izvedem pregledano preslikavo in ustvarim varnostno kopijo?'))return;
+      const request=++version;
+      const button=$('#cleanup'+action[0].toUpperCase()+action.slice(1));
+      button.disabled=true;
+      try{
+        const result=await fetchJSON(route+action,{method:'POST',body:{mappings,planHash,backupId}});
+        if(action==='apply'||action==='rollback'){
+          reset();latest(result.backupId&&action==='apply'?result.backupId:'');
+          status.textContent=(action==='apply'?'Preslikava izvedena · kopija ':'Katalog povrnjen iz kopije ')+result.backupId;
+          await loadAll();return;
+        }
+        if(request!==version)return;
+        const count=result.approvals||0,required=result.required||result.requiredApprovals;
+        if(action==='preview'){
+          planHash=result.canApply?result.planHash:'';
+          const p=result.mappings[0],q=result.preservedQuantities[0];
+          report.textContent=result.errors.length?result.errors.join(' '):
+            p.fromName+' → '+p.toName+' · Prenos '+p.historicalQty+' · Skupaj '+q.historicalQty+
+            ' · Spremenjeni osnutki '+result.affectedDrafts.length+' · Nespremenjeni izdani in arhivirani dokumenti '+result.issuedUntouched+' · Izbrisov 0';
+        }
+        status.textContent='Odobritve '+count+' / '+required;
+        approve.disabled=!planHash||action==='approve'||count>=required;
+        apply.disabled=!planHash||count<required;
+      }catch(error){if(request===version){reset();status.textContent=error.message;}toast(error.message,true);}
+      finally{if(action==='preview'||action==='rollback')button.disabled=action==='rollback'&&!backupId;}
+    }
+    for(const action of ['Preview','Approve','Apply','Rollback'])$('#cleanup'+action).onclick=()=>run(action.toLowerCase());
   }
 
   async function init(){

@@ -160,3 +160,20 @@ test('FIN-CLEAN cleanup controls stay on textContent',()=>{
   assert.match(html,/id="authGate"/);
   assert.match(html,/id="twofaGate"/);
 });
+
+test('FIN-CLEAN stale review, inactive source and post-merge edits cannot be overwritten',()=>{
+ const clean=require('../server/finance-catalog-clean'),users={owner:{roles:['Owner']}},store=clean.emptyStore();
+ const mappings=[{fromId:'a',toId:'b'}];
+ const catalog={items:['a','b'].map(id=>({id,name:'Kabel',materialId:id,uom:'m',kind:'MATERIAL'}))};
+ const base={catalog,materials:[{id:'a',qty:5},{id:'b',qty:2}],docs:[],mappings,users};
+ const hash=clean.preview(base).planHash;
+ assert.ok(clean.approve(store,users,'owner',mappings,hash,catalog,base).ok);
+ assert.equal(clean.apply(store,{...base,docs:[{id:'new'}]},users,'owner',mappings,hash).status,409);
+ assert.equal(clean.apply(store,{...base,materials:[]},users,'owner',mappings,hash).status,409);
+ const next=clean.apply(store,{...base,catalogText:JSON.stringify(catalog),materialsText:JSON.stringify(base.materials),docsText:'[]'},users,'owner',mappings,hash);
+ assert.equal(next.materials[1].qty,7);
+ assert.equal(clean.preview({...next,mappings,users}).canApply,false);
+ assert.equal(clean.rollback(store,users,'owner',next.backup,{...next,docs:[{id:'new'}]}).status,409);
+ assert.equal(clean.rollback(store,users,'owner',next.backup,next).ok,true);
+ assert.equal(clean.rollback(store,users,'owner',next.backup,next).status,409);
+});

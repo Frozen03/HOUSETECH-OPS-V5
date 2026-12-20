@@ -39,3 +39,9 @@ Preverjeno z `node --test tests/{fin-f3-advances,finance-advance-paid-date,fin-f
 `server/bank-duplicates.js` in `server/server.js` preverita uvoz ob predogledu in potrditvi. Enak bančni ID na istem računu se preskoči. Če ID manjka, je ob enakem datumu, smeri, računu, partnerju, sklicu, znesku, valuti in zaporedju možna ročna potrditev ločenega plačila v `web/finance.js` in `Finance.html`. Brez primerljivih dokazov sistem ne združuje po znesku. `server/bank-match.js` uporabi tudi samodejni sklic doma izdanega računa.
 
 `node --test tests/{fin-f5-bank,bank-*,payroll-archive-sales-bank,f-intelligence,finance-quick-workflows}.test.cjs` 27/27 in `scripts/audit-sandbox.cjs` FIN-F5 1/1. Ponovni uvoz, manjkajoč ID, ročna potrditev in različna ID-ja. Stanja še naprej temeljijo na izpisku.
+
+## FIN-CLEAN · Čiščenje kataloga
+
+V `web/Finance.html` in `web/finance.js` izbira po imenu in enoti nadomesti prepisovanje ID. Predogled navede količino, število osnutkov in nedotaknjenih izdanih zapisov. `server/finance-catalog-clean.js` in `server/server.js` zaznata zastarele odobritve in zavrneta ponovni prenos. Povrnitev zadnje kopije po osvežitvi zahteva nespremenjen katalog, zalogo in dokumente. Stare kopije brez dokazljivega stanja zahtevajo ročni pregled. `server/import-transaction.js` omogoča skupno obnovo izvirne vsebine. Dnevniki niso cilj zapisovanja.
+
+`node --test tests/{fin-clean,kb-03-context,f-import,alternative-catalog-selection,catalog-review-core}.test.cjs` 25/25, `scripts/audit-sandbox.cjs` FIN-CLEAN 1/1. Uveljavitev, ohranitev izdanih dokumentov in povrnitev so preverjene samo na začasnih testnih podatkih.

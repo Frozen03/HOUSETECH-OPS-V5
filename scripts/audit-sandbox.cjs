@@ -740,3 +740,20 @@ test('SKY • first visible frame uses the current local evening on all three pa
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await page.evaluate(()=>{window.houseDayTheme(new Date('2026-12-20T18:45:00Z'));return getComputedStyle(document.body).transitionDuration;}),'0s');
 });
+
+test('FIN-CLEAN • named source, destination and preview invalidation without applying',async t=>{
+  const api=await session(t,'owner');
+  const labels=['Vzorec preslikave A','Vzorec preslikave B'];
+  const r=await api.post('/finance/v5/catalog/apply',{data:{confirmed:true,items:labels.map(name=>({name,uom:'kos',kind:'MATERIAL',selected:true,proposedPrice:20}))}});
+  assert.equal(r.status(),200);
+  const page=await newPage(t);await login(page,'owner');await finance(page);await page.click('button[data-view=catalog]');
+  for(const [i,field] of ['From','To'].entries()){
+    const option=page.locator('#cleanup'+field+' option').filter({hasText:labels[i]}).first();
+    await page.selectOption('#cleanup'+field,await option.getAttribute('value'));
+  }
+  await page.click('#cleanupPreview');
+  await page.locator('#cleanupReport').filter({hasText:'Izbrisov 0'}).waitFor();
+  assert.ok(await page.isEnabled('#cleanupApprove'));
+  await page.selectOption('#cleanupTo','');
+  assert.ok(await page.isDisabled('#cleanupApprove'));assert.ok(await page.isDisabled('#cleanupApply'));
+});
