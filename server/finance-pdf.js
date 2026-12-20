@@ -488,7 +488,7 @@ async function classicDocumentPdf(record, fallbackFont){
     y=doc.lastAutoTable.finalY+6;
     if(swapQuotes.note) y=writeWrapped(doc, fontName, swapQuotes.note, 16.6, y, 175, 'normal')+3;
   }
-  const map={iban:settings.iban||'', email:settings.email||'', days:String(settings.paymentDays||record.paymentDays||8), latePercent:String(pdfSetting(settings,'pdfLatePercent')), rate:String((vatRows[0]&&vatRows[0].rate)||settings.defaultVat||22), web:settings.website||''};
+  const map={iban:settings.iban||'', email:settings.email||'', dueDate:shortDate(record.dueDate), days:String(record.paymentDays??settings.paymentDays??8), latePercent:String(pdfSetting(settings,'pdfLatePercent')), rate:String((vatRows[0]&&vatRows[0].rate)||settings.defaultVat||22), web:settings.website||''};
   if(upn.qr&&y>219){doc.addPage();y=16;}
   const paymentLine='Nakazilo na TRR: '+(settings.iban||'')+' .'+(upn.reference?' Sklic: '+upn.reference:'');
   if(record.type!=='credit')y=writeWrapped(doc, fontName, paymentLine, 17.2, y, upn.qr?132:175, 'normal');
@@ -536,7 +536,11 @@ async function classicDocumentPdf(record, fallbackFont){
     if(request?.percent)note=String(note).replace(/(Pogoj za rezervacijo naročila je )100\s*%/i,(_,prefix)=>prefix+percent+' %');
     y=writeWrapped(doc,fontName,fillTemplate(note,{...map,advancePercent:percent}),17.2,y,175,'bold')+1;
   }
-  if(type==='invoice') y=writeWrapped(doc, fontName, approvedPaymentTerm(fillTemplate(pdfSetting(settings,'pdfPaymentTerm'), map)), 17.2, y, 175, 'normal')+1;
+  if(type==='invoice'){
+    const term=pdfSetting(settings,'pdfPaymentTerm');
+    const note=record.dueDate&&term===pdfDefaults.pdfPaymentTerm?'Rok plačila je {dueDate}.':term;
+    y=writeWrapped(doc,fontName,approvedPaymentTerm(fillTemplate(note,map)),17.2,y,175,'normal')+1;
+  }
   if(record.notes) y=writeWrapped(doc, fontName, record.notes, 17.2, y, 175, 'normal')+1;
   y=Math.max(y, qrBottom+4);
   const questions=fillTemplate(pdfSetting(settings,'pdfQuestions'), map);

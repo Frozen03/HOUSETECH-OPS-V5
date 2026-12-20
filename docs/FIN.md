@@ -15,3 +15,9 @@ Pregled virov 20. 12. 2026 zajema [ZDDV-1, 33., 41., 76.a in 82. člen](https://
 Na novem predračunu ali ob izrecnem urejanju se znesek in sklic shranita ob izdaji. Privzeti sklic predračuna dobi pripono -1, avans ima -2. Ročni sklic ostane. Polje Predplačilo je neobvezno. Pri 122 EUR in 30 % je na QR 36,60 EUR, brez vnosa 122 EUR. Predogled osnutka bere trenutni obrazec, izdani dokument odpre shranjeni PDF. Dolge tabele prestavijo celo vrstico, kadar se ta lahko prikaže na naslednji strani.
 
 `node --test tests/{fin-f1-pdf-qr,upn-qr,finance-calc,fin-f3-advances,finance-numbering,legal-snapshot,fin-f4-docflow}.test.cjs` je uspel 63/63 in Chromium FIN-F1 1/1. Z neodvisnim čitalnikom ZXing-C++ 3.2.2 smo pri trikratni povečavi izrisa PyMuPDF prebrali tri PDF s po 50 postavkami in tremi stranmi. Transakcij ni bilo. Preverjeni so bili zneski 122 / 36,60 / 122 EUR, TRR in trije različni sklici. Poljubna lastna besedila o rezervaciji naročila zahtevajo pregled uporabnika.
+
+## FIN-F2 · Roki, polja in osnutek
+
+Rok uporablja koledarske dni, tudi nič. Ročno nastavljen datum ima prednost. Privzeti PDF pokaže datum zapadlosti. Napačen datum, neveljaven razpon storitve, prazen znesek in neveljaven odstotek zahtevajo popravek. Predplačilo se zaokroži na cent z decimalnim izračunom. Gumb za osnutek pri novem dokumentu ohrani osnutek tudi po ročni izbiri stanja Izdano. Shranjeni izdani dokumenti ostanejo zaščiteni.
+
+`node --test tests/{fin-f2-fields-validation,fin-f0-tax-integration,fin-f1-pdf-qr,fin-f4-docflow,finance-calc,finance-numbering,finance-advance-paid-date,fin-f3-advances,legal-document-check}.test.cjs` je uspel 70/70. Chromium FIN-F2 je uspešno preveril nič dni, prehod v naslednje leto, ročni rok in nepopoln osnutek brez številke.

@@ -117,6 +117,10 @@ test('FIN-F2 the server issues a complete document and returns 400 until require
     [invoice({customer:{id:'c1',name:'',address:'Cesta 1'}}),'Manjka naziv stranke.'],
     [invoice({customer:{id:'c1',name:'Kupec',address:''}}),'Manjka naslov stranke.'],
     [invoice({customer:{id:'c1',name:'Kupec',address:'Cesta 1',vatId:''},taxProfile:{...profile,recipientStatus:'regular-si'}}),'davčna številka stranke'],
+    [invoice({dueDate:'2026-02-31'}),'Manjka rok plačila'],
+    [invoice({paymentDays:1.5}),'celo število dni'],
+    [invoice({paymentDays:-1}),'celo število dni'],
+    [invoice({serviceRangeOn:true,serviceRange:{to:'2026-10-31'}}),'končni datum'],
     [invoice({dueDate:'2026-10-01'}),'pred datumom izdaje'],
     [invoice({dueDate:''}),'Manjka rok plačila.'],
     [invoice({serviceDate:''}),'datum opravljene storitve'],
@@ -166,4 +170,15 @@ test('FIN-F2 the server issues a complete document and returns 400 until require
     assert.equal(again.status,200,JSON.stringify(again.data));
     assert.equal(again.data.find(doc=>doc.id===id).paidDate,today(),'issued tax point stays immutable');
   }
+});
+
+test('FIN-F2 real calendar dates, zero days, crossed year and exact half cents',()=>{
+  assert.equal(calc.dueDateFrom('2026-02-29',0),'');
+  assert.equal(calc.dueDateFrom('2028-02-28',1),'2028-02-29');
+  assert.equal(calc.dueDateFrom('2026-12-31','0'),'2026-12-31');
+  assert.equal(calc.dueDateFrom('2026-12-31','1'),'2027-01-01');
+  for(const days of [-1,1.2,'',null,1e15,true])assert.equal(calc.dueDateFrom('2026-01-01',days),'');
+  assert.equal(calc.advanceShare(2.01,50),1.01);
+  assert.throws(()=>calc.validAdvancePercent(true));
+  assert.ok(calc.issueFieldErrors(invoice({items:[{...line,price:'  '}]})).some(e=>e.includes('ceno')));
 });

@@ -29,7 +29,9 @@
   const currentYear = () => Number(today().slice(0,4));
   const addDays = (iso, days) => {
     const d = new Date((iso || today()) + "T12:00:00");
+    if(!Number.isSafeInteger(Number(days))||Number(days)<0)return "";
     d.setDate(d.getDate() + Number(days || 0));
+    if(!Number.isFinite(d.getTime())||d.getFullYear()>9999)return "";
     return d.toISOString().slice(0,10);
   };
   const toNum = (v) => {
@@ -219,7 +221,7 @@
       logoDataUrl:"",
       pdfEstimateNote:"Predračun temelji na oceni stroškov materiala in dela, pripravljenih na podlagi trenutnih informacij o projektu. Končni obračun bo narejen na podlagi dejansko opravljenega obsega dela, dejanske porabe materiala in veljavnih cen v času izvedbe. V primeru večjih odstopanj v obsegu dela ali ceni materiala bo stranka o tem predhodno obveščena. Predračun velja kot okvirni dokument in ne predstavlja končne obveznosti.",
       pdfReservationNote:"Pogoj za rezervacijo naročila je 100% nakazilo na naš poslovni/trr račun TRR: {iban}, zagotavljamo, da bomo ta denar namenili za zagon del in nakup materiala. Prosimo, da nam posredujete potrdilo o izvršenem plačilu.",
-      pdfPaymentTerm:"Rok plačila skupnega zneska v {days} delovnih dni.",
+      pdfPaymentTerm:"Rok plačila je {dueDate}.",
       pdfLatePercent:0,
       pdfQuestions:"Če imate kakršna koli vprašanja glede tega računa, se obrnite na\n({email})",
       pdfVatStandard:"DDV obračunan po splošni stopnji v skladu s 41. členom ZDDV-1.",
@@ -369,7 +371,7 @@
   }
 
   function emptyDoc(){
-    const payDays = toNum(state.settings.paymentDays || 8);
+    const payDays = toNum(state.settings.paymentDays ?? 8);
     return {
       id:null, type:"", preparationMode:"auto", status:"Osnutek", no:"", date:today(), dueDate:addDays(today(), payDays),
       serviceDate:today(), serviceRange:{ from:today(), to:"" }, vatConfirmed:false, advancesConfirmed:false, issuePlace:"Kamnik", payMethod:state.settings.payMethod || "TRR",
@@ -516,6 +518,9 @@
     const original=state.docs.find(x=>x.id===d.id);
     if(window.HTFinanceLegal&&HTFinanceLegal.isImmutable(original))return toast("Izdan ali arhiviran dokument je nespremenljiv. Uporabi dobropis ali drug popravek.",true);
     if(original&&officialStatus(original.status)&&["invoice","credit","advance"].includes(original.type))return toast("Izdanega davčnega dokumenta ni mogoče prepisati. Uporabi ustrezen popravek ali dobropis.",true);
+    if(!issue&&!officialStatus(original?.status||"Osnutek")){
+      d.status="Osnutek";d.no="";$("#docStatus").value=d.status;$("#docNo").value="";
+    }
     if(issue && d.status === "Osnutek") d.status = d.type==="advance"?"Plačano":"Izdano";
     if(issue || officialStatus(d.status)) d = await ensureNumberIfNeeded(d);
     formDoc = d;
@@ -571,7 +576,7 @@
     if(!d) return;
     if(d.importedOriginal){openEntity('Uvoženi izvirni dokument',[{id:'imNo',label:'Številka',value:d.no},{id:'imCustomer',label:'Stranka',value:d.customer?.name},{id:'imDate',label:'Datum',value:displayDate(d.date)},{id:'imTotal',label:'Skupaj',value:money(d.totals?.gross)},{id:'imLines',label:'Potrjene postavke',type:'textarea',wide:true,value:(d.items||[]).map(i=>i.desc+' · '+i.qty+' '+i.uom+' × '+money(i.price)+' · DDV '+i.vat+' %').join('\n')}],async()=>{});$('#entityBody').querySelectorAll('input,textarea').forEach(el=>el.readOnly=true);$('#entitySave').textContent='Zapri';return;}
     editingDocId = d.id;
-    formDoc = { ...emptyDoc(), ...d, type:normalizeType(d.type), dueDateManual:d.dueDateManual===true||!!d.dueDate };
+    formDoc = { ...emptyDoc(), ...d, type:normalizeType(d.type), dueDateManual:d.dueDateManual??!!d.dueDate };
     state.items = Array.isArray(d.items) ? d.items.map(x=>({ id:uid(), ...x })) : [];
     switchView("builder");
     renderBuilder();
@@ -768,7 +773,7 @@
     $("#setEmail").value = state.settings.email || "";
     $("#setPhone").value = state.settings.phone || "";
     $("#setWebsite").value = state.settings.website || "";
-    $("#setPaymentDays").value = toNum(state.settings.paymentDays || 8);
+    $("#setPaymentDays").value = toNum(state.settings.paymentDays ?? 8);
     if($("#setAdvancePercent"))$("#setAdvancePercent").value = toNum(state.settings.defaultAdvancePercent ?? 30);
     $("#setDefaultVat").value = String(state.settings.defaultVat || 22);
     $("#setVatText").value = state.settings.vatText || "";
@@ -1096,8 +1101,12 @@ location.replace('./index.html');
         return;
       }
       if(id==="serviceDate"&&$("#serviceFrom")) $("#serviceFrom").value=$("#serviceDate").value;
-      if(id==="dueDate") formDoc.dueDateManual=true; if(id==="paymentDays") formDoc.dueDateManual=false;
-      if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if((id==="customerSelect"||id==="docType")&&!(formDoc.type==="advance"&&formDoc.referenceDocId&&id==="customerSelect")){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||(id==="docDate"&&formDoc.dueDateManual!==true))&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=addDays($("#docDate").value, days); }
+      if(id==="dueDate"){
+        formDoc.dueDateManual=true;
+        const span=(Date.parse($("#dueDate").value)-Date.parse($("#docDate").value))/86400000;
+        if(Number.isSafeInteger(span)&&span>=0)$("#paymentDays").value=String(span);
+      } if(id==="paymentDays") formDoc.dueDateManual=false;
+      if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if((id==="customerSelect"||id==="docType")&&!(formDoc.type==="advance"&&formDoc.referenceDocId&&id==="customerSelect")){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||(id==="docDate"&&formDoc.dueDateManual!==true))&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=$("#paymentDays").value===""?"":addDays($("#docDate").value, days); }
       if(id==="vatMode" && ["reverse","zero","exempt"].includes($("#vatMode").value)) state.items.forEach(i=>i.vat=0);
       let next=collectForm();
       if(id==='docType'&&editingDocId&&state.docs.find(d=>d.id===editingDocId)?.type!==next.type){editingDocId=null;next.id=uid();next.no='';next.status='Osnutek';delete next.sourceKey;}

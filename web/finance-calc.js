@@ -165,11 +165,18 @@
     const rows=dedupeAdvanceLines(items).filter(item=>item&&item.type!=='section');
     return issued?issuedDocumentTotals(rows):documentTotals(rows);
   }
-  function isoDate(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);}
+  function isoDate(value){
+    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+    const parsed=new Date(value+'T00:00:00Z');
+    return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
+  }
+  function validTerm(value){
+    return (typeof value==='number'||typeof value==='string'&&/^\d+$/.test(value))&&Number.isSafeInteger(Number(value))&&Number(value)>=0;
+  }
   function hasOwn(obj, key){return !!obj&&Object.prototype.hasOwnProperty.call(obj, key);}
   function validAdvancePercent(value){
     if(value==null||value==='') return null;
-    const pct=Number(value);
+    const pct=typeof value==="number"||typeof value==="string"&&/^\d+(?:\.\d+)?$/.test(value)?Number(value):NaN;
     if(!Number.isFinite(pct)||pct<=0||pct>100) throw new Error('Odstotek avansa mora biti večji od 0 in največ 100.');
     return pct;
   }
@@ -177,18 +184,21 @@
     const pct=validAdvancePercent(percent);
     const base=Number(total);
     if(!Number.isFinite(base)||base<=0) throw new Error('Znesek avansa mora biti pozitivno število.');
-    const amount=Math.round(base*(pct/100)*100)/100;
+    const [n,d]=decimal(base),[p,q]=decimal(pct);
+    const cents=Number((n*p+(d*q)/2n)/(d*q));
+    if(!Number.isSafeInteger(cents))throw Error('Neveljaven znesek avansa.');
+    const amount=cents/100;
     if(!(amount>0)) throw new Error('Znesek avansa mora biti pozitivno število.');
     if(amount-base>0.001) throw new Error('Znesek avansa ne sme preseči podlage.');
     return amount;
   }
   function dueDateFrom(iso, days){
-    const d=new Date(String(iso||'')+'T12:00:00');
-    if(Number.isNaN(d.getTime())||!Number.isFinite(Number(days))) return '';
-    d.setDate(d.getDate()+Number(days));
-    return d.toISOString().slice(0,10);
+    if(!isoDate(iso)||!validTerm(days))return '';
+    const date=new Date(iso+'T00:00:00Z');
+    date.setUTCDate(date.getUTCDate()+Number(days));
+    return Number.isFinite(date.getTime())&&date.getUTCFullYear()<=9999?date.toISOString().slice(0,10):'';
   }
-  function priceMissing(item){return !item||item.price==null||item.price===''||!Number.isFinite(Number(item.price));}
+  function priceMissing(item){return !item||item.price==null||(typeof item.price==='string'&&!item.price.trim())||!['string','number'].includes(typeof item.price)||!Number.isFinite(Number(item.price));}
   function issueFieldErrors(doc, options){
     const strict=!!(options&&options.strict);
     const errors=[];
@@ -207,6 +217,9 @@
     if(!isoDate(doc.date)) errors.push('Manjka datum izdaje.');
     if(type==='invoice'&&(strict||hasOwn(doc,'serviceDate'))&&!isoDate(doc.serviceDate)) errors.push('Na računu manjka datum opravljene storitve.');
     if(type==='advance'&&!isoDate(doc.paidDate)) errors.push('Avansni račun zahteva dejanski datum prejetega plačila, najpozneje na datum izdaje.');
+    if(['invoice','offer','proforma'].includes(type)&&doc.paymentDays!=null&&doc.paymentDays!==''&&!dueDateFrom(doc.date,doc.paymentDays))errors.push('Rok plačila mora biti celo število dni od 0 naprej z veljavnim datumom.');
+    if(type==='invoice'&&doc.serviceRangeOn===true&&(!isoDate(doc.serviceRange?.to)||doc.serviceRange.to<doc.serviceDate))errors.push('Preveri končni datum opravljene storitve.');
+    if(['offer','proforma'].includes(type)&&doc.dueDate&&!isoDate(doc.dueDate))errors.push('Preveri veljavnost dokumenta.');
     if(type==='invoice'&&(strict||hasOwn(doc,'dueDate'))){
       if(!isoDate(doc.dueDate)) errors.push('Manjka rok plačila.');
       else if(isoDate(doc.date)&&doc.dueDate<doc.date) errors.push('Rok plačila ne sme biti pred datumom izdaje.');

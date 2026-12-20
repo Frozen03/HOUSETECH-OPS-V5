@@ -643,3 +643,24 @@ test('FIN-F1 • draft preview uses the latest unsaved price without changing th
   const untouched=(await (await page.request.get('/finance/docs')).json()).find(d=>d.id===doc.id);
   assert.equal(Number(untouched.items.find(i=>i.type!=='section').price),12);
 });
+
+test('FIN-F2 • payment day 0 and manual date are respected, Save draft cannot issue',async t=>{
+  const page=await newPage(t);await login(page,'owner');await finance(page);await newQuote(page);
+  await page.fill('#docDate','2026-12-30');
+  await page.fill('#paymentDays','0');
+  assert.equal(await page.inputValue('#dueDate'),'2026-12-30');
+  await page.fill('#paymentDays','3');
+  assert.equal(await page.inputValue('#dueDate'),'2027-01-02');
+  await page.fill('#dueDate','2027-01-10');
+  assert.equal(await page.inputValue('#paymentDays'),'11');
+  await page.fill('#docDate','2026-12-31');
+  assert.equal(await page.inputValue('#dueDate'),'2027-01-10');
+  await page.locator('#docForm .document-extra summary').first().click();
+  await page.selectOption('#docStatus',{label:'Izdano'});
+  const saved=page.waitForResponse(r=>r.url()===origin+'/finance/docs'&&r.request().method()==='PUT');
+  await page.click('#saveDraftBtn');
+  const res=await saved;
+  assert.equal(res.status(),200);
+  const draft=(await res.json()).at(-1);
+  assert.equal(draft.status,'Osnutek');assert.equal(draft.no,'');assert.equal(draft.dueDate,'2027-01-10');
+});

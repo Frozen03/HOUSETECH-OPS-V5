@@ -3450,6 +3450,8 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
         d.legalSnapshot=old.legalSnapshot;
         if(JSON.stringify(old)===JSON.stringify(d))continue;
         try{d.totals=require('../web/finance-calc').issuedDocumentTotals(d.items);}catch(e){return res.status(400).json({error:e.message});}
+        const fieldErrors=require('../web/finance-calc').issueFieldErrors(d);
+        if(fieldErrors.length)return res.status(400).json({error:fieldErrors[0],fields:fieldErrors});
         try{financePdfLib.prepareProforma(d);}catch(e){return res.status(400).json({error:e.message});}
         const check=documentCheck.checkDocument(d,{purpose:'finance-issue'});
         if(!check.canIssue)return res.status(400).json({error:'LEGAL_BLOCKED',documentCheck:check});
@@ -3592,6 +3594,11 @@ app.put("/finance/settings", authRequired, financeAccess, (req,res,next)=>withFi
   const body=req.body;
   const plain=!!body&&typeof body==="object"&&!Array.isArray(body);
   if(!plain)return res.status(400).json({error:'INVALID_FINANCE_SETTINGS'});
+  const calc=require('../web/finance-calc');
+  if(body.paymentDays!=null&&!calc.dueDateFrom('2026-01-01',body.paymentDays))return res.status(400).json({error:'Preveri število dni za plačilo.'});
+  if(body.defaultAdvancePercent!=null&&body.defaultAdvancePercent!==''){
+    try{calc.validAdvancePercent(body.defaultAdvancePercent);}catch(e){return res.status(400).json({error:e.message});}
+  }
   if(documentCheck.monthlyCharge(body.pdfPaymentTerm)||Number(body.pdfLatePercent||0)!==0)return res.status(400).json({error:'Odstrani mesečni pribitek iz plačilnih pogojev.'});
   if(payrollSettings.payrollPayloadDiffers(body, finSettings&&finSettings.payroll))return res.status(403).json({error:'PAYROLL_SETTINGS_FORBIDDEN'});
   const preserved=finSettings&&finSettings.payroll;
