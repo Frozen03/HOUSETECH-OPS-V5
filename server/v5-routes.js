@@ -180,7 +180,7 @@ module.exports=function installV5(app,c){
   if(pzi){
    knowledge.assertOwner(pzi);
    const proposal=intelligence.analyze('pzi-plan',{},analysisScope({pziItems:pzi.items}));
-   items=proposal.result.items.map((i,index)=>({...i,sourceLine:index+1,sourcePziId:pzi.id,sourcePziLineId:pzi.items[index].id,source:'Načrtovani popis PZI: '+pzi.name}));
+   items=proposal.result.items.map((i,index)=>({...i,sourceText:pzi.items[index].sourceText||i.description,sourceLine:pzi.items[index].sourceLine||index+1,sourcePziId:pzi.id,sourcePziLineId:pzi.items[index].id,source:'Načrtovani popis PZI: '+pzi.name}));
    analysis=proposal.analysis;planQuestions=proposal.result.questions;
   }
   else{
@@ -304,16 +304,21 @@ module.exports=function installV5(app,c){
     else throw Error('Podprta sta PDF z besedilom in TXT.');
     if(!text.trim())throw Error('PDF nima berljivega besedila. Prilepi popis ali uporabi fotografijo besedilnega popisa.');
     if(text.length>100000)throw Error('Popis je predolg. Razdeli ga na manjše dele.');
-    res.set('Cache-Control','no-store').json({text});
-   }catch(e){res.status(400).json({error:e.message});}finally{pziReadBusy=false;}
+    res.set('Cache-Control','no-store').json({text,analysis:intelligence.proposal('pzi-read',ext==='.pdf'?'pdf-text':'text-file')});
+   }catch(e){res.status(400).json(intelligence.failure(e));}finally{pziReadBusy=false;}
   });
  });
  router.post('/pzi',wrap(async(req,res)=>{
   if(!c.projects().some(p=>p.id===req.body.projectId))throw new Error('Izberi projekt.');
   const items=core.cleanItems(req.body.items||[]);if(!items.length)throw new Error('Dodaj popis PZI.');
   if(req.body.confirmed===true&&items.some(i=>!i.description.trim()||!i.uom||i.qty==null||i.qty<=0))throw Error('Potrdi opise, enote in pozitivne načrtovane količine. Cene lahko dopolniš pri predračunu.');
-  items.forEach(i=>{i.objectId ||= String(req.body.objectId||'');});
-  const pzi={id:crypto.randomUUID(),name:String(req.body.name||'PZI').slice(0,200),projectId:req.body.projectId,objectId:String(req.body.objectId||''),items,createdAt:Date.now(),by:req.user.email};space.pzi.push(pzi);save();res.status(201).json(pzi);
+  items.forEach((i,index)=>{
+   const raw=req.body.items[index];knowledge.assertOwner(raw);
+   i.objectId ||= String(req.body.objectId||'');
+   i.sourceLine=Number.isSafeInteger(raw.sourceLine)&&raw.sourceLine>0?raw.sourceLine:index+1;
+   i.sourceText=String(raw.sourceText||i.description).slice(0,2000);
+  });
+  const pzi={id:crypto.randomUUID(),name:String(req.body.name||'PZI').slice(0,200),projectId:req.body.projectId,objectId:String(req.body.objectId||''),items,createdAt:Date.now(),by:req.user.email,analysis:intelligence.proposal('pzi','reviewed-project-lines')};space.pzi.push(pzi);save();res.status(201).json(pzi);
  }));
  router.patch('/pzi/:id',wrap(async(req,res)=>{
   const original=space.pzi.find(p=>p.id===req.params.id);if(!original)throw new Error('PZI ne obstaja.');const pzi=structuredClone(original);
@@ -357,6 +362,8 @@ module.exports=function installV5(app,c){
  router.post('/settlement/:id/document',wrap(async(req,res)=>{
   const report=c.settlements().find(s=>s.id===req.params.id);if(!report||report.kind!=='projects')throw new Error('Izberi obračun projekta.');
   const projectIds=new Set([...report.work,...report.material].map(r=>r.projectId));if(projectIds.size!==1)throw new Error('Za račun pripravi obračun enega projekta.');
+  intelligence.confirm(req.body,'Potrdi prenos obračuna v osnutek računa.');
+  knowledge.assertOwner(report);
   const items=[...report.work.map(w=>({...w,kind:'STORITVE',taxCategory:req.body.taxCategories?.[w.key]||'service'})),...report.material.map(m=>({...m,kind:'MATERIAL',taxCategory:req.body.taxCategories?.[m.key]||'goods'}))];
   res.json(await createDocument({...req.body,type:'invoice',items,projectId:[...projectIds][0],sourceKey:'settlement:'+report.id},req));
  }));

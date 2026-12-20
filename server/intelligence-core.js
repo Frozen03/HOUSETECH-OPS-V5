@@ -29,6 +29,15 @@ function confirm(body,message){
   issues:[{field:'confirmed',severity:'error',message:message||'Potrdi pregled.'}]
  });
 }
+function bankReview(transactions,errors){
+ const issues=errors.map(e=>({field:'file',source:e.file,severity:'error',message:e.error}));
+ for(const t of transactions)if(!t.duplicate&&t.matchStatus==='review')
+  issues.push({field:'match',id:t.id,source:t.sourceFile,severity:'warning',message:'Ujemanje ni enolično. Plačilo ostane odprto.'});
+ return proposal('bank','bank-statement/open-documents',issues);
+}
+function settlementReview(report){
+ return proposal('settlement','authorized-journals/company-catalog',(report.issues||[]).map(message=>({field:'items',severity:'error',message})));
+}
 function importReview(batch){
  const issues=(batch.errors||[]).map(e=>({field:'file',source:e.file,message:e.error,severity:'error'}));
  const open=batch.rows.filter(r=>!r.applied&&!r.rejected&&(!r.duplicate||batch.purpose==='issued-documents'));
@@ -85,4 +94,4 @@ function createEngine(adapters={}){
  return Object.freeze({analyze});
 }
 const engine=createEngine();
-module.exports={VERSION,proposal,failure,confirm,importReview,createEngine,analyze:engine.analyze};
+module.exports={VERSION,proposal,bankReview,settlementReview,failure,confirm,importReview,createEngine,analyze:engine.analyze};

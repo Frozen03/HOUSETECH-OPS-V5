@@ -85,6 +85,10 @@ test('FIN-F5 importing a statement twice adds nothing and only evidenced payment
   assert.ok(advRow.match.signals.includes('stevilka'));
   const unconfirmed=await fetch(base+'/finance/bank/commit',{method:'POST',headers,body:JSON.stringify({transactions:preview.data.transactions,accounts:preview.data.accounts})});
   assert.equal(unconfirmed.status,400);
+  assert.equal(preview.data.analysis.kind,'bank');
+  const changed=structuredClone(preview.data.transactions);changed[0].reference='Changed';
+  const altered=await fetch(base+'/finance/bank/commit',{method:'POST',headers,body:JSON.stringify({confirmed:true,transactions:changed,accounts:preview.data.accounts})});
+  assert.equal(altered.status,400);
   const commit=await fetch(base+'/finance/bank/commit',{method:'POST',headers,body:JSON.stringify({confirmed:true,transactions:preview.data.transactions,accounts:preview.data.accounts})});
   const committed=await commit.json();
   assert.equal(commit.status,200,JSON.stringify(committed));

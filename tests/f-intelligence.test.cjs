@@ -45,3 +45,20 @@ test('F5 price comparison, missing identity, quantity conservation and unchanged
  assert.equal(result.materials[0].qty,4);assert.deepEqual(journals,before);
  assert.equal(materials[1].price,4);assert.equal(materials[0].qty,1);
 });
+test('F7 bank requires the reviewed evidence and the same reviewer, ambiguous invoices remain open',()=>{
+ const match=require('../server/bank-match').match;
+ const receipt={amount:80,currency:'EUR',type:'out',reference:'ABC-001',sourceFile:'probe.xml',id:'tx'};
+ const doc={no:'ABC-001',amount:80,status:'Odprto',id:'p'};
+ assert.equal(match(receipt,[doc,{...doc,id:'q'}]).status,'review');
+ const row={...receipt,matchStatus:'review'};
+ const proposal=engine.bankReview([row],[]);
+ assert.equal(proposal.requiresConfirmation,true);assert.equal(proposal.issues[0].source,'probe.xml');
+ let now=10;const previews=require('../server/bank-preview').create(()=>now);
+ previews.remember('a',[row],[]);
+ assert.equal(previews.verify('a',[row],[]).size,0);
+ assert.throws(()=>previews.verify('b',[row],[]));
+ assert.throws(()=>previews.verify('a',[{...row,reference:'forged'}],[]));
+ now+=31*60*1000;assert.throws(()=>previews.verify('a',[row],[]));
+ const settlement=engine.settlementReview({issues:['Check amount']});
+ assert.equal(settlement.issues[0].severity,'error');assert.equal(settlement.requiresReview,true);
+});
