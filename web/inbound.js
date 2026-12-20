@@ -54,6 +54,15 @@
   $('inboundPreview').querySelectorAll('[data-import-row]').forEach(tr=>{
    if(tr.querySelector('[data-select]').disabled)tr.querySelectorAll('[data-field]').forEach(el=>el.disabled=true);
   });
+  const openOnly=document.createElement('button');openOnly.className='btn';openOnly.type='button';
+  let hideClosed=!!batch.draft&&batch.analysis?.stage==='review';
+  function toggleClosed(){
+    $('inboundPreview').querySelectorAll('[data-import-row]').forEach(tr=>tr.hidden=hideClosed&&tr.querySelector('[data-select]').disabled);
+    openOnly.textContent=hideClosed?'Prikaži vse':'Samo odprte';
+  }
+  openOnly.onclick=()=>{hideClosed=!hideClosed;toggleClosed();};
+  if(batch.analysis?.stage==='review')$('inboundSelect').after(openOnly);
+  toggleClosed();
   $('inboundReject').onclick=()=>run(async()=>{
    const selection=readDraft();
    if(!selection.selectedIds.length)throw new Error('Najprej izberi predloge.');
@@ -110,7 +119,7 @@
       dialog.close();
      }catch(error){dialog.querySelector('[data-review-error]').textContent=error.message;btn.disabled=false;}
     };
-    dialog.querySelector('[data-review-confirm]').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;const values=readValues();try{const result=await call('/apply',{batchId:batch.id,selectedIds:[id],edits:{[id]:values},confirmed:true});batch=result.batch;count+=result.added;skipped+=result.skipped;queue.shift();if(queue.length)await call('/batches/'+encodeURIComponent(batch.id)+'/draft',{selectedIds:queue,edits:Object.fromEntries(queue.map(id=>[id,selection.edits[id]]))});await review();}catch(e){dialog.querySelector('[data-review-error]').textContent=e.message;btn.disabled=false;}};
+    dialog.querySelector('[data-review-confirm]').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;const values=readValues();try{const result=await call('/apply',{batchId:batch.id,selectedIds:[id],edits:{[id]:values},confirmed:true});batch=result.batch;count+=result.added;skipped+=result.skipped;queue.shift();await review();}catch(e){dialog.querySelector('[data-review-error]').textContent=e.message;btn.disabled=false;}};
    }
    dialog.addEventListener('close',()=>{dialog.remove();if(queue.length)run(async()=>{batch=await call('/batches/'+encodeURIComponent(batch.id));showBatch();});},{once:true});
    await review();dialog.showModal();
@@ -140,10 +149,20 @@
     filters.forEach(id=>$(id).onchange=filter);
     $('historyClear').onclick=()=>{filters.forEach(id=>$(id).value='');filter();};
    }
+   if($('transferHistory'))$('transferHistory').ontoggle=()=>run(async()=>{
+    if(!$('transferHistory').open)return;
+    const {events}=await call('/history');
+    const status={review:'Za pregled',attention:'Preveri napake',applied:'Uvoženo',failed:'Napaka',assembled:'ZIP sestavljen',prepared:'Pripravljeno',rejected:'Zavrnjeno',draft:'Osnutek'};
+    $('transferEvents').innerHTML=events.length?`<table class="data-table"><thead><tr><th>Čas</th><th>Uporabnik</th><th>Vrsta</th><th>Stanje</th><th>Število</th></tr></thead><tbody>${events.map(e=>`<tr><td>${esc(new Date(e.at).toLocaleString('sl-SI'))}</td><td>${esc(e.by)}</td><td>${esc(({excel:'Izvoz Excel',zip:'Izvoz PDF',import:'Uvoz'})[e.kind]||purpose(e.kind))}</td><td>${esc(status[e.status]||e.status)} ${esc(e.error||'')} ${e.skipped?'· preskočeno '+esc(e.skipped):''}</td><td>${esc(e.count??'—')}</td></tr>`).join('')}</tbody></table>`:'Ni dogodkov.';
+   });
    if($('exportZip')){
     const filters=()=>({from:$('exportFrom').value,to:$('exportTo').value,type:$('exportType').value});
     const exporting=async(fn)=>{if(busy)return;busy=true;try{await fn();}catch(e){$('exportStatus').textContent=e.message;api.toast(e.message,true);}finally{busy=false;}};
-    $('exportZip').onclick=()=>exporting(async()=>{const f=filters(),{documents}=await api.fetchJSON('/finance/v5/exports/documents',{method:'POST',body:f});if(!documents.length)throw new Error('Ni dokumentov v izbranem obdobju.');const files=[];let total=0;for(const [i,d] of documents.entries()){$('exportStatus').textContent='Pripravljam PDF '+(i+1)+' / '+documents.length;const blob=await api.download('/finance/docs/'+encodeURIComponent(d.id)+'/pdf');total+=blob.size;if(total>24*1024*1024)throw new Error('ZIP presega 24 MB. Izberi manjše obdobje.');const bytes=new Uint8Array(await blob.arrayBuffer());if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw new Error('Dokument ni PDF: '+d.name);files.push({name:d.name,bytes});}HTDocumentExport.save(HTDocumentExport.zip(files),'Dokumenti-'+f.from+'-'+f.to+'.zip');$('exportStatus').textContent='Izvoz pripravljen: '+files.length+' PDF-jev.';});
+    $('exportZip').onclick=()=>exporting(async()=>{const f=filters(),{documents,exportId}=await api.fetchJSON('/finance/v5/exports/documents',{method:'POST',body:f});const report=completed=>api.fetchJSON('/finance/v5/exports/'+encodeURIComponent(exportId)+'/result',{method:'POST',body:{completed}});
+     try{
+     if(!documents.length)throw new Error('Ni dokumentov v izbranem obdobju.');const files=[];let total=0;for(const [i,d] of documents.entries()){$('exportStatus').textContent='Pripravljam PDF '+(i+1)+' / '+documents.length;const blob=await api.download('/finance/docs/'+encodeURIComponent(d.id)+'/pdf');total+=blob.size;if(total>24*1024*1024)throw new Error('ZIP presega 24 MB. Izberi manjše obdobje.');const bytes=new Uint8Array(await blob.arrayBuffer());if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw new Error('Dokument ni PDF: '+d.name);files.push({name:d.name,bytes});}HTDocumentExport.save(HTDocumentExport.zip(files),'Dokumenti-'+f.from+'-'+f.to+'.zip');}catch(error){await report(false).catch(()=>{});throw error;}
+     await report(true);
+     $('exportStatus').textContent='Izvoz pripravljen: '+files.length+' PDF-jev.';});
     $('exportExcel').onclick=()=>exporting(async()=>{const f=filters();$('exportStatus').textContent='Pripravljam Excel …';const blob=await api.download('/finance/v5/exports/excel',f);HTDocumentExport.save(blob,'Dokumenti-'+f.from+'-'+f.to+'.xlsx');$('exportStatus').textContent='Excel je pripravljen.';});
    }
    if($('learningPanel')){

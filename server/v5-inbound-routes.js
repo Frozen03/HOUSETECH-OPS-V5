@@ -20,7 +20,14 @@ module.exports=function(app,c){
  assertOwner(space);
  if(company)space.companyId=company.companyId;
  for(const batch of space.batches)assertOwner(batch);
- const save=()=>c.writeJSON(file,space),wrap=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){res.status(400).json(intelligence.failure(e));}};
+ const {event}=require('./transfer-log');
+ const save=()=>c.writeJSON(file,space),wrap=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){
+  if(c.transfer&&req.method==='POST'){
+   const entry=event(req.user.email,'failed',{kind:'import',error:String(e.message).slice(0,250)});
+   try{await c.storage.mutate(()=>c.transfer.add(entry));}catch{return res.status(503).json({error:'Zgodovine ni mogoče shraniti.'});}
+  }
+  res.status(400).json(intelligence.failure(e));
+ }};
  c.drive?.setConnectedFolders?.(()=>space.folders,save);
  // Preserve all existing originals; no deletion or migration on service startup.
  function cleanupStaged(files){for(const f of files){const target=path.resolve(f);if(!target.startsWith(path.resolve(dir)+path.sep)||!/^[-a-f0-9]{36}\.(pdf|xlsx|xls|csv)$/i.test(path.basename(target)))continue;try{if(fs.lstatSync(target).isFile()&&!space.batches.some(b=>b.rows.some(r=>!r.applied&&r.localFile===target)))fs.unlinkSync(target);}catch{}}}
@@ -34,6 +41,7 @@ module.exports=function(app,c){
   try{if(req.body)assertOwner(req.body);}catch{return res.status(403).json({error:'COMPANY_SCOPE_MISMATCH'});}
   res.set('Cache-Control','private, no-store');next();
  });
+ router.get('/history',(req,res)=>res.json({events:c.transfer.list(space.batches.filter(b=>!sales.purchaseBatch(b))).map(({ids,...e})=>e)}));
  router.get('/workspace',(req,res)=>res.json({folders:space.folders,batches:space.batches.filter(b=>!sales.purchaseBatch(b)).map(b=>({id:b.id,purpose:b.purpose,sourceType:b.sourceType,hasDraft:(b.drafts||[]).some(d=>d.by===req.user.email&&d.selectedIds?.length),rejected:b.rows.filter(r=>r.rejected).length,createdAt:b.createdAt,count:b.rows.length,remaining:b.rows.filter(r=>!r.applied&&!r.rejected&&(!r.duplicate||b.purpose==='issued-documents')).length,by:b.by,errors:b.errors?.length||0}))}));
  router.get('/archive',(req,res)=>res.json(space.archive.map(({uploadedOriginal,importHash,...r})=>r)));
  router.get('/archive/:id/original',wrap(async(req,res)=>{const r=space.archive.find(x=>x.id===req.params.id);if(!r)return res.sendStatus(404);const target=sourcePath(r.uploadedOriginal);if(!fs.existsSync(target)||!fs.lstatSync(target).isFile())return res.sendStatus(404);res.set('Cache-Control','no-store').type('application/pdf').attachment(path.basename(r.sourceFile)).sendFile(target);}));
@@ -171,6 +179,7 @@ module.exports=function(app,c){
    if(!selectedIds.length)throw new Error('Najprej izberi predloge.');
    const ids=new Set(selectedIds);
    const next={...batch,rows:batch.rows.map(r=>ids.has(r.id)?{...r,rejected:true,rejectedBy:req.user.email,rejectedAt:Date.now()}:r)};
+   next.events=[...(batch.events||[]),event(req.user.email,'rejected',{count:ids.size})];
    next.drafts=(batch.drafts||[]).map(d=>({...d,...cleanDraft(next,{...d,selectedIds:d.selectedIds.filter(id=>!ids.has(id))})}));
    c.writeJSON(file,{...space,batches:space.batches.map(b=>b===batch?next:b)});
    Object.assign(batch,next);
@@ -179,7 +188,14 @@ module.exports=function(app,c){
  }));
  router.post('/batches/:id/draft',wrap(async(req,res)=>{
   const batch=space.batches.find(b=>b.id===req.params.id);if(!batch||sales.purchaseBatch(batch))throw new Error('Paket ne obstaja ali je iz prejetega računa.');
-  const draft=await c.storage.mutate(()=>{const draft={...cleanDraft(batch,req.body),by:req.user.email,at:Date.now()};batch.drafts=(batch.drafts||[]).filter(d=>d.by!==req.user.email);batch.drafts.push(draft);save();return draft;});res.json({draft});
+  const draft=await c.storage.mutate(()=>{
+   const draft={...cleanDraft(batch,req.body),by:req.user.email,at:Date.now()};
+   const next={...batch,drafts:[...(batch.drafts||[]).filter(d=>d.by!==req.user.email),draft],
+    events:[...(batch.events||[]),event(req.user.email,'draft',{count:draft.selectedIds.length})]};
+   c.writeJSON(file,{...space,batches:space.batches.map(b=>b===batch?next:b)});
+   Object.assign(batch,next);return draft;
+  });
+  res.json({draft});
  }));
  router.post('/customers',c.upload.single('file'),wrap(async(req,res)=>{if(!req.file||!['.xlsx','.xls','.csv'].includes(path.extname(req.file.originalname).toLowerCase()))throw new Error('Izberi Excel ali CSV seznam strank.');res.json(await stage([req.file],'customers',req.body.useAI==='true',req.user.email));}));
  router.post('/apply',wrap(async(req,res)=>{
@@ -248,6 +264,7 @@ module.exports=function(app,c){
   const done=new Set(rows.map(r=>r.id));
   batch.rows=batch.rows.map(r=>done.has(r.id)?{...r,applied:true,appliedBy:req.user.email,appliedAt:Date.now()}:r);
   batch.drafts=(batch.drafts||[]).map(d=>({...d,...cleanDraft(batch,{...d,selectedIds:d.selectedIds.filter(id=>!done.has(id))})})).filter(d=>d.selectedIds.length||Object.keys(d.edits).length);
+  batch.events=[...(batch.events||[]),event(req.user.email,'applied',{count:added,skipped})];
   c.writeJSON(file,next);
   const reply={added,skipped,batch:publicBatch(batch,req.user.email)};
   return {reply,publish:()=>Object.assign(space,next)};

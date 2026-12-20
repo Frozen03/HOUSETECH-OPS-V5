@@ -134,19 +134,31 @@ module.exports=function installV5(app,c){
    res.json({text});
   }finally{if(busy)photoOcrBusy=false;try{fs.unlinkSync(f.path);}catch{}}
  }));
+ const transfers=require('./transfer-log'),transfer=transfers.open(c);
+ const exporting=(kind,fn)=>wrap(async(req,res)=>{
+  try{await fn(req,res,documents=>transfer.add(transfers.event(req.user.email,'prepared',{
+   kind,count:documents.length,from:req.body.from,to:req.body.to,type:req.body.type||'all',ids:documents.map(d=>d.id)
+  })));}
+  catch(e){transfer.add(transfers.event(req.user.email,'failed',{kind,error:e.message.slice(0,250)}));throw e;}
+ });
  router.use('/exports',require('./legal/company').scopeRequest);
- router.post('/exports/documents',wrap(async(req,res)=>{
+ router.post('/exports/documents',exporting('zip',async(req,res,log)=>{
   const {documents}=require('./document-export').selection(c.docs(),req.body,'zip');
-  res.json({documents});
+  res.json({documents,exportId:log(documents)});
  }));
- router.post('/exports/excel',wrap(async(req,res)=>{
+ router.post('/exports/excel',exporting('excel',async(req,res,log)=>{
   const lib=require('./document-export'),{selected,documents}=lib.selection(c.docs(),req.body,'excel'),XLSX=require('@e965/xlsx');
   const book=XLSX.utils.book_new(),sheet=XLSX.utils.json_to_sheet(lib.exportRows(selected,documents));
   sheet['!autofilter']={ref:sheet['!ref']};
   sheet['!cols']=[42,20,16,14,30,18,16,16,16].map(wch=>({wch}));
   XLSX.utils.book_append_sheet(book,sheet,'Dokumenti');
   const buffer=XLSX.write(book,{type:'buffer',bookType:'xlsx'});
+  log(documents);
   res.set('Cache-Control','private, no-store').attachment('Dokumenti-'+req.body.from+'-'+req.body.to+'.xlsx').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(buffer);
+ }));
+ router.post('/exports/:id/result',wrap(async(req,res)=>{
+  if(typeof req.body.completed!=='boolean')throw Error('Manjka stanje izvoza.');
+  transfer.report(req.user.email,req.params.id,req.body.completed);res.json({ok:true});
  }));
  router.get('/learning/aliases',wrap(async(req,res)=>{res.json({rules:space.confirmedAliases});}));
  router.post('/learning/aliases',wrap(async(req,res)=>{
@@ -384,6 +396,6 @@ module.exports=function installV5(app,c){
  app.use('/legal',legalRouter);
  app.use('/finance/v5/legal',legalRouter);
  app.use('/finance/v5',router);
- require('./v5-inbound-routes')(app,{...c,confirmedRules});
+ require('./v5-inbound-routes')(app,{...c,confirmedRules,transfer});
  return {confirmedRules};
 };

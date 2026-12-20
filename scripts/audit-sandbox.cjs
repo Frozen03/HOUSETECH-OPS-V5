@@ -474,7 +474,7 @@ test('F6-05 • export the reviewed original and matching workbook under finance
  assert.equal(applied.status(),200,await applied.text());
  const data={type:'invoice',from:edit.date,to:edit.date};
  for(const target of ['documents','excel'])assert.equal((await worker.post('/finance/v5/exports/'+target,{data})).status(),403);
- const {documents}=await (await accountant.post('/finance/v5/exports/documents',{data})).json();
+ const {documents,exportId}=await (await accountant.post('/finance/v5/exports/documents',{data})).json();
  assert.equal(documents.length,1);assert.equal(documents[0].name,'R051-2025-Primer.pdf');
  const pdfData=await (await accountant.get('/finance/docs/'+documents[0].id+'/pdf')).body();
  assert.deepEqual(pdfData,bytes);
@@ -482,5 +482,31 @@ test('F6-05 • export the reviewed original and matching workbook under finance
  const read=new (require('adm-zip'))(Buffer.from(zip));assert.deepEqual(read.readFile(documents[0].name),bytes);
  const excel=await (await accountant.post('/finance/v5/exports/excel',{data})).body(),X=require('@e965/xlsx');
  const rows=X.utils.sheet_to_json(X.read(excel).Sheets.Dokumenti);
+ const finish='/finance/v5/exports/'+exportId+'/result';
+ assert.equal((await owner.post(finish,{data:{completed:true}})).status(),400);
+ assert.equal((await accountant.post(finish,{data:{completed:true}})).status(),200);
+ assert.equal((await accountant.post(finish,{data:{completed:true}})).status(),400);
+ const log=await (await accountant.get('/finance/v5/imports/history')).json();
+ assert.ok(log.events.some(e=>e.status==='assembled'&&e.exportId===exportId));
+ assert.ok(log.events.some(e=>e.kind==='excel'&&e.status==='prepared'&&e.count===1));
  assert.equal(rows.length,documents.length);assert.equal(rows[0].PDF,documents[0].name);assert.equal(rows[0].Skupaj,122);
+});
+
+test('F6-06 • resume only outstanding edits, retain event actor, hide drafts from other reviewers',async t=>{
+ const owner=await session(t,'owner'),accountant=await session(t,'accountant'),worker=await session(t,'worker');
+ const url='/finance/v5/imports';
+ const batch=await (await owner.post(url+'/local',{multipart:{purpose:'customers',file:{name:'resume.csv',mimeType:'text/csv',buffer:Buffer.from('Name,Email\nOne,one@example.invalid\nTwo,two@example.invalid\n')}}})).json();
+ const [first,second]=batch.rows.map(r=>r.id),base=url+'/batches/'+batch.id;
+ const edits={[first]:{name:'First'},[second]:{name:'Second'}};
+ assert.equal((await owner.post(base+'/draft',{data:{selectedIds:[first,second],edits}})).status(),200);
+ assert.equal((await (await accountant.get(base)).json()).draft,null);
+ const apply=async id=>await (await owner.post(url+'/apply',{data:{batchId:batch.id,selectedIds:[id],edits,confirmed:true}})).json();
+ assert.equal((await apply(first)).added,1);
+ const resumed=await (await owner.get(base)).json();
+ assert.deepEqual(resumed.draft.selectedIds,[second]);assert.deepEqual(resumed.draft.edits,{[second]:edits[second]});
+ assert.equal((await apply(first)).added,0);assert.equal((await apply(second)).added,1);
+ assert.equal((await worker.get(url+'/history')).status(),403);
+ const feed=(await (await accountant.get(url+'/history')).json()).events.filter(e=>e.batchId===batch.id);
+ assert.deepEqual(feed.map(e=>e.status).sort(),['applied','applied','draft','review']);
+ assert.ok(feed.every(e=>e.by===email('owner')&&e.at>0));
 });
