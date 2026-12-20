@@ -633,7 +633,7 @@ test('FIN-F1 • draft preview uses the latest unsaved price without changing th
   await page.click('#saveDraftBtn');
   const doc=(await (await saved).json()).at(-1);
   await finance(page);await selectTab(page,'proforma');
-  await page.locator('#docsBody [data-edit]').first().click();
+  await page.locator('#docsBody [data-edit="'+doc.id+'"]').click();
   await price.fill('39');
   await page.fill('#advancePercent','30');
   await page.click('#previewDocBtn');
@@ -663,4 +663,32 @@ test('FIN-F2 • payment day 0 and manual date are respected, Save draft cannot 
   assert.equal(res.status(),200);
   const draft=(await res.json()).at(-1);
   assert.equal(draft.status,'Osnutek');assert.equal(draft.no,'');assert.equal(draft.dueDate,'2027-01-10');
+});
+
+test('FIN-F3 • two payments from one proforma, applied once to the invoice',async t=>{
+  const api=await session(t,'owner');
+  const before=await (await api.get('/finance/docs')).json();
+  const base={date:'2026-04-04',dueDate:'2026-04-20',serviceDate:'2026-04-04',status:'Izdano',projectId:'',
+    customer:{id:'f3-c',name:'Kupec',address:'Cesta 1',post:'1000 Ljubljana'},
+    settingsSnapshot:{companyName:'Primer',address:'Testna 1',post:'1000 Ljubljana',companyVat:'SI12345678',iban:'SI59191000000000000'},
+    taxProfile:{issuerStatus:'regular-si',recipientStatus:'consumer',country:'SI'},
+    items:[{id:'p',desc:'Delo',qty:1,price:100,vat:22,discount:0,taxCategory:'service'}]};
+  const source={...base,type:'proforma',id:'f3-p',advancePercent:30};
+  const advances=[36.6,24.4].map((advanceAmount,i)=>({...base,referenceDocId:source.id,id:'f3-a'+i,type:'advance',
+    paidDate:base.date,advanceAmountMode:'gross',advanceAmount}));
+  const saved=await api.put('/finance/docs',{data:[...before,source,...advances]});
+  assert.equal(saved.status(),200,saved.ok()?'':await saved.text());
+  const page=await newPage(t);await login(page,'owner');await finance(page);await selectTab(page,'advance');
+  await page.locator('.docs-add-btn').click();
+  await page.selectOption('#builderSourceSelect',source.id);
+  assert.match(await page.textContent('#builderAdvanceTax'),/Že plačano 61.00.*Na voljo 61.00/);
+  const invoice={...base,id:'f3-final',type:'invoice',referenceDocId:source.id,advanceDocIds:advances.map(d=>d.id)};
+  const issued=await api.put('/finance/docs',{data:[...await saved.json(),invoice]});
+  assert.equal(issued.status(),200,issued.ok()?'':await issued.text());
+  const end=(await issued.json()).find(d=>d.id===invoice.id);
+  assert.equal(end.totals.gross,61);
+  assert.equal(end.items.filter(i=>i.advanceDeduction).length,2);
+  await finance(page);await selectTab(page,'invoice');await page.locator('[data-edit="f3-final"]').click();
+  assert.match(await page.textContent('#advanceBreakdown'),/122,00.*36,60.*24,40.*61,00/);
+  assert.equal(await page.locator('#itemsBody [data-item-field=price]').count(),1);
 });

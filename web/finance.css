@@ -636,3 +636,6 @@ body.dark-mode .legal-check .legal-clause,body.dark-mode .legal-check h3{color:#
 .document-items-table .kb-evidence[open]{padding:.4rem .55rem;border-inline-start:2px solid currentColor}
 .document-items-table .kb-evidence div{margin-top:.35rem}
 .document-items-table .kb-evidence ul{margin:.2rem 0 0;padding-inline-start:1.3rem}
+
+#advanceBreakdown>div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:4px 0}
+#advanceBreakdown .sheet-total{border-top:1px solid currentColor;font-weight:700}

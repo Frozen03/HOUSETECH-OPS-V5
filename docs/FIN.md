@@ -21,3 +21,9 @@ Na novem predračunu ali ob izrecnem urejanju se znesek in sklic shranita ob izd
 Rok uporablja koledarske dni, tudi nič. Ročno nastavljen datum ima prednost. Privzeti PDF pokaže datum zapadlosti. Napačen datum, neveljaven razpon storitve, prazen znesek in neveljaven odstotek zahtevajo popravek. Predplačilo se zaokroži na cent z decimalnim izračunom. Gumb za osnutek pri novem dokumentu ohrani osnutek tudi po ročni izbiri stanja Izdano. Shranjeni izdani dokumenti ostanejo zaščiteni.
 
 `node --test tests/{fin-f2-fields-validation,fin-f0-tax-integration,fin-f1-pdf-qr,fin-f4-docflow,finance-calc,finance-numbering,finance-advance-paid-date,fin-f3-advances,legal-document-check}.test.cjs` je uspel 70/70. Chromium FIN-F2 je uspešno preveril nič dni, prehod v naslednje leto, ročni rok in nepopoln osnutek brez številke.
+
+## FIN-F3 · Avansi
+
+`server/server.js` in `server/v5-core.js` preverita podlago, datume in vsote plačanih avansov. Urejevalnik v `web/Finance.html`, `finance.js`, `finance.css` in `document-*.js` pokaže plačano, razpoložljivo ter zaključek po številki avansa. Sprememba izbire razveljavi odbitek. Izvorne vrstice ostanejo v podatkih za davčno razčlenitev.
+
+Preverjeno z `node --test tests/{fin-f3-advances,finance-advance-paid-date,fin-f2-fields-validation,fin-f4-docflow,fin-f1-pdf-qr,v5,legal-document-check,finance-calc,document-preparation}.test.cjs` (70/70) in `scripts/audit-sandbox.cjs` FIN-F3 (1/1). Pri 122 € in plačilih 36,60 € ter 24,40 € ostane 61 € tudi po ponovnem odprtju. Potrditev plačila ostaja ročna.

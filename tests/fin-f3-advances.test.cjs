@@ -151,7 +151,7 @@ test('FIN-F3 the server links the advance to the offer and rejects a second dedu
   assert.equal(savedAdvance.paidDate,today());
   assert.equal(savedAdvance.items[0].vat,22);
   assert.equal(calc.issuedDocumentTotals(savedAdvance.items).gross,36.6);
-  const invoice={id:'inv',type:'invoice',status:'Izdano',date:'2026-11-02',dueDate:'2026-11-16',serviceDate:'2026-11-02',customer,projectId:'',items:[line],advanceDocIds:[savedAdvance.id],settingsSnapshot:issuer,taxProfile:profile};
+  const invoice={id:'inv',type:'invoice',status:'Izdano',date:today(),dueDate:calc.dueDateFrom(today(),14),serviceDate:today(),customer,projectId:'',items:[line],advanceDocIds:[savedAdvance.id],settingsSnapshot:issuer,taxProfile:profile};
   const issued=await putKeeping([invoice]);
   assert.equal(issued.status,200,JSON.stringify(issued.data));
   const savedInvoice=issued.data.find(doc=>doc.id==='inv');
@@ -201,4 +201,18 @@ test('FIN-F3 the server links the advance to the offer and rejects a second dedu
   assert.equal(archived.customer.name,'Kupec');
   assert.equal(archived.items.filter(item=>item.advanceDeduction).length,1);
   assert.equal(archived.totals.gross,85.4);
+});
+
+test('FIN-F3 two paid advances on a single proforma keep their own dates, cannot be reused or reassigned',()=>{
+ const source={id:'p',no:'P001/2026',type:'proforma',items:[line]};
+ const first={id:'a',referenceDocId:'p',no:'A001/2026',type:'advance',status:'Plačano',customer,paidDate:'2026-05-01',items:calc.advanceItems(source,36.6,'gross')};
+ const second={...first,id:'b',no:'A002/2026',paidDate:'2026-05-08',items:calc.advanceItems(source,24.4,'gross',[first])};
+ const invoice={id:'i',type:'invoice',customer,date:'2026-05-09',projectId:'',referenceDocId:'p',items:[line],advanceDocIds:['a','b']};
+ const docs=[source,first,second],result=core.applyAdvances(invoice,docs);
+ assert.deepEqual(result.items.filter(i=>i.advanceDeduction).map(i=>i.sourceAdvancePaidDate),[first.paidDate,second.paidDate]);
+ assert.equal(calc.invoicePayable(result.items,true).gross,61);
+ assert.equal(core.applyAdvances(result,docs).items.length,3);
+ assert.throws(()=>core.applyAdvances({...invoice,referenceDocId:'other'},docs),/drugi podlagi/);
+ assert.throws(()=>core.applyAdvances({...invoice,date:'2026-05-06'},docs),/poznejši/);
+ assert.throws(()=>core.applyAdvances({...invoice,id:'other'},[...docs,result]),/že vključen/);
 });

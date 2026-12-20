@@ -20,7 +20,11 @@
   const no=(linked&&linked.type==='offer'?linked.no:source.sourceOfferNo)||source.no||'';
   return {referenceDocId:source.id,sourceDocumentNo:source.no||'',sourceOfferId:id,sourceOfferNo:no,sourceKey:'offer:'+id};
  }
- function updateAdvance(){const source=sourceDoc();$('builderAdvanceAmountLabel').textContent='Znesek avansa '+($('builderAdvanceMode').value==='gross'?'z DDV':'brez DDV')+' (€)';const percentRaw=String($('builderAdvancePercent')?.value||'').trim();if(percentRaw){try{HTFinanceCalc.validAdvancePercent(percentRaw);}catch(e){$('builderAdvanceTax').textContent=e.message;return;}if(source&&!advanceAmountManual){try{const totals=HTFinanceCalc.documentTotals(source.items||[]);const base=$('builderAdvanceMode').value==='net'?totals.net:totals.gross;$('builderAdvanceAmount').value=HTFinanceCalc.advanceShare(base,percentRaw).toFixed(2);}catch(e){$('builderAdvanceTax').textContent=e.message;return;}}}const rows=(source?.items||[]).filter(i=>i.type!=='section');const rates=[...new Set(rows.map(i=>i.tax?.mode==='reverse'||i.reverseCharge?'76.a ('+(i.tax?.underlyingRate??i.underlyingRate)+' %)':i.vat==null?'nepotrjeno':i.vat+' %'))];let msg=source?'DDV iz podlage: '+rates.join(', ')+' (samodejno)':'Izberi predračun ali ponudbo.';if(source&&Number($('builderAdvanceAmount').value)>0){try{const items=HTFinanceCalc.advanceItems(source,Number($('builderAdvanceAmount').value),$('builderAdvanceMode').value,advancePrevious(source));const t=HTFinanceCalc.issuedDocumentTotals(items);msg+=' · Osnova '+t.net.toFixed(2)+' € · DDV '+t.vat.toFixed(2)+' € · Skupaj '+t.gross.toFixed(2)+' €';}catch(e){msg+=' · '+e.message;}}$('builderAdvanceTax').textContent=msg;}
+ function updateAdvance(){const source=sourceDoc();$('builderAdvanceAmountLabel').textContent='Znesek avansa '+($('builderAdvanceMode').value==='gross'?'z DDV':'brez DDV')+' (€)';const percentRaw=String($('builderAdvancePercent')?.value||'').trim();if(percentRaw){try{HTFinanceCalc.validAdvancePercent(percentRaw);}catch(e){$('builderAdvanceTax').textContent=e.message;return;}if(source&&!advanceAmountManual){try{const totals=HTFinanceCalc.documentTotals(source.items||[]);const base=$('builderAdvanceMode').value==='net'?totals.net:totals.gross;$('builderAdvanceAmount').value=HTFinanceCalc.advanceShare(base,percentRaw).toFixed(2);}catch(e){$('builderAdvanceTax').textContent=e.message;return;}}}const rows=(source?.items||[]).filter(i=>i.type!=='section');const rates=[...new Set(rows.map(i=>i.tax?.mode==='reverse'||i.reverseCharge?'76.a ('+(i.tax?.underlyingRate??i.underlyingRate)+' %)':i.vat==null?'nepotrjeno':i.vat+' %'))];let msg=source?'DDV iz podlage: '+rates.join(', ')+' (samodejno)':'Izberi predračun ali ponudbo.';if(source){
+  const gross=HTFinanceCalc.documentTotals(source.items||[]).gross;
+  const paid=advancePrevious(source).reduce((sum,a)=>sum+Math.round(100*(a.totals?.gross??HTFinanceCalc.documentTotals(a.items||[]).gross)),0);
+  msg+=' · Že plačano '+(paid/100).toFixed(2)+' € · Na voljo '+(gross-paid/100).toFixed(2)+' €';
+ }if(source&&Number($('builderAdvanceAmount').value)>0){try{const items=HTFinanceCalc.advanceItems(source,Number($('builderAdvanceAmount').value),$('builderAdvanceMode').value,advancePrevious(source));const t=HTFinanceCalc.issuedDocumentTotals(items);msg+=' · Osnova '+t.net.toFixed(2)+' € · DDV '+t.vat.toFixed(2)+' € · Skupaj '+t.gross.toFixed(2)+' €';}catch(e){msg+=' · '+e.message;}}$('builderAdvanceTax').textContent=msg;}
 
  const mode=()=>document.querySelector('[name="documentMode"]:checked')?.value||'manual';
  function options(id,rows,first){const select=$(id),previous=select.value;select.innerHTML=`<option value="">${esc(first)}</option>`+rows.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');select.value=previous;}
@@ -87,7 +91,7 @@
     if(paidInput){if(persisted) paidInput.value=doc.paidDate||''; else if(doc.paidDate) paidInput.value=doc.paidDate;}
     advanceAmountManual=persisted&&doc.advanceAmount!=null&&doc.advanceAmount!=='';
     if($('builderAdvanceAmount')) $('builderAdvanceAmount').value=doc.advanceAmount!=null&&doc.advanceAmount!==''?String(doc.advanceAmount):'';
-    if(percentInput) percentInput.value=doc.advancePercent!=null&&doc.advancePercent!==''?String(doc.advancePercent):(persisted?'':defaultAdvancePercent());
+    if(percentInput)percentInput.value=doc.advancePercent!=null&&doc.advancePercent!==''?String(doc.advancePercent):(persisted?'':String(sourceDoc()?.advancePercent||defaultAdvancePercent()));
    }
    advancePaidContext=advanceContext;
    updateAdvance();
@@ -108,8 +112,15 @@
   render,mode,resetEntry,
   setPzi(rows){pziList=rows||[];options('builderPlanPzi',pziList.map(p=>({id:p.id,name:p.name||'PZI'})),'Izberi PZI / popis');},
   init(config){api=config;
-   ['builderSourceSelect','builderAdvanceMode'].forEach(id=>$(id).addEventListener('input',updateAdvance));
-   $('builderAdvanceAmount').addEventListener('input',()=>{advanceAmountManual=true;updateAdvance();});
+   $('builderSourceSelect').addEventListener('input',()=>{
+     if($('docType').value!=='advance')return;
+     advanceAmountManual=false;
+     $('builderAdvanceAmount').value='';
+     $('builderAdvancePercent').value=sourceDoc()?.advancePercent||defaultAdvancePercent();
+     updateAdvance();
+   });
+   $('builderAdvanceMode').addEventListener('input',updateAdvance);
+   $('builderAdvanceAmount').addEventListener('input',()=>{advanceAmountManual=true;$('builderAdvancePercent').value='';updateAdvance();});
    $('builderAdvancePercent')?.addEventListener('input',()=>{advanceAmountManual=false;updateAdvance();});
    $('builderPlanSource').onchange=()=>{const source=$('builderPlanSource').value;$('builderPlanTextField').classList.toggle('hidden',source!=='text');$('builderPlanPziField').classList.toggle('hidden',source!=='pzi');$('builderPlanPhotoField').classList.toggle('hidden',source!=='photo');$('pziCreateControls').classList.toggle('hidden',source!=='pzi');};
    $('pziAddBtn').onclick=()=>{

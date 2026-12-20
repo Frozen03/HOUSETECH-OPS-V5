@@ -154,12 +154,13 @@
  }
  function render(){
   const rows=api.items();
-  const lineCount=rows.filter(row=>!isSection(row)).length;
-  const subs=sectionSubtotals(rows).filter(group=>group.name);
+  const lineCount=rows.filter(row=>!row.advanceDeduction&&!isSection(row)).length;
+  const subs=sectionSubtotals(rows.filter(row=>!row.advanceDeduction)).filter(group=>group.name);
   let sectionAt=0, zap=0;
   absorbSectionAlternatives(rows);
   $('itemsCount').textContent=lineCount?lineCount+' '+(lineCount===1?'postavka':'postavk'):'';
   $('itemsBody').innerHTML=rows.map((row,i)=>{
+   if(row.advanceDeduction)return '';
    if(isSection(row)){
     const sub=subs[sectionAt++]||{net:0};
     return `<tr class="item-section" data-item-index="${i}"><td colspan="10"><div class="section-row"><button type="button" class="drag-handle" draggable="true" data-drag-handle tabindex="0" aria-label="Premakni sklop" title="Premakni sklop">⋮⋮</button><input data-section-name value="${esc(lineName(row)||'Sklop')}" aria-label="Naziv sklopa"><b class="section-sum">Vsota sklopa ${money(sub.net)}</b><span class="section-actions"><button type="button" class="icon-btn" data-section-up="${i}" aria-label="Premakni sklop navzgor"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="icon-btn" data-section-down="${i}" aria-label="Premakni sklop navzdol"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="icon-btn" data-section-remove="${i}" aria-label="Izbriši sklop"><i class="fa-solid fa-trash-can"></i></button></span></div></td></tr>`;

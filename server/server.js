@@ -3481,8 +3481,8 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
           const offerDoc=source.type==='offer'?source:incoming.find(x=>x.type==='offer'&&x.id===(source.sourceOfferId||source.referenceDocId));
           d.sourceOfferId=source.type==='offer'?source.id:(offerDoc?.id||source.sourceOfferId||source.id);
           d.sourceOfferNo=source.type==='offer'?(source.no||''):(offerDoc?.no||source.sourceOfferNo||source.no||'');
-          d.sourceDocumentNo=d.sourceDocumentNo||source.no||'';
-          if(!d.sourceKey&&d.sourceOfferId)d.sourceKey='offer:'+d.sourceOfferId;
+          d.sourceDocumentNo=source.no||'';
+          if(d.sourceOfferId)d.sourceKey='offer:'+d.sourceOfferId;
         }
       }
       const tax=linkedAdvance?d.items:require('./v5-core').evaluateTax((d.items||[]).filter(i=>!i.advanceDeduction).map(i=>({...i,taxCategory:i.taxCategory|| (i.refKind==='material'?'goods':i.refKind==='service'?'service':undefined)})),d.taxProfile||{});

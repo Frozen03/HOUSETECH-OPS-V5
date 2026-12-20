@@ -401,7 +401,7 @@
     $("#referenceDoc").innerHTML = `<option value="">Brez vezave</option>` + refDocs.map(d=>`<option value="${esc(d.id)}">${esc(d.no || "")} - ${esc(d.customer?.name || "")} (${money(d.totals?.gross)})</option>`).join("");
   }
   function renderBuilder(){
-    $('#builderAdvances').innerHTML=state.docs.filter(d=>d&&d.type==='advance'&&['plačano','paid','poravnano'].includes(String(d.status||'').toLowerCase())&&d.customer?.id===formDoc.customer?.id&&d.projectId===formDoc.projectId).map(d=>`<option value="${esc(d.id)}" ${(formDoc.advanceDocIds||[]).includes(d.id)?'selected':''}>${esc(d.no||'Avans')} · ${money(d.totals?.gross)}</option>`).join('');
+    $('#builderAdvances').innerHTML=state.docs.filter(d=>d&&d.type==='advance'&&['plačano','paid','poravnano'].includes(String(d.status||'').toLowerCase())&&d.customer?.id===formDoc.customer?.id&&String(d.projectId||'')===String(formDoc.projectId||'')&&(!formDoc.referenceDocId||!d.referenceDocId||d.referenceDocId===formDoc.referenceDocId)&&!state.docs.some(x=>x.type==='invoice'&&x.id!==formDoc.id&&!/^storn/i.test(x.status||'')&&x.advanceDocIds?.includes(d.id))).map(d=>`<option value="${esc(d.id)}" ${(formDoc.advanceDocIds||[]).includes(d.id)?'selected':''}>${esc(d.no||'Avans')} · ${money(d.totals?.gross)}</option>`).join('');
     $('#builderTaxReason').value=formDoc.taxManualReason||'';$('#builderTaxManual').checked=formDoc.taxManualConfirmed===true;
     const tax=formDoc.taxProfile||{};
     $$('[name="builderSupplyType"]').forEach(el=>el.checked=el.value===(tax.supplyType||''));
@@ -446,12 +446,30 @@
     renderProjectChain();
     const sourceLink=$("#advanceSourceLink"); if(sourceLink){const offerNo=formDoc.sourceOfferNo||""; const offerId=formDoc.sourceOfferId||""; sourceLink.textContent=normalizeType(formDoc.type)==="advance"&&(offerNo||offerId)?("Vezano na ponudbo "+(offerNo||offerId)+(formDoc.sourceDocumentNo&&formDoc.sourceDocumentNo!==offerNo?" · podlaga "+formDoc.sourceDocumentNo:"")):"";}
   }
+  function advanceSummary(rows){
+    const groups=new Map();
+    for(const row of HTFinanceCalc.dedupeAdvanceLines(rows).filter(r=>r.advanceDeduction)){
+      const id=row.sourceAdvanceDocId||row.sourceAdvanceDocNo||row.id;
+      if(!groups.has(id))groups.set(id,{label:'Plačani avans '+(row.sourceAdvanceDocNo||'brez številke')+(row.sourceAdvancePaidDate?' · '+row.sourceAdvancePaidDate:''),items:[]});
+      groups.get(id).items.push(row);
+    }
+    return [...groups.values()].map(g=>({label:g.label,amount:HTFinanceCalc.documentTotals(g.items).gross}));
+  }
   function renderItems(options={}){
     if(options.rerender!==false) window.HTDocumentItems.render();
     const totals = HTFinanceCalc.documentTotals(state.items);
     $("#sumNet").textContent = money(totals.net);
     $("#sumVat").textContent = money(totals.vat);
     $("#sumGross").textContent = money(totals.gross);
+    const paid=$("#advanceBreakdown");
+    if(paid){
+      paid.replaceChildren();paid.hidden=!state.items.some(r=>r.advanceDeduction);
+      if(!paid.hidden){
+        sheetPair(paid,"Skupaj pred odštetjem",money(HTFinanceCalc.documentTotals(state.items.filter(r=>!r.advanceDeduction)).gross));
+        for(const entry of advanceSummary(state.items))sheetPair(paid,entry.label,money(entry.amount));
+        sheetPair(paid,"Preostanek za plačilo",money(totals.gross),"sheet-total");
+      }
+    }
     const breakdown=$('#sumVatBreakdown');if(breakdown)breakdown.textContent=(totals.vatBreakdown||[]).map(r=>r.reverseCharge?`76.a ${r.rate} % osnova ${money(r.net)}, informativni DDV ${money(r.informativeVat)}`:`${r.rate} % osnova ${money(r.net)}, DDV ${money(r.vat)}`).join(' · ')+(totals.reverseChargeVat?` · informativni DDV 76.a ${money(totals.reverseChargeVat)}`:'');
     validate();
     renderIssueChecks();
@@ -1048,7 +1066,17 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);
     document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){if(state.items.some(i=>String(i.desc||'').trim())&&!confirm('Odpreš nov dokument? Trenutni osnutek bo zamenjan.'))return;resetBuilder(contextualNewType(create.dataset.newDocument));switchView('builder');scheduleDraft();}});
-    $('#builderApplyAdvances').onclick=async()=>{try{const result=await fetchJSON('/finance/v5/advance-preview',{method:'POST',body:collectForm()});state.items=result.items;formDoc={...formDoc,advanceDocIds:result.advanceDocIds,advancesConfirmed:false};renderItems();scheduleDraft();toast('Izbrani avansi so prikazani kot ločene odbitne postavke.');}catch(e){toast(e.message,true);}};
+    $('#builderAdvances').onchange=()=>{
+      formDoc.advanceDocIds=[...$('#builderAdvances').selectedOptions].map(o=>o.value);
+      formDoc.advancesConfirmed=false;
+      state.items=state.items.filter(i=>!i.advanceDeduction);
+      renderItems();scheduleDraft();
+    };
+    $('#builderApplyAdvances').onclick=async()=>{try{
+      const data=collectForm(),key=d=>JSON.stringify([d.id,d.type,d.customer,d.projectId,d.items,d.advanceDocIds]);
+      const result=await fetchJSON('/finance/v5/advance-preview',{method:'POST',body:data});
+      if(key(data)!==key(collectForm()))return toast('Podatki so se spremenili. Ponovno uporabi avanse.',true);
+      state.items=result.items;formDoc={...formDoc,advanceDocIds:result.advanceDocIds,advancesConfirmed:false};renderItems();scheduleDraft();toast('Plačani avansi so odšteti v zaključku računa.');}catch(e){toast(e.message,true);}};
     window.HTV5.init({fetchJSON,toast,customers:()=>state.customers,reload:loadAll,openDocument:doc=>{if(!doc||typeof doc!=="object")return;editingDocId=doc.id;formDoc={...emptyDoc(),...doc,type:normalizeType(doc.type)};state.items=Array.isArray(doc.items)?doc.items.filter(Boolean).map(i=>({...i})):[];if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
     window.HTDocumentWorkflow.init({includeExtra,fetchJSON,toast,documents:()=>state.docs,settings:()=>state.settings,chain:(id)=>chainDocument(id,'invoice'),projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
     window.HTSettlements.init({fetchJSON,toast,saved:record=>{if(!state.settlements.some(s=>s.id===record.id))state.settlements.unshift(record);},modeChanged:mode=>{if($("#docType").value!=="internal")return;const custom=mode==="custom",host=$("#obracunEditor");host.classList.toggle("hidden",!custom);if(custom){formDoc.obracun={mode:"custom",periodFrom:$("#settleFrom").value,periodTo:$("#settleTo").value};HTObracunEditor.render($("#obracunEditorBody"),formDoc.obracun);}else formDoc.obracun=null;},useItems:report=>{
@@ -1108,6 +1136,11 @@ location.replace('./index.html');
       } if(id==="paymentDays") formDoc.dueDateManual=false;
       if(id==="customerSelect"||id==="docType"||id==="paymentDays"||id==="docDate"){ const c=state.customers.find(x=>x.id===$("#customerSelect").value); if(id==="customerSelect"){renderProjectOptions(c?.id||"", ""); if(c){$("#builderRecipient").value=c.vatStatus||"unverified"; $("#builderCountry").value=c.country||"SI";}} const decision=vatDecision(c); if((id==="customerSelect"||id==="docType")&&!(formDoc.type==="advance"&&formDoc.referenceDocId&&id==="customerSelect")){$("#vatMode").value=decision.mode; state.items.forEach(i=>{if(i.advanceDeduction)return; i.vat=decision.rate; i.reverseCharge=decision.mode==="reverse"; i.tax=decision.mode==="reverse"?{mode:"reverse",underlyingRate:$("#builderHousing")?.checked?9.5:22,vat:0}:undefined;}); if($("#builderReverse"))$("#builderReverse").checked=decision.mode==="reverse"; toast(decision.reason, decision.mode==="reverse");} const days=Number($("#paymentDays")?.value); if((id==="paymentDays"||(id==="docDate"&&formDoc.dueDateManual!==true))&&Number.isFinite(days)&&$("#docDate").value)$("#dueDate").value=$("#paymentDays").value===""?"":addDays($("#docDate").value, days); }
       if(id==="vatMode" && ["reverse","zero","exempt"].includes($("#vatMode").value)) state.items.forEach(i=>i.vat=0);
+      if(['customerSelect','projectSelect','docType','referenceDoc'].includes(id)){
+        state.items=state.items.filter(i=>!i.advanceDeduction);
+        formDoc.advancesConfirmed=false;
+        for(const option of $('#builderAdvances').options)option.selected=false;
+      }
       let next=collectForm();
       if(id==='docType'&&editingDocId&&state.docs.find(d=>d.id===editingDocId)?.type!==next.type){editingDocId=null;next.id=uid();next.no='';next.status='Osnutek';delete next.sourceKey;}
       if(id==='docType'&&!editingDocId) next=ensureNewAdvancePaidDate(next);
@@ -1441,11 +1474,13 @@ location.replace('./index.html');
     const issuer=$("#builderIssuer")?.value||state.settings.vatIssuerStatus;
     const vatScore=!issuer?45:formDoc.vatConfirmed?100:80;
     const selected=(formDoc.advanceDocIds||[]).length;
-    const advScore=selected&&!formDoc.advancesConfirmed?80:100;
+    const calculated=new Set(state.items.filter(i=>i.advanceDeduction).map(i=>i.sourceAdvanceDocId));
+    const differs=selected!==calculated.size||(formDoc.advanceDocIds||[]).some(id=>!calculated.has(id));
+    const advScore=differs?40:selected&&!formDoc.advancesConfirmed?80:100;
     return [
       {id:"items", title:"Postavke", score:itemScore, el:"#itemsHeading"},
       {id:"vat", title:"DDV", score:vatScore, el:"#builderIssuer"},
-      {id:"advances", title:"Odštetje izbranih plačanih avansov", score:advScore, el:"#builderAdvances"}
+      {id:"advances", title:differs?"Klikni Uporabi izbrane avanse":"Odštetje izbranih plačanih avansov", score:advScore, el:"#builderAdvances"}
     ];
   }
   function confirmCheck(id){
@@ -1614,7 +1649,7 @@ function downloadName(record){
     sheetPair(sum, "Popust", money(sign*discountSum));
     (totals.vatBreakdown||[]).forEach(row=>sheetPair(sum, "Osnova s popustom "+row.rate+" %", money(sign*row.net)));
     (totals.vatBreakdown||[]).filter(row=>!row.reverseCharge).forEach(row=>sheetPair(sum, "DDV "+row.rate+" %", money(sign*row.vat)));
-    advanceRows.forEach(item=>{const gross=HTFinanceCalc.documentTotals([item]).gross; const label="Plačani avans "+(item.sourceAdvanceDocNo||String(item.desc||item.description||"").replace(/^Odšteti (?:plačani )?avans\s*/i,"").trim()||"brez številke")+(item.sourceAdvancePaidDate?" · "+item.sourceAdvancePaidDate:""); sheetPair(sum, label, money(sign*gross));});
+    if(advanceRows.length)for(const entry of advanceSummary(advanceRows))sheetPair(sum,entry.label,money(sign*entry.amount));
     if(d.type==='proforma'&&d.advancePercent&&payable>0){
       sheetPair(sum,"Vrednost predračuna",money(payable));
       sheetPair(sum,"Predplačilo "+d.advancePercent+" %",money(HTFinanceCalc.advanceShare(payable,d.advancePercent)),"sheet-total");
