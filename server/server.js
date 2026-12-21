@@ -3699,6 +3699,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);
     if(lockedFiscal(old)||d.externalReferenceOnly)continue;
+    try{prepareInvoiceDisplay(d,old);}catch(e){return res.status(e.status||400).json({error:e.message});}
     if(!old||JSON.stringify(old)!==JSON.stringify(d)||!d.pdfArchive){
       const pdf=await archiveFinancePdf('document',d);
       if(!pdf&&d.legalSnapshot&&!d.importedOriginal)return res.status(400).json({error:'Izdaja ustavljena. Lokalnega PDF ni mogoče pripraviti.'});
@@ -4188,10 +4189,69 @@ function billingInput(){
     projects,customers:finCustomers,settings:finSettings};
 }
 function billingBook(){return billing.ledger(billingInput());}
+function invoiceSource(doc){
+  const matches=billingBook().records().filter(source=>source.record.id===doc.sourceSettlementId);
+  if(matches.length!==1)throw Error('Izberi en veljaven obračun.');
+  return matches[0].record;
+}
+function invoiceDisplay(doc){
+  delete doc.settlementAttachment;
+  if(doc.billingMode==='summary'){
+    const people=Object.entries(users).map(([email,user])=>({email,name:user.name}));
+    doc.settlementAttachment=require('./invoice-attachment').build(doc,invoiceSource(doc),people);
+  }
+  const shown=require('../web/invoice-display').project(doc);
+  if(shown.warning)doc.billingWarning=shown.warning;
+  else delete doc.billingWarning;
+}
+function prepareInvoiceDisplay(doc,old){
+  if(old&&!finDocDraft(old))return;
+  if(doc.type!=='invoice'||!old?.sourceSettlementId||!old?.billingVersion){
+    delete doc.billingMode;
+    delete doc.billingIntent;
+    delete doc.billingWarning;
+    delete doc.settlementAttachment;
+    return;
+  }
+  if(JSON.stringify(old)===JSON.stringify(doc))return;
+  if(!old.billingMode&&!doc.billingMode&&!doc.settlementAttachment)return;
+  if(!doc.billingMode)doc.billingMode=old.billingMode||'selected';
+  doc.sourceSettlementId=old.sourceSettlementId;
+  doc.sourceSettlementNo=old.sourceSettlementNo;
+  doc.sourceSettlementVersion=old.sourceSettlementVersion||1;
+  invoiceDisplay(doc);
+}
+app.get('/finance/docs/:id/settlement.pdf',authRequired,financeAccess,async(req,res)=>{
+  const doc=finDocs.find(d=>d.id===req.params.id);
+  if(!doc?.settlementAttachment||doc.billingMode!=='summary')return res.status(404).json({error:'Račun nima pripetega obračuna.'});
+  try{
+    const pdf=await require('./invoice-attachment').pdf(doc);
+    res.set('Cache-Control','private, no-store').attachment('Obracun-'+doc.sourceSettlementNo+'-v'+doc.sourceSettlementVersion+'.pdf').type('application/pdf').send(pdf);
+  }catch(e){res.status(e.status||400).json({error:e.message});}
+});
+// A preview follows the same reservation and profile checks as saving. It
+// never assigns a number, creates a document, or touches the PDF archive.
+app.post('/finance/docs/:id/preview',authRequired,financeAccess,companyScope.scopeRequest,async(req,res)=>{
+  try{
+    const old=finDocs.find(d=>d.id===req.params.id);
+    if(!old?.billingVersion||!old.sourceSettlementId||!finDocDraft(old)||req.body?.id!==old.id||
+       req.body?.type!=='invoice'||!Array.isArray(req.body.items))return res.status(400).json({error:'Odpri shranjen osnutek računa iz obračuna.'});
+    const doc={...req.body,id:old.id,status:'Osnutek',no:'',sourceSettlementId:old.sourceSettlementId,sourceSettlementNo:old.sourceSettlementNo};
+    delete doc.pdfArchive;
+    delete doc.legalSnapshot;
+    billing.validate(billingInput(),finDocs.map(d=>d===old?doc:structuredClone(d)));
+    prepareInvoiceDisplay(doc,old);
+    doc.totals=require('../web/finance-calc').documentTotals(doc.items);
+    const font=fs.readFileSync(path.join(WEB_DIR,'vendor/fonts/DejaVuSans.ttf')).toString('base64');
+    const pdf=await financePdfLib.documentPdf(doc,font);
+    res.set('Cache-Control','private, no-store').type('application/pdf').send(Buffer.from(pdf.output('arraybuffer')));
+  }catch(e){res.status(e.status||400).json({error:e.message});}
+});
 function prepareInvoice(req,res,adapter){
   return withFinanceWrite(async()=>{
     const result=billingBook().transfer(req.params.id,req.body||{},req.user.email,adapter);
     if(result.created){
+      invoiceDisplay(result.doc);
       saveFinDocs([...finDocs,result.doc]);
     }
     res.status(result.created?201:200).json(result.doc);

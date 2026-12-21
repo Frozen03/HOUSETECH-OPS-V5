@@ -5,6 +5,10 @@ window.HTBillableSettlements = (() => {
   const number = n => new Intl.NumberFormat('sl-SI', {maximumFractionDigits: 6}).format(n);
   const text = value => String(value ?? '').toLocaleLowerCase('sl-SI');
   const decimal = value => /^\d+(?:[.,]\d+)?$/.test(value.trim()) ? Number(value.replace(',', '.')) : NaN;
+  const amounts = rows => window.HTFinanceCalc.documentTotals(rows);
+  const VAT = row => row.vat == null || row.vat === '' ? 'DDV za pregled' :
+    (row.reverseCharge || row.tax?.mode === 'reverse' ? '76.a · ' : 'DDV ') +
+    number(row.tax?.underlyingRate ?? row.underlyingRate ?? row.vat) + ' %';
   let previous, api;
 
   // Retry a lost response with the same idempotency key. A changed selection is a new intent.
@@ -17,6 +21,52 @@ window.HTBillableSettlements = (() => {
     });
   }
 
+  // The invoice keeps the original lines. The customer-facing projection is
+  // never assigned back to the editor, to the ledger or to the PUT payload.
+  function linked(doc) {
+    return doc?.type === 'invoice' && !!doc.sourceSettlementId && !doc.importedOriginal &&
+      (!!doc.billingMode || doc.items?.some(row => row?.sourceSettlementRowId));
+  }
+  function attachmentKey(doc) {
+    return doc && JSON.stringify([doc.billingMode, doc.customer?.id, doc.projectId,
+      doc.items?.map(r => [r.sourceSettlementRowId,r.desc,r.name,r.description,r.qty,r.uom,r.price,
+        r.discount,r.vat,r.taxCategory,r.section,r.reverseCharge,r.advanceDeduction])]);
+  }
+  function render(doc, original) {
+    const panel = byId('billingDisplay');
+    panel.hidden = !linked(doc);
+    if (panel.hidden) {
+      byId('billingRows').replaceChildren();
+      return;
+    }
+    const { esc, money } = api;
+    const mode = byId('billingMode');
+    const locked = original && original.status !== 'Osnutek';
+    mode.value = doc.billingMode || 'selected';
+    mode.disabled = !!locked;
+    const view = window.HTInvoiceDisplay.project(locked ? doc : {...doc,status:'Osnutek',totals:undefined});
+    byId('billingTitle').textContent = 'Prikaz računa · ' + (doc.sourceSettlementNo || 'Iz obračuna');
+    const sections = [...new Set(doc.items.filter(r=>r.sourceSettlementRowId).map(r=>r.section).filter(Boolean))];
+    byId('billingSource').textContent = [
+      sections.length ? 'Izvorni sklopi · ' + sections.join(', ') : '',
+      locked ? 'Spodaj je tudi izvorni popis.' : 'Način prikaza ne spremeni izbranih količin. Podrobnosti lahko urediš v popisu.'
+    ].filter(Boolean).join(' · ');
+    byId('billingWarning').textContent = view.warning || '';
+    const rows = window.HTFinanceCalc.dedupeAdvanceLines(view.items).filter(r=>r.type!=='section');
+    byId('billingRows').innerHTML = rows.map(r => {
+      const cents = window.HTFinanceCalc.lineNetCents(r);
+      return '<div class="billing-row"><div>' + esc(r.desc || r.name || 'Postavka') +
+        '<small>' + esc([number(r.qty),r.uom,'·',VAT(r)].filter(Boolean).join(' ')) + '</small></div>' +
+        '<strong>' + (cents==null?'—':esc(money(cents/100))) + '</strong></div>';
+    }).join('');
+    byId('billingSupplement').hidden = mode.value !== 'summary';
+    const changed = !locked && attachmentKey(original) !== attachmentKey(doc);
+    byId('billingAttachmentStatus').textContent = changed ?
+      'Pred prenosom priloge shrani spremembe v osnutku.' :
+      'Na računu je obvezna zunanja priloga z obračunanimi postavkami.';
+    byId('billingAttachment').disabled = !!changed;
+  }
+
   function init(config) {
     api = config;
     const { esc, money, displayDate } = config;
@@ -24,6 +74,7 @@ window.HTBillableSettlements = (() => {
     const results = byId('billResults'), search = byId('billSearch'), lines = byId('billLines');
     const confirm = byId('billConfirm'), resume = byId('billResume'), reload = byId('billReload');
     const detail = byId('billDetail'), info = byId('billInfo'), close = byId('billClose');
+    const mode = byId('billMode'), amount = byId('billAmount');
     let all = [], selected, generation = 0, pending = false;
     const narrow = matchMedia('(max-width: 700px)');
     const label = s => [s.number, s.project || s.title || 'Obračun', s.object].filter(Boolean).join(' · ');
@@ -31,7 +82,59 @@ window.HTBillableSettlements = (() => {
     const controls = () => {
       resume.hidden = !selected?.draftId;
       confirm.hidden = !selected || !!selected.reason || !selected.rows.some(r => !r.reason && r.remaining > 0);
+      byId('billOptions').hidden = confirm.hidden;
     };
+    function updateAmount() {
+      if (!selected || confirm.hidden) return;
+      const items = [];
+      for (const [i, el] of Array.from(lines.children).entries()) {
+        if (!el.querySelector('input').checked) continue;
+        const row = selected.rows[i];
+        const qty = decimal(el.querySelector('[data-bill-qty]').value);
+        if (!(qty > 0 && qty <= row.remaining)) {
+          amount.textContent = 'Preveri izbrane količine pred prenosom.';
+          return;
+        }
+        items.push({...row, qty});
+      }
+      const totals = amounts(items);
+      const vat = items.some(row => row.vat == null || row.vat === '') ?
+        'V osnutku preveri manjkajoče stopnje DDV.' :
+        totals.vatBreakdown.map(r => number(r.rate)+' % · osnova '+money(r.net)+' · DDV '+money(r.vat)).join('  /  ');
+      const sections = [...new Set(items.map(row => row.section).filter(Boolean))];
+      amount.innerHTML = '<strong>Na račun brez DDV · '+esc(money(totals.net))+'</strong>' +
+        (items.length ? '<small>'+esc(vat)+'</small>' : '') +
+        (sections.length ? '<small>Sklopi · '+esc(sections.join(', '))+'</small>' : '');
+    }
+    function applyMode() {
+      const partial = mode.value === 'selected';
+      error.textContent = '';
+      byId('billModeHint').textContent = {
+        all:'Na račun se prenesejo vse razpoložljive količine, vsaka postavka posebej.',
+        selected:'Označi delo in material ter po potrebi zmanjšaj količine.',
+        summary:'Vse preostale postavke se združijo, če imajo enako davčno obravnavo. Zunanji obračun je obvezna priloga.',
+        sections:'Vse preostale postavke se razvrstijo po izvornih sklopih in davčnih skupinah. Brez sklopov ostane razčlenjen popis.'
+      }[mode.value];
+      for (const [i, box] of Array.from(lines.children).entries()) {
+        const qty = box.querySelector('[data-bill-qty]');
+        if (!qty) continue;
+        const check = box.querySelector('input'), unit = box.querySelector('[data-bill-unit]');
+        if (!partial && !check.disabled) {
+          check.dataset.choice = String(check.checked);
+          qty.dataset.choice = qty.value;
+          check.checked = true;
+          qty.value = String(selected.rows[i].remaining).replace('.', ',');
+        } else if (partial && check.disabled) {
+          check.checked = check.dataset.choice === 'true';
+          qty.value = qty.dataset.choice;
+        }
+        check.disabled = !partial;
+        qty.readOnly = !partial;
+        qty.disabled = unit.disabled = !check.checked;
+        qty.removeAttribute('aria-invalid');
+      }
+      updateAmount();
+    }
     function renderList() {
       const match = text(search.value.trim());
       const shown = all.filter(s => text([label(s), s.customer, s.status, period(s)].join(' ')).includes(match));
@@ -56,6 +159,8 @@ window.HTBillableSettlements = (() => {
         return;
       }
       selected = s;
+      mode.value = 'selected';
+      amount.replaceChildren();
       error.textContent = '';
       for (const el of results.children) el.setAttribute('aria-pressed', String(el.dataset.billSource === s?.id));
       lines.replaceChildren();
@@ -82,7 +187,8 @@ window.HTBillableSettlements = (() => {
         const box = document.createElement('div');
         box.className = 'bill-line';
         box.innerHTML = '<label><input type="checkbox" ' + (disabled ? 'disabled' : 'checked') + '> <b>' +
-          esc(row.desc) + '</b></label><small>' + esc(row.reason || 'Preostane ' + number(row.remaining) +
+          esc(row.desc) + '</b></label><small>' + esc([row.section, VAT(row)].filter(Boolean).join(' · ')) +
+          '</small><small>' + esc(row.reason || 'Preostane ' + number(row.remaining) +
           ' od ' + number(row.qty) + ' ' + (row.uom || '') + (row.price == null ? '' : ' · ' + money(row.price) + ' na enoto')) + '</small>';
         if (!disabled) {
           box.insertAdjacentHTML('beforeend', '<label class="field">Na račun<input data-bill-qty inputmode="decimal" value="' +
@@ -94,6 +200,7 @@ window.HTBillableSettlements = (() => {
         }
         lines.append(box);
       }
+      applyMode();
       detail.scrollTop = 0;
       if (narrow.matches) byId('billBack').focus();
     }
@@ -159,8 +266,10 @@ window.HTBillableSettlements = (() => {
         units[row.id] = unit.value.trim();
       }
       if (!itemIds.length) { error.textContent = 'Označi vsaj eno postavko.'; return; }
-      submit(() => createInvoice(selected.id, { itemIds, quantities, units, revision: selected.revision }));
+      submit(() => createInvoice(selected.id, { billingMode:mode.value, itemIds, quantities, units, revision: selected.revision }));
     };
+    mode.onchange = applyMode;
+    lines.oninput = updateAmount;
     search.oninput = renderList;
     close.onclick = () => modal.close();
     modal.oncancel = e => { if (pending) e.preventDefault(); };
@@ -177,5 +286,5 @@ window.HTBillableSettlements = (() => {
       load(id);
     };
   }
-  return { init, createInvoice };
+  return { init, createInvoice, render, linked };
 })();

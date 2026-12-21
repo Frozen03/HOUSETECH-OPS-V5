@@ -251,7 +251,9 @@ function classicRows(record, sign){
       const price=Number(item.price)||0;
       const before=sign*require('../web/finance-calc').lineNetCents({...item,discount:0})/100;
       beforeSum+=before;
-      body.push([name, detail&&detail!==name?detail:'', slNumber(qty), item.uom||'', unitPrice(price), Number(item.discount)?pctClassic(item.discount):'', eurClassic(before)]);
+      const label=record.billingMode==='summary'&&item.sourceSettlementRowIds
+        ?[{content:name,colSpan:2}]:[name,detail&&detail!==name?detail:''];
+      body.push([...label,slNumber(qty),item.uom||'',unitPrice(price),Number(item.discount)?pctClassic(item.discount):'',eurClassic(before)]);
     });
     if(title) body.push([{content:'Vsota sklopa', colSpan:6, styles:{fontStyle:'bold', halign:'left', fillColor:[205,224,237], textColor:[0,0,0]}}, {content:eurClassic(beforeSum), styles:{halign:'right', fontStyle:'bold', fillColor:[205,224,237], textColor:[0,0,0]}}]);
     bucket=[];
@@ -369,7 +371,22 @@ async function classicDocumentPdf(record, fallbackFont){
   const settings={...pdfDefaults, ...(record.settingsSnapshot||{})};
   const doc=new jsPDF({unit:'mm',format:'a4',compress:true});
   const fontName=loadClassicFont(doc, fallbackFont);
-  const swapQuotes=configurationQuotes(record.items||[]);
+  const display=record.type==='invoice'&&record.billingMode
+    ?require('../web/invoice-display').project(record):{items:record.items||[]};
+  const shown={...record,items:display.items};
+  // A mixed-tax summary must stay itemized. Use its reviewed public labels
+  // even when falling back to individual rows, never raw journal descriptions.
+  if(record.billingMode==='summary'&&display.mode!=='summary'){
+    const view=require('./invoice-attachment').verify(record);
+    let next=0;
+    shown.items=display.items.filter(item=>item.type!=='section').map(item=>{
+      if(item.advanceDeduction)return item;
+      const [part,index]=view.order[next++];
+      const row=view[part][index];
+      return {qty:row.qty,price:row.price,vat:item.vat,uom:row.uom,name:row.description};
+    });
+  }
+  const swapQuotes=configurationQuotes(shown.items);
   const hasSwaps=swapQuotes.groups.length>0;
   let startY=classicHeader(doc, record, settings, fontName);
   const grey=[217,217,217], widths=[36.1,41.3,14.4,12.6,23.5,23.4,28.6];
@@ -379,7 +396,7 @@ async function classicDocumentPdf(record, fallbackFont){
   autoTable(doc,{
     startY, rowPageBreak:'avoid', margin:{top:14,bottom:16,left:16.6,right:13.5}, tableWidth:179.9, showHead:'everyPage',
     head:[['POSTAVKA','OPIS','KOLIČINA','ENOTA','CENA ENOTE (€)','POPUST','ZNESEK\n(brez popusta)']],
-    body:classicRows(record, sign),
+    body:classicRows(shown, sign),
     styles:{...gridStyles,lineWidth:0},
     headStyles:gridHead,
     columnStyles:{0:{cellWidth:36.1,halign:'left'},1:{cellWidth:41.3,halign:'left'},2:{cellWidth:14.4,halign:'right'},3:{cellWidth:12.6,halign:'right'},4:{cellWidth:23.5,halign:'right'},5:{cellWidth:23.4,halign:'right'},6:{cellWidth:28.6,halign:'right'}},
@@ -387,7 +404,7 @@ async function classicDocumentPdf(record, fallbackFont){
       if(data.section==='head'){data.cell.styles.fillColor=[255,255,255];return;}
       if(data.section!=='body') return;
       const span=data.cell.colSpan||1;
-      if(span>1||data.row.raw?.[0]?.colSpan>1){data.cell.styles.fillColor=sectionColor;data.cell.styles.fontStyle=fontName==='Report'?'normal':'bold';data.cell.styles.halign=data.column.index===6?'right':'left';data.cell.styles.textColor=[0,0,0];return;}
+      if(span>2||data.row.raw?.[0]?.colSpan>2){data.cell.styles.fillColor=sectionColor;data.cell.styles.fontStyle=fontName==='Report'?'normal':'bold';data.cell.styles.halign=data.column.index===6?'right':'left';data.cell.styles.textColor=[0,0,0];return;}
       const zebra=data.row.index%2===0;
       data.cell.styles.fillColor=(zebra||data.column.index===6)?grey:[255,255,255];
     },
@@ -395,7 +412,7 @@ async function classicDocumentPdf(record, fallbackFont){
       const pdf=data.doc,c=data.cell;
       if(data.section==='head')return;
       if(data.section!=='body')return;
-      const isSection=data.row.raw?.[0]?.colSpan>1;
+      const isSection=data.row.raw?.[0]?.colSpan>2;
       pdf.setDrawColor(...gridColor);pdf.setLineWidth(0.2);
       pdf.line(c.x,c.y,c.x,c.y+c.height);
       if(data.column.index+(c.colSpan||1)>=7)pdf.line(c.x+c.width,c.y,c.x+c.width,c.y+c.height);
@@ -423,7 +440,8 @@ async function classicDocumentPdf(record, fallbackFont){
   const advances=(record.items||[]).filter(item=>item&&item.advanceDeduction);
   const calc=require('../web/finance-calc');
   const fullTotals=calc.documentTotals(lines);
-  const before=sign*lines.reduce((sum,item)=>sum+calc.lineNetCents({...item,discount:0}),0)/100;
+  const shownLines=shown.items.filter(item=>item&&item.type!=='section'&&!item.advanceDeduction);
+  const before=sign*shownLines.reduce((sum,item)=>sum+calc.lineNetCents({...item,discount:0}),0)/100;
   const discount=before-sign*fullTotals.net;
   const remainingTotals=calc.documentTotals(calc.dedupeAdvanceLines(record.items||[]));
   const advancePaid=Math.round((fullTotals.gross-remainingTotals.gross)*100)/100;
@@ -466,6 +484,7 @@ async function classicDocumentPdf(record, fallbackFont){
   let totalsY=doc.lastAutoTable.finalY;
   if(totalsY+rows.length*6.4>280){doc.addPage(); totalsY=16;}
   let y=drawTotals(doc, fontName, totalsY, rows)+8;
+  if(display.warning)y=writeWrapped(doc,fontName,display.warning,17.2,y,175,'bold')+3;
   if(hasSwaps){
     y+=2;
     if(y>250){doc.addPage();y=16;}
@@ -570,7 +589,15 @@ async function classicDocumentPdf(record, fallbackFont){
 }
 async function documentPdf(d, font, logo){
   if(String(d.type||'')==='internal') return legacyDocumentPdf(d, font, logo);
-  return classicDocumentPdf(d, font);
+  const doc=await classicDocumentPdf(d,font);
+  if(d.type!=='invoice'||d.billingMode!=='summary')return doc;
+  const {bytes,pages}=await require('./invoice-attachment').combined(doc.output('arraybuffer'),d);
+  // Preserve the binary output interface shared by previews and the archive.
+  return {getNumberOfPages:()=>pages,output(format){
+    if(format==='arraybuffer')return bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+    if(!format)return bytes.toString('latin1');
+    throw new Error('Za združen PDF uporabi binarni prenos.');
+  }};
 }
 
 

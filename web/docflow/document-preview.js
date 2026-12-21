@@ -27,13 +27,16 @@
     invoice:"ŠT. RAČUNA", proforma:"ŠT. PREDRAČUNA", advance:"ŠT. AVANSNEGA RAČUNA",
     credit:"ŠT. DOBROPISA", offer:"ŠT. PONUDBE", internal:"ŠT. OBRAČUNA"
   };
-  async function fetchJSON(url){
+  async function fetchDoc(url){
     const headers = {};
     const accessToken = localStorage.getItem('jwt');
     const financeToken = localStorage.getItem('finance_token');
     if(accessToken) headers.Authorization = "Bearer " + accessToken;
     if(financeToken) headers["X-Finance-Token"] = financeToken;
-    const res = await fetch(url, { headers, credentials:"include",signal:HTSession.signal });
+    return fetch(url, { headers, credentials:"include",signal:HTSession.signal });
+  }
+  async function fetchJSON(url){
+    const res=await fetchDoc(url);
     const data = await res.json().catch(()=>({}));
     HTSession.signal?.throwIfAborted();
     if(!res.ok) throw new Error(data.error || res.statusText);
@@ -116,6 +119,22 @@
   async function render(){
     const data = await loadData();
     if(!data){ alert("Ni podatkov za dokument."); return; }
+    if(data.type==='invoice'&&data.sourceSettlementId&&['summary','sections'].includes(data.billingMode)){
+      const response=await fetchDoc('/finance/docs/'+encodeURIComponent(data.id)+'/pdf');
+      if(!response.ok)throw Error('PDF računa ni dosegljiv.');
+      const bytes=await response.blob();
+      HTSession.signal?.throwIfAborted();
+      const url=URL.createObjectURL(bytes);
+      const frame=document.createElement('iframe');
+      frame.title='Predogled računa';
+      frame.src=url;
+      frame.style.cssText='display:block;width:100%;height:100dvh;border:0';
+      document.body.replaceChildren(frame);
+      const release=()=>URL.revokeObjectURL(url);
+      window.addEventListener('pagehide',release,{once:true});
+      window.addEventListener('ht-session-end',release,{once:true});
+      return;
+    }
     const draft=String(data.status||'Osnutek').toLowerCase()==='osnutek';
     $('draftNotice').hidden=!(draft||data.taxReview);$('draftNotice').textContent=data.taxReview?'OSNUTEK – DDV ZA PREGLED':'OSNUTEK – NI IZDAN DOKUMENT';
     fillStatic(data);

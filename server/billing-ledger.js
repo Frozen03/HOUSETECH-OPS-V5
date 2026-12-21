@@ -17,6 +17,11 @@ const fail = (message,status=409) => { throw Object.assign(new Error(message),{s
 const ambiguous='Povezava z izvorno izvedbo ni jasna. Pred prenosom ročno preveri dnevnik in obračun.';
 const positive = n => typeof n==='number' && Number.isFinite(n) && n>0;
 const text = value => String(value??'').trim();
+const modes=new Set(['all','selected','summary','sections']);
+function mode(value){
+  if(!modes.has(value))fail('Izberi način prenosa iz obračuna.',400);
+  return value;
+}
 const name = value => text(value?.name??value);
 const rowsOf = doc => Array.isArray(doc.items)?doc.items:[];
 const total = rows => Math.round(rows.reduce((sum,r)=>sum+Math.round(r.remaining*r.price*100),0))/100;
@@ -125,14 +130,14 @@ function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
     else if(new Set(rows.map(x=>x.id)).size!==rows.length)reason='Oznake postavk niso enolične. Preveri izvor.';
     else if(!rows.some(x=>x.remaining>0))reason=rows.find(x=>x.reason)?.reason||'Vse postavke so že na računu ali osnutku.';
     const current=docs.find(d=>active(d)&&draft(d)&&d.sourceSettlementId===r.id);
-    return {id:r.id,kind,number:r.number||r.no||'',title:r.title||[object?'Obračun objekta':'Obračun projekta',projectName,object].filter(Boolean).join(' · '),
+    return {id:r.id,kind,version:r.version||1,number:r.number||r.no||'',title:r.title||[object?'Obračun objekta':'Obračun projekta',projectName,object].filter(Boolean).join(' · '),
       customer:customers.find(c=>c.id===customerId)?.name||r.customer?.name||project?.customerName||'',
       customerId,project:projectName,projectId,object,from:r.periodFrom||r.from||r.serviceRange?.from||r.date||'',
       to:r.periodTo||r.to||r.serviceRange?.to||r.date||'',status:r.status||'Shranjen',reason,remaining:total(rows),
       revision:r.updatedAt??r.createdAt??r.ts??null,draftId:current?.id||'',rows};
   }
   function list(){
-    return records().map(adapt).map(r=>({...r,rows:r.rows.map(({id,desc,qty,remaining,price,uom,reason})=>({id,desc,qty,remaining,price,uom,reason}))}));
+    return records().map(adapt).map(r=>({...r,rows:r.rows.map(({id,desc,qty,remaining,price,uom,reason,section,vat,taxCategory})=>({id,desc,qty,remaining,price,uom,reason,section,vat,taxCategory}))}));
   }
 
   function transfer(id,body,actor,adapter){
@@ -149,9 +154,15 @@ function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
     if(customerId&&!customer)fail('Izberi veljavno stranko.',400);
     if(customer)assertOwner(customer);
     const requestId=text(body.requestId);
+    const billingMode=mode(body.billingMode??'selected');
+    const billingIntent=crypto.createHash('sha256').update(JSON.stringify([billingMode,customerId,
+      body.itemIds,body.quantities,body.units])).digest('hex');
     const previous=docs.find(d=>active(d)&&d.sourceSettlementId===id&&requestId&&d.billingRequest===requestId);
-    if(previous)return {doc:previous,created:false};
-    const ids=body.itemIds??(adapter==='work'?record.rows.filter(r=>r.remaining>0).map(r=>r.id):null);
+    if(previous){
+      if(previous.billingIntent&&previous.billingIntent!==billingIntent)fail('Ponovljena zahteva ima drugačne postavke ali način prikaza. Odpri shranjeni osnutek.');
+      return {doc:previous,created:false};
+    }
+    const ids=body.itemIds??(adapter==='work'||billingMode!=='selected'?record.rows.filter(r=>r.remaining>0).map(r=>r.id):null);
     if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length){
       if(adapter==='work'&&record.draftId)return {doc:docs.find(d=>d.id===record.draftId),created:false};
       fail('Izberi zaračunljive postavke.',400);
@@ -165,10 +176,14 @@ function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
       selected.every(row=>d.items.some(i=>i.sourceSettlementRowId===row.id&&
         (body.quantities?.[row.id]==null||Number(body.quantities[row.id])===i.qty))));
     if(retry){
+      if(body.billingMode&&retry.billingMode!==billingMode)fail('Izbor je že v osnutku. Za drug prikaz odpri ta osnutek.');
       if(legacyEditor&&!requestId)fail('Izbrana postavka je že vključena v osnutek.',409);
       return {doc:retry,created:false};
     }
     if(record.reason)fail(record.reason);
+    if(billingMode==='all'&&record.rows.some(row=>!row.reason&&row.remaining>0&&
+      (!ids.includes(row.id)||body.quantities?.[row.id]!=null&&body.quantities[row.id]!==row.remaining)))
+      fail('Za delno količino ali izbor postavk uporabi izbrane vrstice.',400);
     const pending=new Map();
     const items=selected.map(row=>{
       const qty=body.quantities?.[row.id]??row.remaining;
@@ -188,6 +203,7 @@ function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
     const doc=company.applyScope({id:crypto.randomUUID(),type:'invoice',status:'Osnutek',no:'',items,customer:customer||{},
       date:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana'}).format(new Date()),
       projectId:record.projectId,project:record.project,sourceSettlementId:id,sourceSettlementNo:record.number,
+      billingMode,billingIntent,sourceSettlementVersion:record.version,
       sourceSettlementRowIds:ids,sourceJobIds:unique(items.map(i=>i.sourceJobId)),billingRequest:requestId,billingVersion:1,
       sourceKey:'settlement:'+id,vatConfirmed:false,notes:'',settingsSnapshot:settings,
       ts:Date.now(),createdBy:actor,totals:calc.documentTotals(items)});
@@ -223,10 +239,18 @@ function validate(input,incoming){
   const book=ledger({...input,docs:[...fixed,...input.docs.filter(d=>d.type==='internal')]});
   for(const {old,doc} of changes){
     if(old?.billingRequest)doc.billingRequest=old.billingRequest;
+    if(old?.billingIntent)doc.billingIntent=old.billingIntent;
     const previous=new Map(rowsOf(old||{}).map(r=>[r.id,r]));
     const seen=new Set(),linked=[];
     const record=old?.sourceSettlementId&&book.records(true).find(s=>s.record.id===old.sourceSettlementId);
     const report=record&&book.adapt(record);
+    if(report){
+      doc.billingMode=mode(doc.billingMode??old.billingMode??'selected');
+      doc.sourceSettlementId=report.id;
+      doc.sourceSettlementNo=report.number;
+      doc.sourceSettlementVersion=report.version;
+      if(record.kind==='work'&&!require('./work-flow').validForBilling(record.record))fail('Obračun ni več potrjen.');
+    }
     if(report?.projectId&&doc.projectId!==report.projectId)fail('Projekt se ne ujema z obračunom.');
     if(report?.customerId&&doc.customer?.id!==report.customerId)fail('Stranka se ne ujema z obračunom.');
     for(const row of rowsOf(doc)){
@@ -243,6 +267,7 @@ function validate(input,incoming){
       seen.add(row.id);
       const settlementRow=report?.rows.find(x=>x.id===row.sourceSettlementRowId);
       if(row.sourceSettlementRowId&&(!saved||!settlementRow||settlementRow.reason||settlementRow.key!==row.sourceLineKey))fail(ambiguous);
+      if(settlementRow)row.section=settlementRow.section;
       const original=idsOf(row).length?book.source(row):settlementRow;
       const line=original&&{...original,qty:original.qty??settlementRow?.capacity,
         uom:original.uom||settlementRow?.uom||saved?.uom};

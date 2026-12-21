@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="./finance.css?v=opt02" />
   <link rel="stylesheet" href="./proforma-agreement.css?v=pro-dog" />
   <link rel="stylesheet" href="./settlements.css?v=obr-prip" />
+  <link rel="stylesheet" href="./billable-settlements.css?v=rac-pren" />
   <link rel="stylesheet" href="./import-review.css?v=io-02" />
 <link rel="stylesheet" href="./day-theme.css?v=sky-initial">
 <script src="./day-theme.js?v=sky-initial"></script>
@@ -243,6 +244,24 @@
 </div></details>
             <section id="worklistPanel" class="worklist-panel hidden" style="display:none"><label class="field"><span>Kaj je treba narediti?</span><textarea id="worklistText" rows="5" placeholder="25kos Tem čatež vtičnice (dobava, montaža)"></textarea></label><button type="button" id="worklistPrepare" class="btn">Pripravi postavke</button><div id="worklistPreview" class="hidden"></div></section>
             <div class="inline-actions"><button type="button" id="importJobsBtn" class="btn hidden"><i class="fa-solid fa-helmet-safety"></i> Uvozi dnevnike</button></div>
+<section id="billingDisplay" aria-labelledby="billingTitle" hidden>
+  <div class="billing-heading">
+    <h3 id="billingTitle">Prikaz računa</h3>
+    <label class="field"><span>Način prikaza</span><select id="billingMode">
+      <option value="all">Vse postavke</option>
+      <option value="selected">Izbrane postavke</option>
+      <option value="summary">Skupna postavka s prilogo</option>
+      <option value="sections">Po sklopih</option>
+    </select></label>
+  </div>
+  <p id="billingSource" class="muted"></p>
+  <p id="billingWarning" role="status"></p>
+  <div id="billingRows"></div>
+  <div id="billingSupplement" hidden>
+    <button id="billingAttachment" type="button" class="btn"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Prenesi zunanji obračun</button>
+    <small id="billingAttachmentStatus" role="status"></small>
+  </div>
+</section>
 <section class="document-items" aria-labelledby="itemsHeading">
 <div class="items-panel-head"><div><h3 id="itemsHeading">Popis postavk <span id="itemsCount"></span></h3><p>Dodaj delo ali material. Za urejanje klikni postavko.</p></div><div class="row-actions"><button type="button" id="addSectionBtn" class="btn">+ Sklop</button><button type="button" id="addItemBtn" class="btn btn-primary"><i class="fa-solid fa-plus"></i> Dodaj postavko</button></div></div>
 <div class="document-items-wrap"><table class="document-items-table"><thead><tr><th class="col-drag"><span class="sr-only">Premakni</span></th><th>Zap.</th><th>Postavka</th><th>Količina</th><th>EM</th><th>Cena</th><th>Popust %</th><th>DDV</th><th>Znesek</th><th><span class="sr-only">Dejanja</span></th></tr></thead><tbody id="itemsBody"></tbody></table><div class="catalog-quick" style="display:none"><input id="catalogQuickAdd" type="search" placeholder="+ Postavka iz cenika" aria-label="Postavka iz cenika" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"></div></div>
@@ -420,6 +439,16 @@
       <section id="billDetail" aria-label="Izbrani obračun">
         <button id="billBack" class="btn" type="button">Nazaj na seznam</button>
         <div id="billInfo"></div>
+        <div id="billOptions" hidden>
+          <label class="field"><span>Prenos v osnutek računa</span><select id="billMode">
+            <option value="all">Vse preostale postavke</option>
+            <option value="selected" selected>Izbrane postavke in količine</option>
+            <option value="summary">Skupna postavka s prilogo</option>
+            <option value="sections">Po sklopih</option>
+          </select></label>
+          <p id="billModeHint" class="muted"></p>
+          <div id="billAmount" aria-live="polite"></div>
+        </div>
         <div id="billLines"></div>
       </section>
     </div>
@@ -430,12 +459,13 @@
       <button class="btn btn-primary" id="billConfirm" type="button">Potrdi in pripravi osnutek</button>
     </footer>
   </dialog>
-  <script src="./billable-settlements.js?v=opt-03a"></script>
+  <script src="./billable-settlements.js?v=rac-pren"></script>
   <script src="./settlement-profiles.js?v=obr-prip"></script>
-  <script src="./settlements.js?v=obr-prip"></script>
+  <script src="./settlements.js?v=rac-pren"></script>
   <script src="./app-session.js?v=opt04"></script>
 <script src="./save-guard.js"></script><script src="./v5.js?v=opt04"></script><script src="./document-export.js?v=io-02"></script><script src="./finance-fx.js?v=fin-x03"></script><script src="./transfer-ui.js?v=opt04"></script><script src="./import-review.js?v=opt04"></script><script src="./inbound.js?v=opt04"></script>
   <script src="./finance-calc.js"></script>
-  <script src="./document-items.js?v=pro-dog"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=obr-prip"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./proforma-agreement.js?v=pro-dog"></script><script src="./finance.js?v=obr-prip"></script>
+  <script src="./invoice-display.js?v=rac-pren"></script>
+  <script src="./document-items.js?v=pro-dog"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=obr-prip"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./proforma-agreement.js?v=pro-dog"></script><script src="./finance.js?v=rac-pren"></script>
 </body>
 </html>

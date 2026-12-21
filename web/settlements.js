@@ -117,7 +117,7 @@
   }
   function scopeHeading(r,title,view,internal){
     const number=r.number||'Ob shranitvi',status=saved?r.status||'Shranjeno':'Predogled';
-    return '<div class="settlement-heading"><div><div class="eyebrow">'+esc(r.company.name)+'</div><h2>'+esc(title)+'</h2>'+
+    return '<div class="settlement-heading"><div><div class="eyebrow">'+esc(r.company?.name||"HOUSETECH")+'</div><h2>'+esc(title)+'</h2>'+
       (internal?'<dl class="settle-meta">'+[
         ['Številka',number],['Različica',r.version||'—'],['Prejemnik',r.recipient||$('settleRecipient').value||'—'],
         ['Obdobje',dateLabel(r.from)+' – '+dateLabel(r.to)],['Vrednost',money(r.totals.total)]].map(([label,v])=>
@@ -344,12 +344,14 @@
     },
     reset(){setPdfSelection();$('settleKind').value='projects';toggleKind();},
     configure(type){
+      if(type!=='internal'&&saved)invalidate();
       if(type!=='internal'&&$('settleKind').value!=='projects'){$('settleKind').value='projects';toggleKind();}
       if(draft)render();else buttons();
     },
     async open(id,download=false,loaded){
       await busy(async()=>{
-        const record=loaded||await api.fetchJSON(base+'/'+encodeURIComponent(id));
+        const original=loaded||await api.fetchJSON(base+'/'+encodeURIComponent(id));
+        const record={work:[],material:[],adjustments:[],byPerson:[],issues:[],...original};
         $('settleKind').value=record.scopeMode==='sites'?'sites':record.kind;
         toggleKind();
         $('settleFrom').value=record.from;

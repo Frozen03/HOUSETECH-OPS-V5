@@ -580,7 +580,7 @@
     $("#vatMode").value = formDoc.vatMode || "standard";
     $("#notes").value = formDoc.notes || "";
     $$(".service-field").forEach(el => el.classList.toggle("hidden", !["invoice","credit"].includes(normalizeType($("#docType").value))));
-    renderItems();
+    renderItems({building:true});
     renderIssueChecks();
     $('#worklistPanel')?.classList.toggle('hidden', !['offer','proforma'].includes(normalizeType($('#docType').value)));
     window.HTDocumentWorkflow?.render(formDoc);
@@ -590,6 +590,7 @@
       }else HTObracunEditor.clearPreview?.();}}
     clearTimeout(legalTimer);legalGeneration++;
     if(window.HTFinanceLegal){HTFinanceLegal.fillHousing(formDoc);HTFinanceLegal.lockForm(document.getElementById("docForm"),formDoc);}
+    renderBillingDisplay();
     $("#vatMode").disabled=formDoc.type==="advance"&&!!formDoc.referenceDocId;
     renderProjectChain();
     const sourceLink=$("#advanceSourceLink"); if(sourceLink){const offerNo=formDoc.sourceOfferNo||""; const offerId=formDoc.sourceOfferId||""; sourceLink.textContent=normalizeType(formDoc.type)==="advance"&&(offerNo||offerId)?("Vezano na ponudbo "+(offerNo||offerId)+(formDoc.sourceDocumentNo&&formDoc.sourceDocumentNo!==offerNo?" · podlaga "+formDoc.sourceDocumentNo:"")):"";}
@@ -603,8 +604,12 @@
     }
     return [...groups.values()].map(g=>({label:g.label,amount:HTFinanceCalc.documentTotals(g.items).gross}));
   }
+  function renderBillingDisplay(){
+    window.HTBillableSettlements?.render?.({...formDoc,items:state.items},state.docs.find(d=>d.id===formDoc.id));
+  }
   function renderItems(options={}){
     if(options.rerender!==false) window.HTDocumentItems.render();
+    if(!options.building)renderBillingDisplay();
     const totals = HTFinanceCalc.documentTotals(state.items);
     $("#sumNet").textContent = money(totals.net);
     $("#sumVat").textContent = money(totals.vat);
@@ -650,6 +655,7 @@
       ...(formDoc.currency?{currency:formDoc.currency}:{}),...(formDoc.language?{language:formDoc.language}:{}),
       createdAt:formDoc.createdAt??formDoc.ts??(editingDocId?(Date.parse(formDoc.date||'')||Date.now()):Date.now()),
       sourceSettlementId: formDoc.sourceSettlementId, sourceSettlementNo: formDoc.sourceSettlementNo,
+      ...(type==='invoice'&&formDoc.sourceSettlementId&&formDoc.billingMode?{billingMode:formDoc.billingMode}:{}),
       billingVersion: formDoc.billingVersion,
       totals, sourceJobIds:journalIds(state.items), settingsSnapshot: state.settings, ts: formDoc.ts || Date.now(), updatedAt: Date.now()
     };
@@ -1424,6 +1430,31 @@
       }
     });
     $('#billFromSettlement')?.addEventListener('click',()=>billFromSettlement());
+    $('#billingMode')?.addEventListener('change',event=>{
+      if(event.target.disabled||!window.HTBillableSettlements?.linked({...formDoc,items:state.items}))return;
+      formDoc={...formDoc,billingMode:event.target.value};
+      renderBillingDisplay();
+      scheduleDraft();
+    });
+    $('#billingAttachment')?.addEventListener('click',async event=>{
+      const doc=state.docs.find(d=>d.id===formDoc.id);
+      if(!doc||doc.type!=='invoice'||doc.billingMode!=='summary'||!doc.sourceSettlementId)return;
+      const button=event.currentTarget;
+      button.disabled=true;
+      try{
+        const headers={};
+        if(accessToken)headers.Authorization='Bearer '+accessToken;
+        if(financeToken)headers['X-Finance-Token']=financeToken;
+        const path='/finance/docs/'+encodeURIComponent(doc.id)+'/settlement.pdf';
+        const result=await fetch(path,{headers,credentials:'include',signal:session.signal,cache:'no-store'});
+        if(!result.ok)throw Error('Zunanja priloga ni na voljo. Preveri shranjeni obračun.');
+        const link=document.createElement('a');
+        link.href=fileUrl(await result.blob());
+        link.download='Priloga-'+downloadName(doc);
+        link.click();
+      }catch(error){if(!session.signal.aborted)toast(error.message,true);}
+      finally{if(!session.signal.aborted)renderBillingDisplay();}
+    });
     $('#docsBody').addEventListener('click',e=>{
       const button=e.target.closest('[data-bill-settlement]');
       if(button)billFromSettlement(button.dataset.billSettlement);
@@ -1995,8 +2026,11 @@ function downloadName(record){
     const dialog=$("#pdfPreviewDialog"); if(!dialog) return;
     const id=editingDocId||formDoc.id;
     const saved=state.docs.find(d=>d.id===id);
+    const issued=saved&&officialStatus(saved.status);
+    const record=issued?saved:formDoc;
+    const projected=record.type==='invoice'&&record.sourceSettlementId&&['summary','sections'].includes(record.billingMode);
     // Drafts can have unsaved edits. A stored PDF represents the last save only.
-    if(saved&&officialStatus(saved.status)){
+    if(issued||projected){
       // Open synchronously from the click to avoid popup blocking after fetch.
       const tab=window.open("about:blank","_blank");
       if(tab){tab.opener=null;tab.document.title="Predogled PDF";tab.document.body.textContent="Priprava predogleda PDF …";}
@@ -2004,7 +2038,13 @@ function downloadName(record){
         const headers={};
         if(accessToken) headers.Authorization="Bearer "+accessToken;
         if(financeToken) headers["X-Finance-Token"]=financeToken;
-        const res=await fetch("/finance/docs/"+encodeURIComponent(id)+"/pdf",{signal:session.signal,headers,credentials:"include"});
+        const request={signal:session.signal,headers,credentials:"include"};
+        if(!issued){
+          headers['Content-Type']='application/json';
+          request.method='POST';
+          request.body=JSON.stringify(collectForm());
+        }
+        const res=await fetch("/finance/docs/"+encodeURIComponent(id)+(issued?"/pdf":"/preview"),request);
         if(res.ok){
           const blob=await res.blob();
           if(tab&&!tab.closed){tab.location.replace(fileUrl(blob));return;}
@@ -2017,6 +2057,7 @@ function downloadName(record){
       }catch(e){console.warn("PDF preview failed",e);}
       if(tab&&!tab.closed)tab.close();
       if(session.signal.aborted)return;
+      if(projected)return toast("Predogleda računa ni mogoče pripraviti. Preveri izbrane postavke in povezavo z obračunom.",true);
       toast("PDF ni na voljo. Prikazan je trenutni osnutek.",true);
     }
     try{renderLivePreview();}catch(error){console.error(error);const host=$("#pdfPreviewBody");if(host){host.replaceChildren();const note=document.createElement("p");note.textContent="Predogleda ni bilo mogoče prikazati.";host.appendChild(note);}}

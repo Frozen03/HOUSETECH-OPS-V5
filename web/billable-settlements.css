@@ -1,0 +1,28 @@
+#billOptions, #billingDisplay {
+  margin-block: .9rem;
+  padding: 1rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--primary) 5%, var(--card));
+  overflow-wrap:anywhere;
+}
+#billingDisplay[hidden], #billingDisplay [hidden] {display:none!important}
+#billOptions select, #billingDisplay select {width:100%;min-width:0;max-width:100%}
+#billOptions .field, #billingDisplay .field {min-width:0;margin:0}
+#billOptions small, #billingDisplay small {display:block;color:var(--muted);line-height:1.5;margin-top:.25rem}
+#billModeHint, #billingSource {margin:.6rem 0;font-size:.88rem}
+#billAmount {padding-top:.6rem;border-top:1px solid var(--border)}
+#billingDisplay .billing-heading {display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+#billingTitle {font-size:1.03rem;margin:0}
+#billingWarning:not(:empty) {padding:.6rem .8rem;border-left:3px solid #d99626;background:#d996261f}
+#billingRows {max-height:22rem;overflow:auto}
+#billingRows .billing-row {display:flex;justify-content:space-between;align-items:baseline;gap:.6rem;padding:.65rem 0;border-top:1px solid var(--border)}
+#billingRows .billing-row strong {flex-shrink:0;max-width:50%;font-variant-numeric:tabular-nums}
+#billingSupplement {padding-top:.6rem}
+@media (max-width:700px) {
+  #billOptions, #billingDisplay {padding:.75rem}
+  #billingDisplay .field, #billingAttachment {width:100%;white-space:normal}
+  #billingRows .billing-row {flex-wrap:wrap}
+  #billingRows .billing-row strong {max-width:100%}
+}
