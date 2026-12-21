@@ -9,9 +9,59 @@ function number(value) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+// A confirmed project row constrains every import path for the same source.
+// Do not add quantities from reports that repeat the same journal operation.
+function approvedByJob(work) {
+  const {validForBilling}=require('./work-flow');
+  const index=new Map();
+  for(const report of work||[]){
+    if(report.kind!=='projects'||!report.workflow||!validForBilling(report))continue;
+    assertOwner(report);
+    for(const row of [...(report.work||[]),...(report.material||[])]){
+      assertOwner(row);
+      if(!row.jobId||!row.key||row.billable===false||row.internalOnly||row.ownership==='own')continue;
+      const id=text(row.jobId);
+      if(!index.has(id))index.set(id,{rows:new Map(),bundles:new Set()});
+      const {rows,bundles}=index.get(id);
+      const old=rows.get(row.key);
+      if(row.includesInstallation)bundles.add(text(row.objectId));
+      if(old&&(old.qty!==row.qty||old.price!==row.price||unitKey(old.uom)!==unitKey(row.uom)||
+        old.projectId!==row.projectId||!!old.includesInstallation!==!!row.includesInstallation)){
+        rows.set(row.key,{conflict:true});
+      }else if(!old)rows.set(row.key,row);
+    }
+  }
+  return index;
+}
+
+function applyApproval(line,approval,job,operation){
+  if(!approval)return line;
+  const row=approval.rows.get(line.key);
+  const review=reason=>({...line,qty:0,review:reason});
+  if(row?.conflict)return review('Preveri različne potrditve iste izvedbe.');
+  if(approval.bundles.has(line.objectId)&&!row?.includesInstallation&&
+     (line.kind==='material'||unitKey(line.uom)==='h')){
+    return review('Interna poraba in ure so že vključene v dobavo in montažo.');
+  }
+  if(!row)return line;
+  if(row.projectId!==job.projectId||text(row.objectId)!==line.objectId||!(row.qty>0)||!row.uom||
+     !Number.isFinite(row.price)||row.price<0){
+    return review('Preveri projekt, objekt in potrjeno postavko izvedbe.');
+  }
+  // An implicit fallback to journal hours is not evidence of an hourly unit.
+  // Restore a confirmed manual unit only at the very same unquantified clause.
+  const inferred=operation&&!operation.uom&&operation.qty==null&&
+    nameKey(operation.description)===nameKey(row.description);
+  if(!inferred&&line.uom&&unitKey(line.uom)!==unitKey(row.uom)){
+    return review('Merska enota dnevnika in potrjenega obračuna se ne ujema.');
+  }
+  const cap=inferred&&unitKey(row.uom)!=='h'?null:line.qty;
+  return {...line,uom:row.uom,price:row.price,qty:Math.min(row.qty,cap??row.qty)};
+}
+
 // Keep the keys used by settlement-core.buildSettlement. In particular its
 // first operation has no ":0", and materials keep their original array index.
-function linesForJob(j, catalog = []) {
+function linesForJob(j, catalog = [], approval) {
   const jobId = text(j?.id);
   if (!jobId) return [];
   const operations = workFromJournal(j, catalog);
@@ -36,7 +86,7 @@ function linesForJob(j, catalog = []) {
     const qty = fallback ? hours : number(op.qty);
     const price = hourly ? number(j.serviceRate) ?? number(op.price) ??
       number(catalog.find(item => item.defaultWorkRate)?.activePrice) : number(op.price);
-    return {key, jobId, kind:'work', description:op.description, uom, qty, price, objectId};
+    return applyApproval({key, jobId, kind:'work', description:op.description, uom, qty, price, objectId},approval,j,op);
   });
 
   // A contradictory free-text breakdown must be checked before transfer.
@@ -69,7 +119,7 @@ function linesForJob(j, catalog = []) {
           price = number(matches[0].price);
         }
       }
-      lines.push({key, jobId, kind:'material', description, uom, qty, price, objectId});
+      lines.push(applyApproval({key, jobId, kind:'material', description, uom, qty, price, objectId},approval,j));
     });
   }
   return lines;
@@ -107,4 +157,4 @@ function resolveLine(lines, row) {
   return candidates.length === 1 ? candidates[0] : null;
 }
 
-module.exports = {linesForJob, resolveLine};
+module.exports = {linesForJob, resolveLine, approvedByJob};

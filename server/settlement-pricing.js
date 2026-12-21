@@ -3,6 +3,7 @@ const {nameKey,unitKey,compare}=require('./item-identity');
 const {quantity}=require('./field-notes');
 const {amount}=require('./v5-core');
 const {validDate}=require('./journal-date');
+const {lineNetCents}=require('../web/finance-calc');
 const knowledge=require('./knowledge-context');
 const {price:listedPrice}=require('./knowledge-matching');
 
@@ -171,7 +172,10 @@ function create(input,context){
     }
     row.priceIssue=manual?'':warnings.join(' ');
     if(row.price==null)row.priceIssue=(row.priceIssue+' Vnesi ceno.').trim();
-    row.value=row.price==null||row.qty==null?null:round(row.price*row.qty);
+    // Round exactly once per source line, just like the partial invoice and its attachment.
+    const cents=lineNetCents(row);
+    if(row.price!=null&&row.qty!=null&&cents==null)throw new Error('Znesek obračuna je prevelik. Preveri količine in cene.');
+    row.value=cents==null?null:cents/100;
   }
 
   function apply(report){

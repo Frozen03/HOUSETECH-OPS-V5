@@ -1803,17 +1803,18 @@ function projectObjectName(j){
 function employeeNameForJob(j){
   return j.employee || users[j.email]?.name || j.email || "Neznano";
 }
-function materialPriceByName(name){
-  const key = normNameKey(name);
-  const m = (materials || []).find(x => normNameKey(x?.name) === key);
-  return Number(m?.price || 0);
+function journalExportPrice(material){
+  // unitPrice is the older journal field. Today's price list is not historical evidence.
+  const raw=material.price==null||material.price===''?material.unitPrice:material.price;
+  const n=require('./v5-core').amount(raw);
+  return Number.isFinite(n)&&n>=0?n:null;
 }
 function buildJournalExportSummary(list){
   const byEmployee = new Map();
   const byProjectMaterials = new Map();
   const totalMaterials = new Map();
   let totalHours = 0;
-  let totalMaterialValue = 0;
+  let totalMaterialValue = 0, missingPrices = false;
 
   for(const j of list || []){
     const hours = Number(j.hours || 0);
@@ -1830,17 +1831,17 @@ function buildJournalExportSummary(list){
       if(!name) continue;
       const uom = String(m.uom || m.unit || "kos").trim() || "kos";
       const qty = Number(m.qty || 0);
-      const unitPrice = Number(m.price || m.unitPrice || materialPriceByName(name) || 0);
-      const value = qty * unitPrice;
-      const key = name.toLowerCase() + "|" + uom;
+      const unitPrice = journalExportPrice(m);
+      const value = unitPrice==null ? null : qty * unitPrice;
+      const key = name.toLowerCase() + "|" + uom + (value==null?"|unknown":"|known");
       for(const map of [pMap, totalMaterials]){
-        const cur = map.get(key) || { name, uom, qty:0, unitPrice, value:0 };
+        const cur = map.get(key) || { name, uom, qty:0, value:value==null?null:0 };
         cur.qty += qty;
-        cur.unitPrice = cur.unitPrice || unitPrice;
-        cur.value += value;
+        if(value!=null)cur.value += value;
         map.set(key, cur);
       }
-      totalMaterialValue += value;
+      if(value==null)missingPrices=true;
+      else totalMaterialValue += value;
     }
   }
 
@@ -1849,7 +1850,7 @@ function buildJournalExportSummary(list){
     byEmployee: Array.from(byEmployee.entries()).sort((a,b)=>a[0].localeCompare(b[0])).map(([name,hours])=>({ name, hours })),
     byProjectMaterials: Array.from(byProjectMaterials.entries()).sort((a,b)=>a[0].localeCompare(b[0])).map(([project,map])=>({ project, items:Array.from(map.values()).sort((a,b)=>a.name.localeCompare(b.name)) })),
     totalMaterials: Array.from(totalMaterials.values()).sort((a,b)=>a.name.localeCompare(b.name)),
-    totalMaterialValue
+    totalMaterialValue,missingPrices
   };
 }
 function escHtml(v){
@@ -1875,8 +1876,7 @@ function fmtNum(v){
   return Math.round(n * 100) / 100;
 }
 function fmtMoney(v){
-  const n = Number(v || 0);
-  return n ? n.toFixed(2) : "";
+  return v==null ? "Cena ni znana" : v.toFixed(2);
 }
 function logoPath(){
   const p = path.join(WEB_DIR, "img", "logo.png");
@@ -1920,7 +1920,7 @@ function appendJournalSummaryToSheet(ws, summary, heading){
   ws.addRow([heading || "Skupni povzetek"]);
   ws.lastRow.font = { bold: true, size: 14 };
   ws.addRow(["Skupaj ure", fmtNum(summary.totalHours), "h"]);
-  ws.addRow(["Skupna vrednost materiala", Number(summary.totalMaterialValue || 0), "EUR"]);
+  ws.addRow([summary.missingPrices?"Znana vrednost materiala":"Skupna vrednost materiala", summary.totalMaterialValue, "EUR"]);
 
   ws.addRow([]);
   ws.addRow(["Ure po osebah"]);
@@ -1936,7 +1936,7 @@ function appendJournalSummaryToSheet(ws, summary, heading){
     ws.addRow([clean(p.project)]);
     ws.lastRow.font = { bold: true };
     styleExcelHeader(ws.addRow(["Material", "Količina", "Enota", "Vrednost (EUR)"]));
-    p.items.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), Number(m.value || 0) || ""]));
+    p.items.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), m.value??"Cena ni znana"]));
     if(!p.items.length) ws.addRow(["Ni materiala.", "", "", ""]);
   });
 
@@ -1944,7 +1944,7 @@ function appendJournalSummaryToSheet(ws, summary, heading){
   ws.addRow(["Skupaj material"]);
   ws.lastRow.font = { bold: true };
   styleExcelHeader(ws.addRow(["Material", "Količina", "Enota", "Vrednost (EUR)"]));
-  summary.totalMaterials.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), Number(m.value || 0) || ""]));
+  summary.totalMaterials.forEach(m => ws.addRow([clean(m.name), fmtNum(m.qty), clean(m.uom), m.value??"Cena ni znana"]));
   if(!summary.totalMaterials.length) ws.addRow(["Ni materiala.", "", "", ""]);
 }
 function journalProjects(list){
@@ -2049,7 +2049,7 @@ function journalWordProjectSection(group, filterByEmployee){
           <h3>Skupaj ure</h3>
           <table><tbody>
             <tr><th>Skupaj ure</th><td style="text-align:right;">${fmtNum(summary.totalHours)}</td><td>h</td></tr>
-            <tr><th>Skupaj vrednost materiala</th><td style="text-align:right;">${Number(summary.totalMaterialValue || 0).toFixed(2)}</td><td>EUR</td></tr>
+            <tr><th>${summary.missingPrices?"Znana vrednost materiala":"Skupaj vrednost materiala"}</th><td style="text-align:right;">${summary.totalMaterialValue.toFixed(2)}</td><td>EUR</td></tr>
           </tbody></table>
           <h3>Ure po osebah</h3>
           <table><thead><tr><th>Oseba</th><th>Ure</th></tr></thead><tbody>${people}</tbody></table>
@@ -2154,7 +2154,7 @@ app.get("/journals/export-word", authRequired, requireRole(["Owner","CEO","vodja
       <h2>Skupni povzetek</h2>
       <table><tbody>
         <tr><th>Skupaj ure</th><td style="text-align:right;">${fmtNum(summary.totalHours)}</td><td>h</td></tr>
-        <tr><th>Skupaj vrednost materiala</th><td style="text-align:right;">${summary.totalMaterialValue.toFixed(2)}</td><td>EUR</td></tr>
+        <tr><th>${summary.missingPrices?"Znana vrednost materiala":"Skupaj vrednost materiala"}</th><td style="text-align:right;">${summary.totalMaterialValue.toFixed(2)}</td><td>EUR</td></tr>
       </tbody></table>
       <h2>Ure po osebah</h2>
       <table><thead><tr><th>Oseba</th><th>Ure</th></tr></thead><tbody>

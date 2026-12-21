@@ -3,7 +3,7 @@
 // A draft is its own reservation. Recompute from the current documents inside
 // withFinanceWrite, so delete, partial quantity changes and issue need no second store.
 const crypto = require('node:crypto');
-const {linesForJob,resolveLine} = require('./billing-sources');
+const {linesForJob,resolveLine,approvedByJob} = require('./billing-sources');
 const {assertOwner} = require('./knowledge-context');
 const {unitKey} = require('./item-identity');
 const company = require('./legal/company');
@@ -24,16 +24,26 @@ function mode(value){
 }
 const name = value => text(value?.name??value);
 const rowsOf = doc => Array.isArray(doc.items)?doc.items:[];
-const total = rows => Math.round(rows.reduce((sum,r)=>sum+Math.round(r.remaining*r.price*100),0))/100;
+function total(rows){
+  let cents=0;
+  for(const row of rows){
+    if(!row.remaining)continue;
+    const value=calc.lineNetCents({qty:row.remaining,price:row.price});
+    if(value==null||!Number.isSafeInteger(cents+value))fail('Preveri količino in ceno postavke obračuna.');
+    cents+=value;
+  }
+  return cents/100;
+}
 
 function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
   const jobMap = new Map(jobs.map(j=>[String(j.id),j]));
+  const approved=approvedByJob(work);
   const cache = new Map(), used=new Map(), blocked=new Set();
   function lines(jobId){
     const job=jobMap.get(String(jobId));
     if(!job)return [];
     assertOwner(job);
-    if(!cache.has(job))cache.set(job,linesForJob(job,catalog));
+    if(!cache.has(job))cache.set(job,linesForJob(job,catalog,approved.get(String(job.id))));
     return cache.get(job);
   }
   function source(row){
@@ -64,7 +74,7 @@ function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
   }
   docs.forEach(consume);
   function available(line){
-    if(line.jobId && blocked.has(String(line.jobId)))return 0;
+    if(line.review || line.jobId && blocked.has(String(line.jobId)))return 0;
     return positive(line.qty)?Math.max(0,round(line.qty-(used.get(line.key)||0))):null;
   }
   function unbilled(job){
@@ -76,6 +86,7 @@ function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
       const original=source(row);
       const left=original?available(original):null;
       row.remaining=left==null?null:Math.min(row.qty??left,left);
+      if(!original&&approved.get(String(row.jobId))?.rows.has(row.key))row.remaining=0;
     }
     return report;
   }
@@ -110,6 +121,7 @@ function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
       let reason='';
       if(kind==='editor'&&x.billable!==true||x.billable===false||x.internalOnly||x.ownership==='own')reason='Interna postavka ni zaračunljiva.';
       else if(!desc||!positive(qty)||!Number.isFinite(price)||price<0)reason='Dopolni opis, količino in prodajno ceno.';
+      else if(original?.review)reason=original.review;
       else if(jobIds.length&&!original||!jobIds.length&&idsOf(r).length)reason=ambiguous;
       else if(kind==='internal'&&!jobIds.length&&x.billable!==true&&!projectId)reason=ambiguous;
       else if(original&&projectId&&jobMap.get(jobIds[0])?.projectId!==projectId)reason=ambiguous;
@@ -275,7 +287,7 @@ function validate(input,incoming){
       if(line.jobId&&doc.projectId&&input.jobs.find(j=>j.id===line.jobId)?.projectId!==doc.projectId)fail('Dnevnik pripada drugemu projektu.');
       if(line.uom&&unitKey(line.uom)!==unitKey(row.uom))fail('Merska enota se ne ujema z izvorom.');
       const left=book.available(line);
-      if(row.qty>left||settlementRow&&row.qty>settlementRow.qty)fail('Izvedba je že obračunana ali rezervirana. Preostanek je '+left+' '+(line.uom||'')+'.');
+      if(row.qty>left||settlementRow&&row.qty>settlementRow.remaining)fail('Izvedba je že obračunana ali rezervirana. Preostanek je '+left+' '+(line.uom||'')+'.');
       book.add(line.key,row.qty);
       row.sourceLineKey=line.key;
       if(line.jobId){row.sourceJobId=line.jobId;row.sourceJobIds=[line.jobId];}

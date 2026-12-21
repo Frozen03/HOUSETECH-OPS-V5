@@ -801,20 +801,46 @@
       localStorage.setItem(draftKey, JSON.stringify({formDoc,items:state.items,editingDocId}));
     }catch(e){console.error('Finance draft save failed',e);toast('Lokalnega osnutka ni bilo mogoče shraniti.',true);}
   }
-  function loadDraft(){
+  function localDraft(){
+    if(!draftKey||!me||session.signal.aborted)return null;
     try{
       const raw = JSON.parse(localStorage.getItem(draftKey) || "null");
-      if(raw?.formDoc && !editingDocId){
-        editingDocId=raw.editingDocId||null;
-        formDoc = { ...emptyDoc(), ...raw.formDoc };
-        state.items = Array.isArray(raw.items) ? raw.items : [];
-        return;
-      }
+      if(!raw?.formDoc||typeof raw.formDoc!=='object')return null;
+      const saved=state.docs.find(d=>d.id===raw.formDoc.id);
+      if(saved&&officialStatus(saved.status))return null;
+      return raw;
     }catch{}
+    return null;
+  }
+  function restoreLocalDraft(raw){
+    editingDocId=raw.editingDocId||null;
+    formDoc={...emptyDoc(),...raw.formDoc};
+    state.items=Array.isArray(raw.items)?raw.items:[];
+  }
+  function loadDraft(){
+    const raw=localDraft();
+    if(raw&&!editingDocId)return restoreLocalDraft(raw);
     formDoc = emptyDoc();
     state.items = [];
     renderItems();
   }
+  function showDraftAction(){
+    const raw=localDraft();
+    const content=raw?.formDoc.notes||raw?.formDoc.customer?.name||raw?.formDoc.projectId||
+      raw?.items?.some?.(row=>row?.desc||row?.description||row?.price);
+    $('#resumeLocalDraft')?.classList.toggle('hidden',!content);
+  }
+  $('#resumeLocalDraft')?.addEventListener('click',()=>{
+    const raw=localDraft();
+    if(!raw){showDraftAction();return toast('Lokalni osnutek ni več na voljo.',true);}
+    if(!canLeaveSettlement())return;
+    showDocumentErrors=false;
+    restoreLocalDraft(raw);
+    switchView('builder');
+  });
+  window.addEventListener('storage',event=>{
+    if(draftKey&&event.key===draftKey&&currentView==='dashboard')showDraftAction();
+  });
 
   function rememberCustomerOption(){const select=$("#customerSelect"); const customer=formDoc.customer; if(!select||!customer||!customer.id) return; const id=String(customer.id); if([...select.querySelectorAll("option")].some(option=>option.value===id)) return; const option=document.createElement("option"); option.value=id; option.textContent=customer.name||"Stranka"; select.appendChild(option);} function contextualNewType(explicit){const requested=String(explicit??"").trim(); const raw=requested||(state.docsFocus&&state.docsFocus!=="all"?state.docsFocus:""); if(!raw) return ""; const key=raw.toLowerCase(); const aliases={settlement:"internal","obračun":"internal",obracun:"internal","obračuni":"internal",obracuni:"internal",internal:"internal",invoice:"invoice","račun":"invoice",racun:"invoice","računi":"invoice",racuni:"invoice",offer:"offer",ponudba:"offer",ponudbe:"offer",proforma:"proforma","predračun":"proforma",predracun:"proforma","predračuni":"proforma",predracuni:"proforma",advance:"advance",avans:"advance",avansi:"advance",avansni:"advance",credit:"credit","credit_note":"credit","credit-note":"credit",dobropis:"credit",dobropisi:"credit"}; if(Object.prototype.hasOwnProperty.call(aliases,key)) return aliases[key]; if(key.includes("predrač")||key.includes("predrac")) return "proforma"; if(key.includes("avans")) return "advance"; if(key.includes("dobrop")) return "credit"; if(key.includes("ponud")) return "offer"; if(key.includes("obrač")||key.includes("obrac")) return "internal"; if(key.includes("račun")||key.includes("racun")) return "invoice"; return "";} function syncDocsAddButton(){const button=document.querySelector("#docsSub .docs-add-btn"); if(!button) return; const kind=currentView==="payroll"?"payslip":contextualNewType(""); button.setAttribute("data-new-document", kind); button.dataset.newDocument=kind; const label=kind==="payslip"?"Nov obračun plače":kind?"Nov "+docTypeLabel(kind):"Nov dokument"; button.title=label; button.setAttribute("aria-label", label);} function renderDocs(){const docsBody=$("#docsBody"); if(!docsBody) return; state.docs=(state.docs||[]).filter(d=>d&&typeof d==="object");
     const q = String($("#docSearch").value || "").toLowerCase();
@@ -903,6 +929,7 @@
   }
 
   function renderDashboard(){
+    showDraftAction();
     const year = currentYear(), m = currentMonth();
     const official = state.docs.filter(d => d && officialStatus(d.status) && !isCancelled(d));
     const revenueDocs = official.filter(d => ["invoice","advance"].includes(normalizeType(d.type)));
@@ -1177,7 +1204,9 @@
     $("#entityTitle").textContent = title;
     $("#entityBody").innerHTML = fields.map(f=>`<label class="field ${f.wide?"wide":""}"><span>${esc(f.label)}</span>${f.type==="textarea" ? `<textarea id="${f.id}" rows="3">${esc(f.value??"")}</textarea>` : `<input id="${f.id}" type="${f.type||"text"}" value="${esc(f.value??"")}" />`}</label>`).join("");
     $("#modalBackdrop").classList.remove("hidden"); $("#entityModal").classList.remove("hidden");
-    $("#entitySave").onclick = HTSaveGuard.wrap(async()=>{try{await onSave();closeEntity();}catch(e){toast(e.data?.message||e.data?.error||e.message,true);}},'finance:entity',()=>$('#entitySave'));
+    // Suppress a double click on this form, never the first save of the next form.
+    const saveKey=Symbol('finance:entity');
+    $("#entitySave").onclick = HTSaveGuard.wrap(async()=>{try{await onSave();closeEntity();}catch(e){toast(e.data?.message||e.data?.error||e.message,true);}},saveKey,()=>$('#entitySave'));
   }
   function closeEntity(){ $("#modalBackdrop").classList.add("hidden"); $("#entityModal").classList.add("hidden"); }
   function openCustomerModal(c={}){
