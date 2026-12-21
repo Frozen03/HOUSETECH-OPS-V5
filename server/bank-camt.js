@@ -33,6 +33,20 @@ function parseXml(xml){
 }
 const child=(n,key)=>n?.children.find(x=>x.name===key),children=(n,key)=>n?.children.filter(x=>x.name===key)||[];
 const at=(n,...keys)=>keys.reduce(child,n),value=n=>n?.text.trim()||'';
+function balanceOf(stmt,code,currency){
+ const records=children(stmt,'Bal').filter(b=>value(at(b,'Tp','CdOrPrtry','Cd'))===code);
+ if(!records.length)return null;
+ if(records.length>1)throw Error('Na izpisku je več različnih stanj iste vrste. Preveri izvirnik.');
+ const record=records[0],node=child(record,'Amt'),amount=value(node);
+ const direction=value(child(record,'CdtDbtInd'));
+ const date=value(at(record,'Dt','Dt'))||value(at(record,'Dt','DtTm')).slice(0,10);
+ if(!/^[0-9]+(?:\.\d{1,2})?$/.test(amount)||!['CRDT','DBIT'].includes(direction)||
+    node?.attrs.Ccy!==currency||!require('./journal-date').validDate(date))
+   throw Error('Preveri znesek, valuto in datum stanja na izpisku.');
+ const cents=require('./import-core').bankCents(amount);
+ if(cents==null)throw Error('Stanje na izpisku je zunaj dovoljenega območja.');
+ return {amount:(direction==='DBIT'?-cents:cents)/100,date};
+}
 function parseCamt(xml){
  const doc=parseXml(xml),prefix=doc.full.includes(':')?doc.full.split(':')[0]:'',ns=doc.attrs[prefix?'xmlns:'+prefix:'xmlns'];
  if(doc.name!=='Document'||!/^urn:iso:std:iso:20022:tech:xsd:camt\.053\.001\.\d{2}$/.test(ns||''))throw new Error('Podprt je bančni XML camt.053 (ISO 20022).');
@@ -42,8 +56,10 @@ function parseCamt(xml){
   const acct=child(stmt,'Acct'),accountIban=value(at(acct,'Id','IBAN')).replace(/\s/g,'').toUpperCase(),currency=value(child(acct,'Ccy'));
   if(!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(accountIban)||! /^[A-Z]{3}$/.test(currency))throw new Error('XML nima jasnega IBAN-a in valute računa.');
   const meta={accountIban,currency,bankName:value(at(acct,'Svcr','FinInstnId','Nm')),type:'bank'};
-  const closing=children(stmt,'Bal').filter(b=>value(at(b,'Tp','CdOrPrtry','Cd'))==='CLBD').at(-1);
-  if(closing){const balance=value(child(closing,'Amt')),dir=value(child(closing,'CdtDbtInd')),date=value(at(closing,'Dt','Dt'))||value(at(closing,'Dt','DtTm')).slice(0,10);if(/^[0-9]+(?:\.\d{1,2})?$/.test(balance)&&['CRDT','DBIT'].includes(dir)&&child(closing,'Amt').attrs.Ccy===currency&&require('./journal-date').validDate(date)){meta.closingBalance=Number(balance)*(dir==='DBIT'?-1:1);meta.balanceDate=date;}}
+  const opening=balanceOf(stmt,'OPBD',currency),closing=balanceOf(stmt,'CLBD',currency);
+  if(opening){meta.openingBalance=opening.amount;meta.openingDate=opening.date;}
+  if(closing){meta.closingBalance=closing.amount;meta.balanceDate=closing.date;}
+  const start=transactions.length;
   accounts.push(meta);
   for(const entry of children(stmt,'Ntry')){
    const status=value(at(entry,'Sts','Cd'))||value(child(entry,'Sts'));if(status&&status!=='BOOK')throw new Error('XML vsebuje še neknjižene transakcije.');
@@ -56,8 +72,20 @@ function parseCamt(xml){
    const payerPayee=value(at(tx,'RltdPties',partner,'Nm'))||value(at(tx,'RltdPties',partner,'Pty','Nm'));
    const iban=value(at(tx,'RltdPties',partnerAccount,'Id','IBAN'));
    const transactionId=value(child(entry,'AcctSvcrRef'))||value(child(refs,'AcctSvcrRef'))||value(child(entry,'NtryRef'));
-   transactions.push({...meta,date,amount:Number(amount),type:direction==='CRDT'?'in':'out',payerPayee,iban,reference:refSafe,purpose,description:purpose,transactionId,valueDate:value(at(entry,'ValDt','Dt'))||value(at(entry,'ValDt','DtTm')).slice(0,10)});
+   transactions.push({accountIban,currency,bankName:meta.bankName,statementGroup:accounts.length,date,amount:Number(amount),type:direction==='CRDT'?'in':'out',payerPayee,iban,reference:refSafe,purpose,description:purpose,transactionId:/^(?:NOTPROVIDED|NONREF)$/i.test(transactionId)?'':transactionId,valueDate:value(at(entry,'ValDt','Dt'))||value(at(entry,'ValDt','DtTm')).slice(0,10)});
    if(transactions.length>5000)throw new Error('Razdeli izpisek na največ 5000 transakcij.');
+  }
+  if(opening&&closing){
+   const lines=transactions.slice(start);
+   const count=value(at(stmt,'TxsSummry','TtlNtries','NbOfNtries'));
+   const total=type=>lines.reduce((sum,t)=>sum+(t.type===type?Math.round(t.amount*100):0),0);
+   const credit=total('in'),debit=total('out');
+   if(opening.date<=closing.date&&(!count||Number(count)===lines.length)&&
+      lines.every(t=>t.date>=opening.date&&t.date<=closing.date)&&
+      Math.round(opening.amount*100)+credit-debit===Math.round(closing.amount*100)){
+     meta.completeThrough=closing.date;
+     meta.statementTotals={inflow:credit/100,outflow:debit/100,transactionCount:lines.length};
+   }
   }
  }
  return {transactions,accounts};

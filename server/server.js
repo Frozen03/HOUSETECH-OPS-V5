@@ -3534,6 +3534,13 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);
     try{
+      if((!old||finDocDraft(old))&&d.objectId&&!projects.find(p=>p.id===d.projectId)?.objects?.some(o=>o.id===d.objectId))
+        return res.status(400).json({error:'Izberi objekt izbranega projekta.'});
+      if(old?.bankPayments?.length&&(d.status!==old.status||d.paidDate!==old.paidDate))
+        return res.status(409).json({error:'Dokument ima bančna plačila. Osveži seznam in preveri zneske v Banki.'});
+      if(!old||finDocDraft(old)){
+        for(const key of ['bankTransactionId','bankPayments','paymentMatch','paidAmount','remaining'])delete d[key];
+      }
       if(old?.sourceSettlementRowIds){
         d.sourceSettlementId=old.sourceSettlementId;
         d.sourceSettlementNo=old.sourceSettlementNo;
@@ -3831,11 +3838,21 @@ app.get("/finance/next-number", authRequired, financeAccess, (req,res)=>{
 });
 
 
-app.get('/finance/accounts',authRequired,financeAccess,(req,res)=>res.json(bankAccounts.summary(finAccounts,finTransactions)));
-app.post('/finance/accounts',authRequired,financeAccess,(req,res)=>{try{const raw=req.body||{},row=bankAccounts.normalize(raw);if(!row.name)throw new Error('Vpiši naziv računa.');if(raw.id&&!finAccounts.some(a=>a.id===raw.id))throw new Error('Račun ne obstaja.');if(row.linkedAccountId){const parent=finAccounts.find(a=>a.id===row.linkedAccountId);if(!parent||parent.archivedAt||parent.id===row.id||parent.linkedAccountId||parent.currency!==row.currency||row.kind!=='card')throw new Error('Kartico poveži z veljavnim glavnim računom iste valute.');}const next=structuredClone(finAccounts),index=next.findIndex(a=>a.id===row.id),old=next[index];row.snapshots=old?.snapshots||[];if(old?.archivedAt)row.archivedAt=old.archivedAt;if(raw.closingBalance!==undefined&&raw.closingBalance!==null&&raw.closingBalance!==''){const value=imports.money(raw.closingBalance);if(!Number.isFinite(value)||!require('./journal-date').validDate(raw.balanceDate))throw new Error('Vpiši veljavno stanje in datum.');row.snapshots=row.snapshots.filter(s=>s.date!==raw.balanceDate);row.snapshots.push({date:raw.balanceDate,amount:value,source:'ročno'});}if(index>=0)next[index]=row;else next.push(row);writeJSON(FIN.accounts,next);finAccounts=next;res.json(bankAccounts.summary(finAccounts,finTransactions));}catch(e){res.status(400).json({error:e.message});}});
+function accountSummary(query={}){
+ return bankAccounts.summary(finAccounts,finTransactions,query);
+}
+app.get('/finance/accounts',authRequired,financeAccess,(req,res)=>{
+ try{res.json(accountSummary(req.query));}catch(e){res.status(400).json({error:e.message});}
+});
+app.post('/finance/accounts',authRequired,financeAccess,(req,res)=>{
+ try{
+   const next=bankAccounts.save(finAccounts,req.body||{},finTransactions);
+   writeJSON(FIN.accounts,next);finAccounts=next;res.json(accountSummary());
+ }catch(e){res.status(400).json({error:e.message});}
+});
 app.patch('/finance/accounts/:id/archive',authRequired,financeAccess,(req,res)=>{
  if(typeof req.body?.archived!=='boolean'||req.body?.confirmed!==true)return res.status(400).json({error:'Potrdi spremembo računa.'});
- try{const next=bankAccounts.setArchived(finAccounts,req.params.id,req.body.archived);writeJSON(FIN.accounts,next);finAccounts=next;res.json(bankAccounts.summary(finAccounts,finTransactions));}catch(e){res.status(400).json({error:e.message});}
+ try{const next=bankAccounts.setArchived(finAccounts,req.params.id,req.body.archived);writeJSON(FIN.accounts,next);finAccounts=next;res.json(accountSummary());}catch(e){res.status(400).json({error:e.message});}
 });
 app.post('/finance/catalog/price-tier',authRequired,financeAccess,(req,res)=>{
   const body=req.body||{}, price=Number(body.price);
@@ -3908,9 +3925,28 @@ app.post('/finance/pdf/archive-existing',authRequired,financeAccess,async(req,re
  const batch=rows.slice(0,10);let archived=0,errors=[];for(const {kind,record}of batch){await archiveFinancePdf(kind,record);if(record.pdfArchive?.status==='archived')archived++;else errors.push(record.pdfArchive?.error||'PDF ni arhiviran.');}
  saveFinDocs();writeJSON(settlementFile,workSettlements);res.json({archived,remaining:rows.length-archived,unprocessed:rows.length-batch.length,processedIds:batch.map(({kind,record})=>kind+':'+record.id),errors});
 });
+const financeProjects=require('./finance-projects');
+function projectCosts(user){
+ const director=isOwnerOrCEO(user);
+ return financeProjects.costs({projects,received:finReceived,transactions:finTransactions,docs:finDocs,
+   jobs,materials,payroll:director?finSettings.payroll:undefined,director,legacyPayments});
+}
+app.get('/finance/project-costs',authRequired,financeAccess,(req,res)=>{
+ res.set('Cache-Control','no-store').json(projectCosts(req.user));
+});
+function validateAssignments(body,previous,kind,res){
+ if(!bankMatch.protectedLinks(previous,body,kind)){
+   res.status(409).json({error:'Plačilo ali povezava se je spremenila. Osveži seznam in znova preveri preostanek.'});return false;
+ }
+ try{financeProjects.validate(body,previous,projects,{kind,jobs});}
+ catch(e){res.status(400).json({error:e.message});return false;}
+ return true;
+}
 app.get("/finance/transactions", authRequired, financeAccess, (req,res)=> res.json(finTransactions || []));
-app.put("/finance/transactions", authRequired, financeAccess, (req,res)=>{ if(!Array.isArray(req.body)||req.body.some(t=>!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||!require('./journal-date').validDate(t.date)||t.accountId&&!finAccounts.some(a=>a.id===t.accountId&&a.currency===(t.currency||'EUR'))))return res.status(400).json({error:'Preveri znesek, datum in poslovni račun transakcije.'});if(!require('./receipt-fx').protectedRows(finTransactions,req.body))return res.status(409).json({error:'Povezanega valutnega plačila ni mogoče prepisati.'});
-  finTransactions=req.body; saveFinTransactions(); res.json(finTransactions); });
+app.put("/finance/transactions", authRequired, financeAccess, (req,res)=>{ if(!Array.isArray(req.body)||req.body.some(t=>!t||!['in','out'].includes(t.type)||!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||!require('./journal-date').validDate(t.date)||t.accountId&&!finAccounts.some(a=>a.id===t.accountId&&a.currency===(t.currency||'EUR'))))return res.status(400).json({error:'Preveri znesek, datum in poslovni račun transakcije.'});if(!require('./receipt-fx').protectedRows(finTransactions,req.body))return res.status(409).json({error:'Povezanega valutnega plačila ni mogoče prepisati.'});
+  if(!validateAssignments(req.body,finTransactions,'transaction',res))return;
+  writeJSON(FIN.transactions,req.body);finTransactions=req.body;refreshFinanceSearch();res.json(finTransactions);
+});
 const finReceivedUploadDir = path.join(DATA_DIR, "uploads", "finance-received");
 fs.mkdirSync(finReceivedUploadDir, { recursive:true });
 const finReceivedUpload = uploadPolicy.createUploader((req, file, cb) => cb(null, finReceivedUploadDir),{fileSize:require('./bounded-zip').LIMITS.entry});
@@ -3957,19 +3993,29 @@ app.post("/finance/received/analyze", authRequired, financeAccess, finReceivedUp
 app.get("/finance/received", authRequired, financeAccess, (req,res)=> res.json(finReceived || []));
 app.patch('/finance/received/:id/payment',authRequired,financeAccess,(req,res)=>{
   const row=finReceived.find(r=>String(r.id)===req.params.id);if(!row)return res.status(404).json({error:'Račun ne obstaja.'});
+  if(row.bankPayments?.length)return res.status(409).json({error:'Račun ima bančna plačila. Preostanek poravnaj v Banki.'});
+  if(/pregled|review/i.test(row.status)||row.reviewed===false)return res.status(409).json({error:'Račun najprej preglej in potrdi.'});
   if(row.fx)return res.status(409).json({error:'Valutni račun poveži z odlivom v Banki.'});
   if(/stornirano|cancelled/i.test(String(row.status)))return res.status(409).json({error:'Storniranega računa ni mogoče označiti kot plačanega.'});
   if(/plačano|paid|poravnano/i.test(String(row.status)))return res.status(409).json({error:'Račun je že plačan. Osveži seznam.'});
   const date=req.body?.paidDate,today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana'}).format(new Date());
   if(!require('./journal-date').validDate(date)||date>today)return res.status(400).json({error:'Vnesi veljaven dejanski datum plačila.'});
-  row.status='Plačano';row.paidDate=date;row.paidAt=date;saveFinReceived();logFinance('received_payment',{by:req.user.email,id:row.id,date});res.json(row);
+  const paid={...row,status:'Plačano',paidDate:date,paidAt:date};
+  const next=finReceived.map(r=>r===row?paid:r);
+  writeJSON(FIN.received,next);finReceived=next;refreshFinanceSearch();logFinance('received_payment',{by:req.user.email,id:row.id,date});res.json(paid);
 });
 app.put("/finance/received", authRequired, financeAccess, (req,res)=>{
   if(!Array.isArray(req.body))return res.status(400).json({error:'Pričakovan seznam računov.'});
   if(req.body.some(r=>r?.currency&&r.currency!=='EUR'))return res.status(400).json({error:'Tujo valuto potrdi v Uvoz / izvoz.'});
   if(!require('./receipt-fx').protectedRows(finReceived,req.body))return res.status(409).json({error:'Izvirnik in preračun sta zaklenjena. Plačilo potrdi v Banki.'});
+  if(!validateAssignments(req.body,finReceived,'received',res))return;
+  for(const row of req.body){
+    const old=finReceived.find(x=>x.id===row.id);
+    if((old?.sourceFile&&row.sourceFile!==old.sourceFile)||row.balanceDue!==old?.balanceDue)
+      return res.status(409).json({error:'Izvirnik in odprti znesek uvoženega računa morata ostati nespremenjena.'});
+  }
   for(const r of req.body){const old=finReceived.find(x=>x.id===r.id);if(r.supplier&&(r.category||r.projectId))rememberRule({type:'supplier-mapping',from:r.supplier,to:r.category||r.projectId,supplier:r.supplier,category:r.category||'',projectId:r.projectId||''},req.user.email);const original=old?.no||r.recognizedInvoiceNo;if(original&&original!==r.no)rememberRule({type:'invoice-correction',from:original,to:r.no,supplier:r.supplier},req.user.email);}
-  finReceived=req.body;saveFinReceived();res.json(finReceived);
+  writeJSON(FIN.received,req.body);finReceived=req.body;refreshFinanceSearch();res.json(finReceived);
 });
 
 // Project / people settlements are immutable snapshots, separate from invoices and stock.
@@ -4392,7 +4438,12 @@ const bankFileReview=require('./bank-file-review');
 const bankFileUpload=require('multer')({dest:finImportDir,limits:{fileSize:12*1024*1024,files:1,fields:4,fieldSize:1000,parts:5}}).single('statement');
 let bankReviewBusy=false;
 const bankMatch=require('./bank-match');
-function bankMatchOptions(t){return {money:parseMoneySI,typeOf:d=>normalizeFinDocType(d.type),paid:d=>t.type==='in'?legacyPayments.filter(p=>p.docId===d.id).reduce((sum,p)=>sum+parseMoneySI(p.amount),0):0};}
+function bankMatchOptions(t){
+ return {money:parseMoneySI,typeOf:d=>normalizeFinDocType(d.type),paid:d=>{
+   const legacy=t.type==='in'?legacyPayments.filter(p=>p.docId===d.id):[];
+   return [...legacy,...(d.bankPayments||[])].reduce((sum,p)=>sum+Math.round(parseMoneySI(p.amount)*100),0)/100;
+ }};
+}
 function bankMatchPool(t){return t.type==='in'?finDocs:finReceived;}
 function matchEvidence(t,doc){const opts=bankMatchOptions(t);return bankMatch.evidence(t,doc,{money:opts.money,paid:opts.paid(doc)});}
 function matchTransaction(t){return bankMatch.match(t,t?bankMatchPool(t):[],t?bankMatchOptions(t):{});}
@@ -4415,10 +4466,15 @@ app.post('/finance/bank/import',authRequired,financeAccess,bankFileUpload,async(
       if(duplicate){t.duplicate=true;t.duplicateKind=duplicate;duplicates++;continue;}const m=matchTransaction(t);Object.assign(t,{matchStatus:m.status,match:m.match,matchCandidates:m.candidates});if(m.status==='auto')autoMatched++;if(m.status==='review')review++;}
     const byDoc=new Map();for(const t of rows.filter(t=>!t.duplicate&&t.matchStatus==='auto')){const k=t.type+'|'+t.match.id;if(byDoc.has(k)){const other=byDoc.get(k);if(other.matchStatus==='auto'){other.matchStatus='review';autoMatched--;review++;}t.matchStatus='review';autoMatched--;review++;}else byDoc.set(k,t);}
     bankPreviews.remember(req.user.email,rows,accounts);
-    setProgress(req,'Predogled uvoza je pripravljen.',{done:true});res.json({analysis:intelligenceReview.bankReview(rows,errors),transactions:rows,accounts,balancePreview:bankAccounts.summary(bankAccounts.merge(finAccounts,accounts),[...finTransactions,...rows.filter(t=>!t.duplicate)]),summary:{filesAnalyzed:files.length,transactionsFound:rows.length,totalParsed:rows.length,newTransactions:rows.length-duplicates,imported:rows.length-duplicates,duplicates,duplicatesSkipped:duplicates,autoMatched,review},errors,preview:true});
+    setProgress(req,'Predogled uvoza je pripravljen.',{done:true});res.json({analysis:intelligenceReview.bankReview(rows,errors),transactions:rows,accounts,balancePreview:bankAccounts.summary(bankAccounts.merge(finAccounts,accounts),[...finTransactions,...rows.filter(t=>!t.duplicate)],{}),summary:{filesAnalyzed:files.length,transactionsFound:rows.length,totalParsed:rows.length,newTransactions:rows.length-duplicates,imported:rows.length-duplicates,duplicates,duplicatesSkipped:duplicates,autoMatched,review},errors,preview:true});
   }catch(e){setProgress(req,e.message,{done:true,error:true});res.status(400).json({...intelligenceReview.failure(e),error:'BANK_IMPORT_FAILED'});}finally{cleanupImports([...files,...(req.file?[req.file]:[])]);if(ownsBusy)bankReviewBusy=false;}
 });
-app.post('/finance/bank/commit',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
+function commitBank({accounts=finAccounts,transactions,docs,received}){
+ importTx.commit(DATA_DIR,new Map([[FIN.accounts,accounts],[FIN.transactions,transactions],
+   [FIN.docs,docs],[FIN.received,received]]),durable.recordGroup);
+ finAccounts=accounts;finTransactions=transactions;finDocs=docs;finReceived=received;refreshFinanceSearch();
+}
+app.post('/finance/bank/commit',authRequired,financeAccess,companyScope.scopeRequest,(req,res,next)=>withFinanceWrite(()=>{
   try{
     if(req.body?.confirmed!==true||!Array.isArray(req.body.transactions)||req.body.transactions.length>5000)throw new Error('Potrdi predogled največ 5000 transakcij.');
     const candidates=bankPreviews.verify(req.user.email,req.body.transactions,req.body.accounts||[]);
@@ -4429,17 +4485,24 @@ app.post('/finance/bank/commit',authRequired,financeAccess,companyScope.scopeReq
     const incoming=req.body.transactions.filter(x=>!x.duplicate||distinct.has(x.id)).map(x=>{const t=imports.normalizeTx(x);require('./review-core').assertReview('bank',t,validDate);return {...t,...(distinct.has(x.id)?{distinctConfirmedBy:req.user.email}:{}),sourceFile:String(x.sourceFile||'')};}),seen=transactionSeen();let added=0,autoMatched=0,review=0;
     for(const t of incoming)if(t.accountId&&!nextAccounts.some(a=>a.id===t.accountId&&a.currency===t.currency))throw new Error('Preveri račun in valuto transakcije.');
     // Recompute matches on the backend, never trust a browser-provided document ID.
+    const updates={accounts:nextAccounts,transactions:[...finTransactions],docs:structuredClone(finDocs),received:structuredClone(finReceived)};
     const counts=new Map();for(const t of incoming){const m=matchTransaction(t);if(m.match){const key=t.type+'|'+m.match.id;counts.set(key,(counts.get(key)||0)+1);}}
     for(const t of incoming){const duplicate=seen.check(t);
       if(duplicate==='exact'||(duplicate&&!t.distinctConfirmedBy))continue;
       let m=matchTransaction(t);if(m.match&&(counts.get(t.type+'|'+m.match.id)>1||candidates.get(t.importFingerprint)!==m.match.id))m={...m,status:'review'};
       Object.assign(t,{matchStatus:m.status,matchCandidates:m.candidates});
-      if(m.status==='auto'&&m.evidence){const d=(t.type==='in'?finDocs:finReceived).find(d=>d.id===m.match.id);if(!d)throw new Error('Povezava nima dokumenta.');d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;d.paymentMatch={transactionId:t.id,signals:m.evidence.signals,reference:m.evidence.reference,amountCents:m.evidence.amountCents,documentNo:m.evidence.documentNo};t.matchEvidence=m.evidence;t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;autoMatched++;}
-      if(m.status==='review')review++;finTransactions.push(t);seen.add(t);added++;
-    }writeJSON(FIN.accounts,nextAccounts);finAccounts=nextAccounts;saveFinTransactions();saveFinDocs();saveFinReceived();logFinance('bank_import',{by:req.user.email,added,autoMatched,review});res.json({success:true,added,imported:added,duplicatesSkipped:incoming.length-added,totalParsed:incoming.length,autoMatched,review});
+      if(m.status==='auto'&&m.evidence){
+        const d=(t.type==='in'?updates.docs:updates.received).find(d=>d.id===m.match.id);
+        if(!d)throw new Error('Povezava nima dokumenta.');
+        bankMatch.settle(t,d,m.match,req.user.email,true);autoMatched++;
+      }
+      if(m.status==='review')review++;
+      updates.transactions.push(t);seen.add(t);added++;
+    }
+    commitBank(updates);logFinance('bank_import',{by:req.user.email,added,autoMatched,review});res.json({success:true,added,imported:added,duplicatesSkipped:incoming.length-added,totalParsed:incoming.length,autoMatched,review});
   }catch(e){res.status(400).json({...intelligenceReview.failure(e),error:'BANK_COMMIT_FAILED'});}
-});
-app.post('/finance/transactions/:id/link',authRequired,financeAccess,(req,res)=>{
+}).catch(next));
+app.post('/finance/transactions/:id/link',authRequired,financeAccess,(req,res,next)=>withFinanceWrite(()=>{
   const t=finTransactions.find(x=>x.id===req.params.id);
   const documentId=String(req.body?.documentId||'');
   if(!t||!documentId)return res.status(400).json({error:'Neveljavna transakcija ali račun.'});
@@ -4461,7 +4524,9 @@ app.post('/finance/transactions/:id/link',authRequired,financeAccess,(req,res)=>
     try{fxPayment=require('./receipt-fx').payment(d,t,req.body,req.user.email);}
     catch(e){return res.status(400).json({error:e.message});}
   }
-  if(!fxPayment&&!evidence.exactAmount)return res.status(400).json({error:'Znesek transakcije se ne ujema z odprtim zneskom dokumenta.'});
+  if(!fxPayment&&!evidence.exactAmount&&!(evidence.partial&&req.body?.confirmPartial===true)){
+    return res.status(400).json({error:evidence.partial?'Znesek je nižji od preostanka. Potrdi delno plačilo.':'Znesek transakcije se ne ujema z odprtim zneskom dokumenta.'});
+  }
   if(fxPayment){
     const linkEvidence={signals:['potrditev',...evidence.signals],documentId:d.id,documentNo:evidence.label,amountCents:evidence.amountCents,reference:evidence.reference,fxPayment};
     const transactions=finTransactions.map(x=>x===t?{...t,linkedReceivedId:d.id,matchStatus:'confirmed',matchEvidence:linkEvidence}:x);
@@ -4470,10 +4535,13 @@ app.post('/finance/transactions/:id/link',authRequired,financeAccess,(req,res)=>
     finTransactions=transactions;finReceived=received;refreshFinanceSearch();
     return res.json({ok:true,evidence:linkEvidence});
   }
-  const linkEvidence={signals:['potrditev',...evidence.signals],documentId:d.id,documentNo:evidence.label,amountCents:evidence.amountCents,reference:evidence.reference};
-  t[t.type==='in'?'linkedDocId':'linkedReceivedId']=d.id;t.matchStatus='confirmed';t.matchEvidence=linkEvidence;d.status='Plačano';d.paidDate=t.date;d.bankTransactionId=t.id;d.paymentMatch=linkEvidence;
-  rememberRule({type:'invoice-link',from:t.payerPayee||t.description,to:d.no||d.id,supplier:t.payerPayee,documentId:d.id},req.user.email);saveFinTransactions();saveFinDocs();saveFinReceived();res.json({ok:true,evidence:linkEvidence});
-});
+  const tx={...t},doc={...d};
+  const linkEvidence=bankMatch.settle(tx,doc,evidence,req.user.email);
+  const replace=x=>x===d?doc:x;
+  commitBank({transactions:finTransactions.map(x=>x===t?tx:x),docs:finDocs.map(replace),received:finReceived.map(replace)});
+  rememberRule({type:'invoice-link',from:t.payerPayee||t.description,to:d.no||d.id,supplier:t.payerPayee,documentId:d.id},req.user.email);
+  res.json({ok:true,evidence:linkEvidence,remaining:doc.remaining});
+}).catch(next));
 function rememberRule(rule,email){
  if(finSettings.aiLearning==='off')return;
  corrections.record(aiRules,rule,email,companyScope.current?.companyId);

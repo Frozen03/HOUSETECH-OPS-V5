@@ -1,0 +1,45 @@
+#view-costs, #view-bank, #view-received, .fp-allocation, .fp-cost, .fp-account, .fp-filters > *, #entityBody > * { min-width:0; overflow-wrap:anywhere }
+.fp-filters, .fp-account dl {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));
+  gap:12px;
+  align-items:end;
+  margin-bottom:12px
+}
+.fp-filters .field { margin:0 }
+.fp-account dl {align-items:start}
+.fp-account dt,.fp-cost small,.fp-account small,.fp-materials {color:var(--muted);font-size:.875rem;line-height:1.55}
+.fp-account dd {margin:4px 0}
+.fp-account small,.fp-cost small,.fp-cost b {display:block}
+.fp-account, .fp-cost {border-top:1px solid var(--border);padding-block:14px}
+.fp-account p,.fp-evidence p {margin:.45rem 0}
+.fp-account .panel-head {gap:12px;flex-wrap:wrap}
+.fp-alert,.fp-evidence:not(:empty) {padding:10px 12px;border-left:3px solid #d99626;background:#d996261f}
+#costSummary {grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.fp-cost {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:center}
+.fp-cost .row-actions {flex-wrap:wrap}
+.fp-evidence,.fp-allocation,.fp-check.wide,#entityBody .wide,.fp-materials {grid-column:1/-1}
+.fp-allocation {padding:.8rem;border:1px solid var(--border);border-radius:12px}
+.fp-allocation legend {padding-inline:6px;font-weight:600}
+.fp-allocation [hidden],#documentObjectField[hidden] {display:none!important}
+.fp-check {display:flex;align-items:center;gap:10px;margin-block:10px}
+#entityBody .fp-check input[type=checkbox] {width:20px;min-width:20px;height:20px;margin:0}
+.fp-line {border-block-start:1px solid var(--border);padding-block-start:.7rem;grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+.fp-materials summary {cursor:pointer}
+#entityBody select,#entityBody input,.fp-filters select {min-width:0;max-width:100%}
+#view-bank .kpi b {overflow-wrap:anywhere}
+@media (max-width:850px){
+  .fp-cost,.fp-line {grid-template-columns:minmax(0,1fr)}
+  #view-bank .data-table,#view-received .data-table,
+  #view-bank .data-table tbody,#view-received .data-table tbody {display:block;width:100%;min-width:0}
+  #view-bank .data-table thead,#view-received .data-table thead {display:none}
+  #view-bank .data-table tr,#view-received .data-table tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid var(--border);padding:.7rem}
+  #view-bank .data-table td,#view-received .data-table td {display:block;border:none;overflow-wrap:anywhere;white-space:normal;text-align:start;padding:.32rem}
+  #view-bank .data-table td:is(:nth-child(2),:nth-child(3),:nth-child(5),:last-child),#view-received .data-table td:is(:nth-child(5),:last-child){grid-column:1/-1}
+  #view-bank .data-table select {max-width:100%}
+  #view-bank .data-table td:last-child,.received-actions {display:flex;flex-wrap:wrap;gap:8px;justify-content:start}
+  #receivedBody tr td:nth-child(4):before {content:'Rok · '}
+  #view-bank .panel-head,#view-received .panel-head {flex-wrap:wrap}
+  #view-bank .row-actions,#view-received .row-actions {min-width:0;max-width:100%;flex-wrap:wrap}
+  #view-bank .row-actions > *,#view-received .row-actions > * {max-width:100%;white-space:normal}
+}

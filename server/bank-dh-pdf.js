@@ -34,6 +34,10 @@ function parse(pages){
   }
  }
  if(transactions.filter(t=>t.type==='in').reduce((s,t)=>s+Math.round(t.amount*100),0)!==credit||transactions.filter(t=>t.type==='out').reduce((s,t)=>s+Math.round(t.amount*100),0)!==debit)return fail();
- return {transactions,accounts:[{accountIban,currency:'EUR',bankName:'Delavska hranilnica',type:'bank',closingBalance:closing/100,balanceDate}]};
+ const controls=transactions.every(t=>t.date===balanceDate)?{
+   openingBalance:opening/100,openingDate:balanceDate,completeThrough:balanceDate,
+   statementTotals:{inflow:credit/100,outflow:debit/100,transactionCount:transactions.length}
+ }:{};
+ return {transactions,accounts:[{accountIban,currency:'EUR',bankName:'Delavska hranilnica',type:'bank',closingBalance:closing/100,balanceDate,...controls}]};
 }
 module.exports={parse};

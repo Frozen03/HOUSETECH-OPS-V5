@@ -54,15 +54,21 @@ function fingerprint(t) {
   if(!t.transactionId&&index>0)data.push('seq',String(index));
   return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
 }
+function bankCents(value) {
+  if(value==null||!String(value).trim()||!/[0-9]/.test(String(value)))return null;
+  const amount=money(value);
+  return Number.isFinite(amount)?require('../web/finance-calc').lineNetCents({qty:1,price:amount}):null;
+}
 function normalizeTx(x) {
-  const amount = money(x.amount);
+  const cents=bankCents(x.amount);
+  const amount=cents==null?NaN:cents/100;
   if (!date(x.date) || !Number.isFinite(amount) || amount === 0) throw new Error('Transakcija nima veljavnega datuma ali zneska.');
   const currency = String(x.currency||'EUR').toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Neveljavna valuta transakcije.');
   const t = {id:crypto.randomUUID(),date:date(x.date),valueDate:date(x.valueDate),amount:Math.abs(amount),currency,type:x.type==='out'||amount<0?'out':'in',category:x.category||'uvoz',source:'bank-import'};
   for (const k of ['payerPayee','iban','purpose','reference','description','transactionId','accountId','accountIban','bankName','cardLast4']) t[k]=String(x[k]||'').trim();
   t.iban=t.iban.replace(/\s/g,'').toUpperCase(); t.description ||= t.purpose || t.payerPayee || 'Uvoz transakcije';
-  t.accountIban=t.accountIban.replace(/\s/g,'').toUpperCase();t.cardLast4=t.cardLast4.replace(/\D/g,'').slice(-4);if(!t.accountId&&require('./bank-accounts').identity(t))t.accountId=require('./bank-accounts').normalize(t).id;if(x.statementBalance!==undefined&&x.statementBalance!==null&&x.statementBalance!==''){const b=money(x.statementBalance);if(!Number.isFinite(b))throw new Error('Neveljavno stanje računa.');t.statementBalance=b;}
+  t.accountIban=t.accountIban.replace(/\s/g,'').toUpperCase();t.cardLast4=t.cardLast4.replace(/\D/g,'').slice(-4);if(!t.accountId&&require('./bank-accounts').identity(t))t.accountId=require('./bank-accounts').normalize(t).id;if(x.statementBalance!==undefined&&x.statementBalance!==null&&x.statementBalance!==''){const b=bankCents(x.statementBalance);if(b==null)throw new Error('Neveljavno stanje računa.');t.statementBalance=b/100;}
   const index=Number(x.statementIndex);t.statementIndex=Number.isInteger(index)&&index>0?index:0;
   t.importFingerprint=fingerprint(t); return t;
 }
@@ -115,4 +121,4 @@ schemas.catalog={type:'object',properties:{items:{type:'array',items:itemSchema}
 schemas.bank={type:'object',properties:{transactions:{type:'array',items:txSchema},accounts:{type:'array',items:{type:'object',properties:{name:{type:'string'},scope:{type:'string',enum:['business','personal','unknown']},bankName:{type:'string'},accountIban:{type:'string'},cardLast4:{type:'string'},currency:{type:'string'},kind:{type:'string',enum:['bank','card','cash']},closingBalance:{type:['number','null']},balanceDate:{type:'string'}},required:['name','scope','bankName','accountIban','cardLast4','currency','kind','closingBalance','balanceDate'],additionalProperties:false}}},required:['transactions','accounts'],additionalProperties:false};
 const ajv=new Ajv();const validators=Object.fromEntries(Object.entries(schemas).map(([k,v])=>[k,ajv.compile(v)]));
 function validate(data,kind){if(!validators[kind](data))throw new Error('Neveljaven AI rezultat: '+ajv.errorsText(validators[kind].errors));return data;}
-module.exports={catalogPrice,money,date,fingerprint,normalizeTx,csvTransactions,spreadsheetTransactions,supported,unzip,documentText,kinds,schemas,validate};
+module.exports={catalogPrice,money,bankCents,date,fingerprint,normalizeTx,csvTransactions,spreadsheetTransactions,supported,unzip,documentText,kinds,schemas,validate};
