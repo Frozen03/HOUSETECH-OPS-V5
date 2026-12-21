@@ -18,7 +18,7 @@
     ["exempt","Oproščeno DDV"]
   ];
   const VAT_RATES = [22, 9.5, 5, 0];
-  const FINANCE_ROLES = new Set(["Owner","CEO","Admin","admin","racunovodja","računovodja","finance"]);
+  const FINANCE_ROLES = new Set(["Owner","CEO","racunovodja","računovodja","finance"]);
 
   const $ = (s, root=document) => root.querySelector(s);
   const $$ = (s, root=document) => Array.from(root.querySelectorAll(s));
@@ -132,6 +132,8 @@
   }
 
   function showAuthGate(){
+    const route=HTSession.materialRoute(location.hash);
+    $("#authGate a").href="./index.html"+(route?.hash||"");
     $("#authGate").classList.remove("hidden");
     $("#twofaGate").classList.add("hidden");
     $("#appShell").classList.add("hidden");
@@ -151,6 +153,87 @@
   }
   function hasFinanceRole(){
     return (me?.roles || []).some(r => FINANCE_ROLES.has(r));
+  }
+  function canManageMaterials(){
+    return !me?.tvOnly&&(me?.roles||[]).some(role=>role==="Owner"||role==="CEO");
+  }
+  function managerLink(context){
+    if(!canManageMaterials())return '';
+    const query=new URLSearchParams(Object.entries(context).filter(([,v])=>v));
+    return './Control.html'+HTSession.materialRoute('#material-maintenance?'+query).hash;
+  }
+  let materialChannel=null;
+  function watchCatalog(){
+    if(materialChannel||!canManageMaterials()||typeof BroadcastChannel!=='function')return;
+    try{materialChannel=new BroadcastChannel('housetech-materials');}catch{return;}
+    const notice=$('#catalogChangeNotice'),button=$('#refreshChangedCatalog'),status=$('#catalogChangeStatus');
+    let revision=0;
+    materialChannel.onmessage=event=>{
+      if(event.data!=='refresh'||!canManageMaterials()||$('#appShell').classList.contains('hidden'))return;
+      revision++;
+      status.textContent='Cenik materiala se je spremenil. Osveži ga pred urejanjem.';
+      notice.classList.remove('hidden');
+      button.hidden=false;
+      toast('Cenik materiala se je spremenil. V Ceniku izberi »Osveži cenik«.');
+    };
+    button.onclick=async()=>{
+      if(button.disabled||!canManageMaterials())return;
+      button.disabled=true;
+      const request=revision;
+      try{
+        const [catalog,materialPrices,materials]=await Promise.all([
+          fetchJSON('/finance/catalog'),fetchJSON('/finance/material-prices'),fetchJSON('/materials',{finance:false})
+        ]);
+        if(request!==revision)return;
+        // Preserve price edits made while the user was comparing stock in a
+        // second tab. Never copy a draft onto the survivor of a merge.
+        const edits=[...document.querySelectorAll('#materialsBody [data-mat-price]')]
+          .filter(input=>input.value!==input.defaultValue)
+          .map(input=>({id:input.dataset.matPrice,value:input.value,name:state.materials.find(m=>m.id===input.dataset.matPrice)?.name}));
+        Object.assign(state,{catalog,materialPrices,materials});
+        renderCatalog();
+        const pending=[];
+        for(const edit of edits){
+          const input=$('[data-mat-price="'+CSS.escape(edit.id)+'"]');
+          const original=input?.value;
+          if(input)input.value=edit.value;
+          const draft=edit.value===''?'brez cene':money(Number(edit.value));
+          const listed=original===''?'brez cene':money(Number(original));
+          pending.push(edit.name+' · neshranjeno '+draft+(input?', v ceniku '+listed:'. Preveri novi naziv ali združitev.'));
+        }
+        button.hidden=true;
+        notice.classList.toggle('hidden',!pending.length);
+        status.textContent=pending.join(' ');
+        toast('Cenik je osvežen.');
+      }catch(error){toast(error.message,true);}
+      finally{button.disabled=false;}
+    };
+  }
+  // The fragment can identify records in the authorized workspace. It cannot
+  // select a route to fetch, trigger publication or override the current user.
+  async function restoreFinanceView(){
+    if(!hasFinanceRole()||!$('#appShell')||$('#appShell').classList.contains('hidden'))return;
+    if(HTSession.resumeMaterial(me))return;
+    const [page,query]=location.hash.split('?');
+    const params=new URLSearchParams(query);
+    if(page==='#catalog'){
+      const id=params.get('catalogId');
+      const catalogId=Object.hasOwn(state.catalog.aliases||{},id)?state.catalog.aliases[id]:id;
+      const entry=state.catalog.items.find(c=>c.id===catalogId&&c.kind==='MATERIAL');
+      const materialId=entry?.materialId||params.get('materialId');
+      const item=state.materials.find(m=>m.id===materialId||m.aliasIds?.includes(materialId));
+      $('#catalogSearch').value=item?.name||'';
+      showCatalogTab('stock');
+      switchView('catalog');
+      if(item){
+        const price=$('[data-mat-price="'+CSS.escape(item.id)+'"]');
+        price?.focus({preventScroll:true});
+        price?.scrollIntoView({block:'center'});
+      }else if(id||materialId)toast('Artikel ni več v ceniku. Preveri aktualni seznam.',true);
+    }else if(page==='#imports'){
+      switchView('imports');
+      if(params.has('batchId'))await window.HTInbound.restoreRow(params.get('batchId'),params.get('rowId'));
+    }
   }
 
   async function check2FA(){
@@ -172,8 +255,10 @@
       localStorage.setItem("finance_token", financeToken);
       $("#twofaCode").value = "";
       showApp();
+      bindCatalogCleanup();
       await loadAll();
       await loadRules();
+      await restoreFinanceView();
       toast("Finance odklenjen.");
     }catch(e){
       if(e.status === 403 && e.data?.error === "INVALID_2FA_CODE") toast("2FA koda ni pravilna.", true);
@@ -241,9 +326,8 @@
   async function loadAll(){
     showApp();
     $("#userBadge").textContent = me?.name || me?.email || "Finance";
-    const canManageMaterials=(me?.roles||[]).some(role=>role==="Owner"||role==="CEO");
-    $("#financeControlLink")?.classList.toggle("hidden", !canManageMaterials);
-    $('[data-view="material-maintenance"]')?.classList.toggle("hidden", !canManageMaterials);
+    $("#financeControlLink")?.classList.toggle("hidden", !canManageMaterials());
+    $("#openMaterialManager").classList.toggle("hidden", !canManageMaterials());
     const [settings, docs, customers, services, materialPrices, materials, projects, users, reports, transactions, received] = await Promise.all([
       fetchJSON("/finance/settings?omitPayroll=1"),
       fetchJSON("/finance/docs"),
@@ -275,6 +359,7 @@
     await window.HTSettlements.load();
     await window.HTV5.load();
     await window.HTInbound.load();
+    watchCatalog();
   }
 
   function hydrateSelects(){
@@ -794,20 +879,34 @@
   function renderCatalog(){
     for(const field of ['cleanupFrom','cleanupTo']){
       const select=$('#'+field);
-      if(!select||select.tagName!=='SELECT')continue;
+      if(!select||select.tagName!=='SELECT'||!canManageMaterials())continue;
       const previous=select.value;
-      select.replaceChildren(new Option('Izberi postavko',''));
+      select.replaceChildren(new Option('Izberi storitev',''));
       for(const row of state.catalog?.items||[]){
-        if(row.active===false||row.mappedTo||row.archived||row.archivedAt)continue;
+        if(row.kind==='MATERIAL'||row.materialId||row.active===false||row.mappedTo||row.archived||row.archivedAt)continue;
         select.add(new Option([row.name,row.uom,row.sku||row.model||row.id].filter(Boolean).join(' · '),row.id));
       }
       select.value=previous;
     }
-    const query=($('#catalogSearch')?.value||'').trim().toLocaleLowerCase('sl'),matches=x=>[x.name,x.category,x.uom].join(' ').toLocaleLowerCase('sl').includes(query);
+    const query=($('#catalogSearch')?.value||'').trim().toLocaleLowerCase('sl'),matches=x=>[x.name,x.category,x.uom,x.sku,x.model,...(x.aliasNames||[])].join(' ').toLocaleLowerCase('sl').includes(query);
     const services=state.services.filter(matches),materials=state.materials.filter(matches);
     $('#catalogCount').textContent=services.length+' storitev · '+materials.length+' materialov';
-    $("#servicesBody").innerHTML = services.map(s=>`<tr><td>${esc(s.category||"")}</td><td><b>${esc(s.name)}</b>${centralHistory("serviceId",s.id)}</td><td>${esc(s.uom||"")}</td><td class="num">${money(s.price)}</td><td class="num"><button class="icon-btn" data-srv="${s.id}"><i class="fa-solid fa-pen"></i></button></td></tr>`).join("") || `<tr><td colspan="5" class="muted">Ni zadetkov.</td></tr>`;
-    $("#materialsBody").innerHTML = materials.map(m=>`<tr><td>${esc(m.category||"")}</td><td><b>${esc(m.name)}</b>${centralHistory("materialId",m.id)}</td><td>${esc(m.uom||"")}</td><td class="num">${qty(m.qty)}</td><td class="num"><input data-mat-price="${m.id}" type="number" step="0.01" value="${materialPrice(m)??''}"></td><td class="num"><button class="icon-btn" data-save-mat="${m.id}"><i class="fa-solid fa-floppy-disk"></i></button></td></tr>`).join("") || `<tr><td colspan="6" class="muted">Ni zadetkov.</td></tr>`;
+    $("#servicesBody").innerHTML = services.map(s=>`<tr><td>${esc(s.category||"")}</td><td><b>${esc(s.name)}</b>${centralHistory("serviceId",s.id)}</td><td>${esc(s.uom||"")}</td><td class="num">${money(s.price)}</td><td class="num"><button class="icon-btn" data-srv="${esc(s.id)}" aria-label="Uredi storitev ${esc(s.name)}"><i class="fa-solid fa-pen"></i></button></td></tr>`).join("") || `<tr><td colspan="5" class="muted">Ni zadetkov.</td></tr>`;
+    const byMaterial=new Map((state.catalog?.items||[]).filter(c=>c.kind==='MATERIAL'&&c.materialId&&c.active!==false&&!c.mappedTo).map(c=>[c.materialId,c]));
+    $("#materialsBody").innerHTML=materials.map(m=>{
+      const catalogId=byMaterial.get(m.id)?.id;
+      const link=managerLink({from:'catalog',materialId:m.id,catalogId});
+      return `<tr>
+        <td>${esc(m.category||"")}</td>
+        <td><b>${esc(m.name)}</b>${m.sku?'<small>'+esc(m.sku)+'</small>':''}
+          ${link?`<a class="material-manager-link" data-maintain-material="${esc(m.id)}" href="${esc(link)}" aria-label="Odpri ${esc(m.name)} v Manager PRO">Odpri v Manager PRO <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`:''}
+          ${centralHistory("materialId",m.id)}</td>
+        <td>${esc(m.uom||"")}</td>
+        <td class="num">${qty(m.qty)}</td>
+        <td class="num"><input aria-label="Prodajna cena za ${esc(m.name)}" data-mat-price="${esc(m.id)}" type="number" step="0.01" value="${materialPrice(m)??''}"></td>
+        <td class="num"><button class="icon-btn" data-save-mat="${esc(m.id)}" aria-label="Shrani ceno za ${esc(m.name)}"><i class="fa-solid fa-floppy-disk"></i></button></td>
+      </tr>`;
+    }).join("")||'<tr><td colspan="6" class="muted">Ni zadetkov.</td></tr>';
     $("#servicesBody").querySelectorAll("[data-srv]").forEach(b=>b.onclick=()=>openServiceModal(state.services.find(s=>s.id===b.dataset.srv)));
     $("#materialsBody").querySelectorAll("[data-save-mat]").forEach(b=>b.onclick=()=>saveMaterialPrice(b.dataset.saveMat));
   }
@@ -1023,7 +1122,6 @@
   }
 
   function switchView(view,{preparePayroll=false}={}){
-    if(view==='material-maintenance'&&!(me?.roles||[]).some(role=>role==="Owner"||role==="CEO"))return;
     if(view!=='payroll')window.HTPayrollDraft?.reset?.();if(view==='v5')view='catalog'; if(view==='settlements'){state.docsFocus='settlement'; view='docs';}
     if(!document.getElementById('view-'+view))return;
     ++settlementRequest;
@@ -1230,7 +1328,7 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
       };
       const csv=[config.headers,...config.rows].map(row=>row.map(csvCell).join(';')).join('\r\n');HTDocumentExport.save(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}),config.label+'-'+today()+'.csv');
     });
-    window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView,catalog:()=>state.catalog?.items||[],download:async(path,body)=>{
+    window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView,managerLink,catalog:()=>state.catalog?.items||[],download:async(path,body)=>{
       const headers={Authorization:'Bearer '+accessToken,'X-Finance-Token':financeToken};if(body!==undefined)headers['Content-Type']='application/json';
       const response=await fetch(API_BASE+path,{method:body===undefined?'GET':'POST',headers,credentials:'include',body:body===undefined?undefined:JSON.stringify(body)});
       if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||data.message||'Izvoz ni uspel.');}
@@ -1257,7 +1355,7 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
       const result=await fetchJSON('/finance/v5/advance-preview',{method:'POST',body:data});
       if(key(data)!==key(collectForm()))return toast('Podatki so se spremenili. Ponovno uporabi avanse.',true);
       state.items=result.items;formDoc={...formDoc,advanceDocIds:result.advanceDocIds,advancesConfirmed:false};renderItems();scheduleDraft();toast('Plačani avansi so odšteti v zaključku računa.');}catch(e){toast(e.message,true);}};
-    window.HTV5.init({fetchJSON,toast,customers:()=>state.customers,reload:loadAll,openDocument:doc=>{if(!doc||typeof doc!=="object")return;editingDocId=doc.id;formDoc={...emptyDoc(),...doc,type:normalizeType(doc.type)};state.items=Array.isArray(doc.items)?doc.items.filter(Boolean).map(i=>({...i})):[];if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
+    window.HTV5.init({fetchJSON,toast,canManageMaterials,customers:()=>state.customers,reload:loadAll,openDocument:doc=>{if(!doc||typeof doc!=="object")return;editingDocId=doc.id;formDoc={...emptyDoc(),...doc,type:normalizeType(doc.type)};state.items=Array.isArray(doc.items)?doc.items.filter(Boolean).map(i=>({...i})):[];if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
     window.HTDocumentWorkflow.init({includeExtra,fetchJSON,toast,documents:()=>state.docs,settings:()=>state.settings,chain:(id)=>chainDocument(id,'invoice'),projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
     window.HTSettlements.init({fetchJSON,toast,billFromSettlement,canLeave:canLeaveSettlement,saved:record=>{if(!state.settlements.some(s=>s.id===record.id))state.settlements.unshift(record);},modeChanged:mode=>{if($("#docType").value!=="internal")return;const custom=mode==="custom",host=$("#obracunEditor");host.classList.toggle("hidden",!custom);if(custom){formDoc.obracun={mode:"custom",periodFrom:$("#settleFrom").value,periodTo:$("#settleTo").value};HTObracunEditor.render($("#obracunEditorBody"),formDoc.obracun);}else formDoc.obracun=null;},useItems:useJournalReport,headers:()=>({...accessToken?{Authorization:'Bearer '+accessToken}:{},...financeToken?{'X-Finance-Token':financeToken}:{}})});
     window.HTObracunEditor?.bind({fetchJSON,toast,billFromSettlement,createInvoice:window.HTBillableSettlements?.createInvoice,
@@ -1430,8 +1528,7 @@ location.replace('./index.html');
 
   function bindCatalogCleanup(){
     const panel=$("#catalogCleanup"); if(!panel) return;
-    const roles=me&&me.roles||[];
-    const allowed=roles.includes("Owner")||roles.includes("CEO");
+    const allowed=canManageMaterials();
     panel.classList.toggle("hidden", !allowed);
     if(!allowed) return;
     const status=$("#catalogCleanupStatus");
@@ -1440,7 +1537,7 @@ location.replace('./index.html');
     const approve=$('#cleanupApprove'),apply=$('#cleanupApply'),undo=$('#cleanupRollback');
     function reset(){
       version++;planHash='';apply.disabled=approve.disabled=true;
-      report.textContent='Za pregled izberi izvorno in ciljno postavko.';
+      report.textContent='Za pregled izberi izvorno in ciljno storitev.';
     }
     function latest(id){
       backupId=id||'';undo.disabled=!backupId;
@@ -1452,7 +1549,7 @@ location.replace('./index.html');
     fetchJSON(route+'latest').then(r=>{if(!backupId)latest(r.backupId);}).catch(()=>{});
     async function run(action){
       const mappings=[{fromId:$('#cleanupFrom').value,toId:$('#cleanupTo').value}];
-      if(action==='rollback'&&!confirm('Povrnem kopijo '+backupId+'?'))return;
+      if(action==='rollback'&&!confirm('Povrnem stanje cenika, materiala in dokumentov iz zadnje kopije pred čiščenjem?'))return;
       if(action==='apply'&&!confirm('Izvedem pregledano preslikavo in ustvarim varnostno kopijo?'))return;
       const request=++version;
       const button=$('#cleanup'+action[0].toUpperCase()+action.slice(1));
@@ -1488,6 +1585,7 @@ location.replace('./index.html');
     HTSession.watch();
     try{
       me=await HTSession.restore();
+      if(HTSession.resumeMaterial(me))return;
       accessToken=localStorage.getItem('jwt')||'';
       financeToken=localStorage.getItem('finance_token')||'';
       if(!hasFinanceRole())return showAuthGate();
@@ -1498,6 +1596,7 @@ location.replace('./index.html');
       bindCatalogCleanup();
       await loadRules();
       await loadAll();
+      await restoreFinanceView();
     }catch(e){
       if(e.status === 503) return HTSession.unavailable();
       showAuthGate();
@@ -1505,6 +1604,7 @@ location.replace('./index.html');
     }
   }
   document.addEventListener("DOMContentLoaded", init);
+  window.addEventListener("hashchange",()=>restoreFinanceView().catch(e=>toast(e.message,true)));
 
   $('#addTxBtn')?.addEventListener('click',HTSaveGuard.wrap(async()=>{ const description=prompt('Opis transakcije:'); if(!description)return; const amount=toNum(prompt('Znesek EUR:')); if(!amount)return; const type=(prompt('Tip: priliv ali odliv?','odliv')||'odliv').toLowerCase().startsWith('p')?'in':'out'; const category=prompt('Kategorija (material, gorivo, trgovina, plača, drugo):','drugo')||'drugo'; state.transactions.push({id:uid(),date:today(),description,amount:Math.abs(amount),type,category}); await saveTransactions(); },'finance:add-transaction'));
   document.addEventListener('click',async e=>{ const a=e.target.closest('[data-del-tx]'); if(a){state.transactions=state.transactions.filter(x=>x.id!==a.dataset.delTx);await saveTransactions();} const edit=e.target.closest('[data-edit-rec]');if(edit){openReceivedModal(state.received.find(x=>x.id===edit.dataset.editRec));return;}const paid=e.target.closest('[data-paid-rec]');if(paid){const row=state.received.find(x=>x.id===paid.dataset.paidRec);if(!row)return;openEntity('Potrdi plačilo prejetega računa',[{id:'recPaidDate',label:'Dejanski datum plačila',type:'date',value:today()}],async()=>{const date=$('#recPaidDate').value;if(!date||date>today())throw new Error('Vnesi veljaven datum plačila.');const updated=await fetchJSON('/finance/received/'+encodeURIComponent(row.id)+'/payment',{method:'PATCH',body:{paidDate:date}});state.received=state.received.map(x=>x.id===updated.id?updated:x);renderReceived();renderDashboard();toast('Račun je označen kot plačan.');});return;}const b=e.target.closest('[data-del-rec]'); if(b&&confirm('Res izbrišem prejeti račun iz evidence?')){try{await saveReceived(state.received.filter(x=>x.id!==b.dataset.delRec));}catch(e){toast(e.message,true);}} });

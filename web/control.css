@@ -77,3 +77,13 @@ body.manager-pro .compliance-source{margin:.4rem 0 0}
   body.manager-pro .compliance-toolbar .btn,body.manager-pro .compliance-filters .btn,body.manager-pro .compliance-search,body.manager-pro .compliance-refresh{width:100%;max-width:100%}
   body.manager-pro .compliance-panel{padding:.85rem}
 }
+.manager-pro #materialReturn{margin:0 0 .85rem}
+.manager-pro #materialAccess{max-width:31rem;width:100%;margin:1rem auto;overflow-wrap:anywhere}
+.manager-pro #materialAccess h2{margin-top:0}
+.manager-pro #manager2fa{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
+.manager-pro #manager2fa input,.manager-pro #manager2fa button{width:100%;min-width:0;white-space:normal}
+.manager-pro #manager2faCode{font-size:1.2rem;letter-spacing:.25em;font-variant-numeric:tabular-nums}
+.manager-pro #manager2faKey{font-family:monospace}
+.manager-pro #materialAccessMessage.error{color:var(--danger)}
+.manager-pro #managerSignIn{margin:.5rem}
+.manager-pro #view-material-maintenance,.manager-pro #materialMaintenance{min-width:0;max-width:100%}

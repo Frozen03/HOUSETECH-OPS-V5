@@ -755,56 +755,39 @@ body.dark-mode .import-review-dialog{background:#111827}
   #inboundPreview.import-catalog [data-field]{min-height:44px}
 }
 
-/* Popis in uskladitev materiala */
+/* Potrditev referenčnih predlogov cenika */
 dialog.v5-confirm{background:#121d2b;color:var(--text);overflow-wrap:anywhere}
 body.auto-theme:not(.dark-mode) dialog.v5-confirm{background:#fffefb}
 dialog.v5-confirm::backdrop{background:rgba(9,17,29,.55)}
-#v5MaterialUndo[hidden],#v5MaterialFeedback:empty{display:none!important}
-#v5MaterialRows .choose-proposal span{display:none}
-#v5MaterialFeedback,#v5MaterialRows .negative-stock,#v5MaterialRows td:has([aria-invalid=true]) small:first-of-type{background:#ffe5d9;color:#872701;padding:.35rem .5rem;border-radius:.4rem;display:block}
-#view-material-maintenance .data-table{width:100%;min-width:0;table-layout:fixed}
-#view-material-maintenance .data-table :is(td,th){white-space:normal;overflow-wrap:anywhere;vertical-align:top}
-#view-material-maintenance .data-table th:first-child{width:4.7rem}
-#view-material-maintenance .data-table th:nth-child(3){width:29%}
-#view-material-maintenance .data-table th:last-child{width:18%}
-#v5MaterialRows .field,#v5MaterialRows .source-stock{margin:0 0 .55rem;min-width:0}
-#v5MaterialRows strong,#v5MaterialRows small{display:block;margin-bottom:.5rem}
-#v5MaterialRows :is([data-stock-change],[data-price-preview]){color:var(--text);font-weight:700}
-#v5MaterialRows [data-field]{width:100%;min-width:0;max-width:100%}
-#v5MaterialRows [aria-invalid=true]{outline:2px solid #d85322}
-@media(max-width:1120px){
- #view-material-maintenance .table-wrap:not(:has(tr:nth-child(4))){max-height:none}
- #view-material-maintenance .data-table,#v5MaterialRows{display:block}
- #view-material-maintenance .data-table thead{display:none}
- #v5MaterialRows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;padding:.7rem;border-bottom:1px solid var(--border)}
- #v5MaterialRows tr td:nth-child(n){display:block;width:auto;border:0;padding:0;min-width:0}
- #v5MaterialRows td:nth-child(-n+3){grid-column:1/-1}
- #v5MaterialRows .choose-proposal{display:flex;align-items:center;gap:.5rem}
- #v5MaterialRows .choose-proposal span{display:inline!important}
-}
 
-/* Primerjava izbranih artiklov */
-#view-material-maintenance [hidden]{display:none!important}
-#v5SelectionBar{margin:1rem 0;align-items:center}
-#v5MaterialSelection.has-hidden,#v5CompareNote:not(:empty){display:block;color:#73400b;background:#ffedc9;padding:.6rem .8rem;border-radius:.5rem}
-#v5MaterialCompare{margin:1rem 0;padding:1rem;border:1px solid var(--border);border-radius:1rem;overflow-wrap:anywhere}
-#v5MaterialCompare h3{margin:0 0 .8rem}
-#v5MaterialSources{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
-#v5MaterialSources>article{border:1px solid var(--border);border-radius:.7rem;padding:.7rem;min-width:0}
-#v5MaterialSources h4{margin:0 0 .5rem;font-size:1rem}
-#v5MaterialSources p{margin:.25rem 0}
-#v5MaterialSources summary{cursor:pointer;margin-top:.6rem;font-weight:600}
-#v5MaterialSources details div{margin:.5rem 0;font-size:.85rem}
-#v5MaterialSources details small{display:block}
-#v5MaterialCompare .row-actions{display:flex;align-items:end;gap:.8rem;margin-top:.8rem;flex-wrap:wrap}
-#v5MaterialCompare .field{margin:0;flex:1 1 16rem;min-width:0}
-#v5MaterialCompare input{min-width:0;width:100%}
-#v5MaterialFeedback:not(:empty){margin:.9rem 0;border:1px solid currentColor;overflow-wrap:anywhere}
-#v5MaterialFeedback ul{padding-inline-start:1.5rem}
-#v5MaterialFeedback button{margin:.6rem 0}
-#v5CompareNote:empty{display:none}
-@media(max-width:680px){
- #v5MaterialSources{grid-template-columns:minmax(0,1fr)}
- #v5MaterialCompare{padding:.65rem}
- #v5MaterialCompare button{width:100%;height:auto;white-space:normal}
+#catalogCleanup summary{cursor:pointer;font-weight:700}
+#catalogCleanup .row-actions{margin-top:1rem}
+#view-catalog [data-catalog-pane=stock] .split{grid-template-columns:minmax(0,1.8fr) minmax(0,1fr)}
+#view-catalog [data-catalog-pane=stock] .data-table{min-width:0;width:100%}
+#view-catalog [data-catalog-pane=stock] :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:.6rem}
+#materialsBody [data-mat-price]{width:7.3rem;min-width:0}
+#materialsBody tr:focus-within,#inboundPreview [data-import-row]:focus-within{outline:2px solid var(--primary,#2868de);outline-offset:-2px}
+.material-manager-link{display:block;color:var(--primary,#3774ef);font-size:.875rem;line-height:1.45;margin:.35rem 0;text-decoration:underline;text-underline-offset:.18em}
+.material-manager-link:focus-visible,#openMaterialManager:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+#openMaterialManager,.import-catalog [data-import-material]{white-space:normal;height:auto;min-height:44px;text-align:center}
+.import-catalog [data-import-material]{margin-top:.5rem}
+@media(max-width:1250px){
+ #view-catalog [data-catalog-pane=stock] .split{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:700px){
+ #view-catalog [data-catalog-pane=stock] .data-table,#materialsBody,#servicesBody{display:block}
+ #view-catalog [data-catalog-pane=stock] .data-table thead{display:none}
+ #view-catalog [data-catalog-pane=stock] tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.45rem;padding:.8rem;border-bottom:1px solid var(--border)}
+ #view-catalog [data-catalog-pane=stock] tr td:nth-child(n){display:block;width:auto;border:0;padding:0;min-width:0;text-align:left}
+ #view-catalog [data-catalog-pane=stock] tr td:nth-child(-n+2){grid-column:1/-1}
+ #view-catalog [data-catalog-pane=stock] tr td:first-child{color:var(--muted);font-size:.86rem}
+ #materialsBody td:nth-child(3)::before,#servicesBody td:nth-child(3)::before{content:'Enota · '}
+ #materialsBody td:nth-child(4)::before{content:'Zaloga · '}
+ #materialsBody td:nth-child(5)::before{display:block;content:'Prodajna cena';font-size:.85rem;margin-bottom:.3rem}
+ #materialsBody [data-mat-price]{width:100%;min-height:44px}
+ #view-catalog [data-catalog-pane=stock] tr td:last-child{align-self:end;justify-self:end}
+ #view-catalog [data-catalog-pane=stock] .icon-btn{width:44px;height:44px}
+ #servicesBody td:last-child{grid-column:2;grid-row:3/5}
+ #servicesBody td:nth-child(4){grid-column:1}
+ .material-manager-link{display:flex;align-items:center;gap:.5rem;min-height:44px;margin:0}
 }

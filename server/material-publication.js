@@ -28,7 +28,28 @@ function amendedSources(rows,materials,catalog){
  }
  return {materials,catalog};
 }
-// Work on copies. Never update journal entries or documents to point to a different article.
+// Only rewrite draft references. Preserve the recorded article text, price and quantity.
+function relinkDrafts(docs,stock,catalog){
+ const {editableDraft}=require('./material-manager');
+ const originals=[];
+ const updated=docs.map((doc,index)=>{
+  if(!editableDraft(doc)||!Array.isArray(doc.items))return doc;
+  let changed=false;
+  const items=doc.items.map(item=>{
+   if(!item)return item;
+   const next={...item};
+   for(const [key,map] of [['materialId',stock],['catalogId',catalog],['refId',catalog]]){
+    const id=item[key];
+    if(id&&Object.hasOwn(map,id)&&map[id]!==id){next[key]=map[id];changed=true;}
+   }
+   return next;
+  });
+  if(!changed)return doc;
+  originals.push({index,id:doc.id,items:doc.items});
+  return {...doc,items};
+ });
+ return {updated,originals};
+}
 function prepare(rows,before,space,history,email,learn){
  const data=structuredClone(before),id=crypto.randomUUID(),at=Date.now();
  const sources=amendedSources(rows,data.materials,data.catalog.items);
@@ -67,12 +88,19 @@ function prepare(rows,before,space,history,email,learn){
   }
  }
  remap(references);
- const backup=structuredClone({id,at,data:before,references:refs(space)});
- const marker={id,at,version:2,backupDigest:digest(backup),after:revision(data,references,history)};
+ const {updated,originals}=relinkDrafts(history.docs||[],result.materialAliases,remapped);
+ const backup=structuredClone({id,at,data:before,references:refs(space),originals});
+ const after=revision(data,references,originals.length?{...history,docs:updated}:history);
+ const marker={id,at,version:2,backupDigest:digest(backup),after};
  const audit={id,at,by:email,action:'publish',targets:rows.map(r=>r.targetKey||null),adjustments:changes,
+  changes:rows.map(row=>{
+   const target=row.targets?.find(t=>t.key===row.targetKey)||row.targets?.[0];
+   return {id:target?.materialId||target?.catalogId,name:row.name,oldName:target?.name,
+    price:row.price,oldPrice:target?.price,qty:row.countedQty??row.qty,oldQty:row.qty};
+  }),
   amendments:rows.flatMap(row=>row.amendments||[])};
  const next={...space,...references,materialReview:null,materialReviews:[],materialUndo:marker,materialAudit:[...(space.materialAudit||[]),audit]};
- return {data,next,backup};
+ return {data,next,backup,docs:originals.length?updated:null};
 }
 function restore(id,backup,current,space,history,email){
  const marker=space.materialUndo;
@@ -80,6 +108,12 @@ function restore(id,backup,current,space,history,email){
  const after=marker.version==null?legacyRevision(current,space,history):revision(current,space,history);
  if(marker.after!==after)throw Error('Po uskladitvi so se spremenili zaloga, cene, dokumenti ali povezave. Povrnitev je ustavljena, da se ohranijo novejši zapisi.');
  const audit={id,at:Date.now(),by:email,action:'restore'};
- return {data:backup.data,next:{...space,...backup.references,materialReview:null,materialReviews:[],materialUndo:null,materialAudit:[...(space.materialAudit||[]),audit]}};
+ const docs=backup.originals?.length?history.docs.slice():null;
+ for(const {index,id,items} of backup.originals||[]){
+  if(!docs[index]||docs[index].id!==id||!require('./material-manager').editableDraft(docs[index]))
+   throw Error('Osnutek se je spremenil. Povrnitev je ustavljena.');
+  docs[index]={...docs[index],items};
+ }
+ return {data:backup.data,docs,next:{...space,...backup.references,materialReview:null,materialReviews:[],materialUndo:null,materialAudit:[...(space.materialAudit||[]),audit]}};
 }
 module.exports={prepare,restore,amendedSources};

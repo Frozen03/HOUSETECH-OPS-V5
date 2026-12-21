@@ -82,5 +82,26 @@ window.HTSession = (() => {
     panel.append(box);
     document.body.replaceChildren(panel);
   }
-  return {scope, read, restore, watch, unavailable};
+  // Carry only article and import identifiers through a fresh sign-in.
+  // A fragment can never choose a destination URL or an action to execute.
+  function materialRoute(hash) {
+    const [page, query] = String(hash || '').split('?');
+    if (page !== '#material-maintenance') return null;
+    const raw = new URLSearchParams(query);
+    const params = new URLSearchParams();
+    const from = raw.get('from');
+    if (from === 'catalog' || from === 'imports') params.set('from',from);
+    for (const key of ['materialId','catalogId','batchId','rowId']) {
+      const id = raw.get(key);
+      if (id && /^[\p{L}\p{N}_.:@-]{1,200}$/u.test(id)) params.set(key,id);
+    }
+    return {params, hash:page+(params.size?'?'+params:'')};
+  }
+  function resumeMaterial(user) {
+    const route = materialRoute(location.hash);
+    if (!route || user?.tvOnly || !user?.roles?.some(r=>r==='Owner'||r==='CEO')) return false;
+    location.replace('./Control.html'+route.hash);
+    return true;
+  }
+  return {scope, read, restore, watch, unavailable, materialRoute, resumeMaterial};
 })();

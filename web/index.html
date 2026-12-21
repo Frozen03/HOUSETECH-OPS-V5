@@ -546,7 +546,7 @@ body.tv-kiosk-active #appRoot{display:none !important}
 body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 </style>
 <link rel="stylesheet" href="./day-theme.css?v=sky-initial">
-<script src="./app-session.js?v=stab01"></script><script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js?v=sky-initial"></script>
+<script src="./app-session.js?v=mat03"></script><script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js?v=sky-initial"></script>
 <style>#projectScheduleCreate,#projectEditPriority,#projectEditDeadline,#projectEditRequiredCrew,label[for="projectEditPriority"],label[for="projectEditDeadline"],label[for="projectEditRequiredCrew"],#projectEditForm .team-plan-hint{display:none!important}.plan-calendar-scroll{overflow-x:auto;max-width:100%}.plan-calendar-scroll #calGrid{grid-template-columns:42px repeat(7,minmax(125px,1fr))!important;min-width:960px}.plan-calendar-scroll .cal-wn{display:flex!important}.plan-calendar-scroll .cal-cell{min-width:0;gap:6px;opacity:1}.plan-calendar-scroll .cal-item{border-style:solid;border-left-width:3px;padding:.5rem;overflow-wrap:anywhere;white-space:normal}.plan-project-name{white-space:normal;overflow-wrap:anywhere}.plan-calendar-scroll .cal-cell.cal-out{opacity:.35}#projPreview{z-index:1000!important}.tv-kiosk-active #tvOverlay{z-index:1000!important}</style></head>
 <body>
 <!-- Toast obvestilo o shranjevanju -->
@@ -1903,7 +1903,7 @@ async function handleGoogleCredentialResponse(response){
     localStorage.setItem("jwt", accessToken);
     localStorage.setItem("me", JSON.stringify(me));
 
-    await loadBootstrapData();
+    if(await loadBootstrapData()===false)return;
     await startSignedInApp();
     if(!isTvKioskUser(me)){
       setInterval(() => {
@@ -2290,7 +2290,7 @@ window.addEventListener('load', async ()=>{
     let tries=0;const t=setInterval(()=>{if(initGoogle())clearInterval(t);else if(++tries>40){clearInterval(t);googleSignInError('Googlova knjižnica za prijavo se ni naložila. Preverite povezavo ali blokiranje accounts.google.com.');}},100);
   }catch(e){googleSignInError('Google prijava ni na voljo: '+e.message);}
   if(me && (accessToken || sessionViaCookie)){
-    loadBootstrapData().then(()=>startSignedInApp()).catch(e=>e.status===503?HTSession.unavailable():showLoggedOut());
+    loadBootstrapData().then(ready=>ready!==false&&startSignedInApp()).catch(e=>e.status===503?HTSession.unavailable():showLoggedOut());
   } else {
     if (getNfcMaterialIdFromPath()) storeLocalPendingNfcMaterialId(getNfcMaterialIdFromPath());
     showLoggedOut();
@@ -3136,6 +3136,7 @@ async function loadBootstrapData(){
   if(!sessionVerified)me=await fetchJSON('/auth/session');
   if(me) localStorage.setItem('me', JSON.stringify(me));
   if(isTvKioskUser(me))return; // TV refresh loads its own data and reports failures without leaving the display.
+  if(HTSession.resumeMaterial(me))return false;
   usersDir = await fetchJSON("/users");
   window.planningTeams=await fetchJSON('/teams');
   projects = await fetchJSON("/projects");
@@ -4037,8 +4038,11 @@ function fillMatEditFromSelection(){
   document.getElementById('matEditCategory').value = m.category||'Ostalo';
   document.getElementById('matEditName').value = m.name||'';
   document.getElementById('matEditUom').value = m.uom||'kos';
-  document.getElementById('matEditQty').value = Number(m.qty||0);
-  document.getElementById('matEditBaseline').value = Number(m.lastFullQty||0);
+  for(const [field,value] of [['matEditQty',m.qty],['matEditBaseline',m.lastFullQty]]){
+    const input=document.getElementById(field);
+    input.value=value??'';
+    input.defaultValue=input.value;
+  }
 }
 
 async function saveMatNew(){
@@ -4084,12 +4088,17 @@ async function saveMatEdit(){
   const category = (document.getElementById('matEditCategory').value||'Ostalo').trim();
   const name = (document.getElementById('matEditName').value||'').trim();
   const uom = document.getElementById('matEditUom').value;
-  const qty = parseFloat(document.getElementById('matEditQty').value||'0');
-  const lastFullQty = parseFloat(document.getElementById('matEditBaseline').value||'0');
   if(!id) return alert('Izberi material.');
   if(!name) return alert('Ime ne sme biti prazno.');
-
-  const r = await fetchJSON('/materials/'+encodeURIComponent(id), { method:'PATCH', body:{ category, name, uom, qty, lastFullQty } });
+  const body={category,name,uom};
+  for(const [field,key] of [['matEditQty','qty'],['matEditBaseline','lastFullQty']]){
+    const input=document.getElementById(field);
+    if(input.validity.badInput)return alert('Vnesi veljavno količino.');
+    if(input.value===''||input.value===input.defaultValue)continue;
+    if(!Number.isFinite(input.valueAsNumber)||input.valueAsNumber<0)return alert('Vnesi nenegativno količino.');
+    body[key]=input.valueAsNumber;
+  }
+  const r = await fetchJSON('/materials/'+encodeURIComponent(id), { method:'PATCH', body });
   if(r?.error) return alert(r.error);
   closeMatModal('matModalEdit');
   await adminReload();
@@ -4178,6 +4187,24 @@ function fmtNum(v){
 
 
 /* ===== Materiali & dnevnik (vnos) ===== */
+// Osvežimo seznam in predloge, vnosa v odprtem dnevniku ne izrisujemo ponovno.
+if(typeof BroadcastChannel==='function'){
+  const stockUpdates=new BroadcastChannel('housetech-materials');
+  stockUpdates.onmessage=async({data})=>{
+    if(data!=='refresh'||!me||isTvKioskUser(me)||!canViewMaterial())return;
+    const user=me;
+    try{
+      const field=document.activeElement;
+      const query=field?.matches('input[list="materialsCatalog"]')?field.value:'';
+      const result=await fetchJSON('/materials?page=1&limit=25&q='+encodeURIComponent(query));
+      if(me!==user)return;
+      materialsCatalog=mapMaterialsToCatalog(result.items);
+      window.materialsCatalog=materialsCatalog;
+      renderMaterialsCatalogDatalist();
+      if(!document.getElementById('tab-material').classList.contains('hidden'))await renderMaterialPanel();
+    }catch(error){if(me===user)toast(error.message||'Osvežitev materiala ni uspela.',true);}
+  };
+}
 function renderMaterialsCatalogDatalist(){
   const dl=document.getElementById('materialsCatalog'); if(!dl) return;
   const entries=Object.entries(materialsCatalog).sort((a,b)=>a[0].localeCompare(b[0]));

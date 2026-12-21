@@ -124,7 +124,6 @@ module.exports=function installV5(app,c){
  }
  router.get('/workspace',(req,res)=>{
   const {materialReviews,materialReview,materialAudit,materialUndo,...view}=state();
-  if(canMaintain(req.user))Object.assign(view,{materialReview:ownReview(req.user.email),materialAudit,materialUndo});
   res.set('Cache-Control','private, no-store').json(view);
  });
  // Local OCR only: image bytes never go to an external AI service.
@@ -222,11 +221,28 @@ module.exports=function installV5(app,c){
   res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});
  });
  router.use('/materials',(req,res,next)=>canMaintain(req.user)?next():res.sendStatus(403));
+ const manager=require('./material-manager');
+ const activeStock=()=>manager.sources(c.materials(),context().catalog);
+ router.get('/materials/state',wrap(async(req,res)=>{
+  const {materials,catalog}=activeStock();
+  const current=ownReview(req.user.email),marker=space.materialUndo;
+  const revision=require('./material-review').revision(c.materials(),context().catalog);
+  const valid=current&&revision===current.revision;
+  res.json({revision,items:manager.list(materials,catalog),materialReview:valid?current:null,
+   materialAudit:(space.materialAudit||[]).slice(-100),materialUndo:marker?{id:marker.id,at:marker.at}:null});
+ }));
+ router.get('/materials/backup',wrap(async(req,res)=>{
+  res.attachment('material-in-cenik.json').json({version:1,at:Date.now(),...activeStock()});
+ }));
  router.post('/materials/review',wrap(async(req,res)=>{
-  const review=require('./material-review'),materials=structuredClone(c.materials()),catalog=structuredClone(context().catalog);
-  for(const record of [...materials,...catalog])knowledge.assertOwner(record);
-  const proposal=intelligence.analyze('material-review',{},analysisScope({catalog,materials}));const {revision,proposals,possibleMatches}=proposal.result;
-  const record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,analysis:proposal.analysis,proposals,possibleMatches,counts:{materials:materials.length,catalog:catalog.filter(i=>i.kind==='MATERIAL').length,journals:c.jobs().length}};
+  const review=require('./material-review'),{materials,catalog}=activeStock();
+  const revision=review.revision(c.materials(),context().catalog);
+  const single=req.body.materialId!=null||req.body.catalogId!=null;
+  if(single&&req.body.revision!==revision)throw Error('Zaloga ali cenik se je medtem spremenil. Osveži seznam in znova preveri artikel.');
+  const proposal=single?{result:{proposals:[manager.single(req.body,materials,catalog)],possibleMatches:[]}}:
+   intelligence.analyze('material-review',{},analysisScope({catalog,materials}));
+  const {proposals,possibleMatches}=proposal.result;
+  const record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,single,analysis:proposal.analysis,proposals,possibleMatches,counts:{materials:materials.length,catalog:catalog.length,journals:c.jobs().length}};
   await c.storage.exclusive(()=>{if(review.revision(c.materials(),context().catalog)!==revision)throw new Error('Med pregledom se je spremenila zaloga ali cenik. Ponovi pregled.');saveReview(record);});res.json(record);
  }));
  const reviewedSources=rows=>require('./material-publication').amendedSources(rows,c.materials(),context().catalog);
@@ -259,8 +275,9 @@ module.exports=function installV5(app,c){
   saveReview(next);
   res.json(next);
  }));
- router.post('/materials/apply',wrap(async(req,res)=>{
-  if(req.body.confirmed!==true)throw Error('Najprej potrdi pregled materiala.');
+ router.post(['/materials/preview','/materials/apply'],wrap(async(req,res)=>{
+  const previewOnly=req.path==='/materials/preview';
+  if(!previewOnly&&req.body.confirmed!==true)throw Error('Najprej potrdi pregled materiala.');
   const review=requireReview(req);
   if(!Array.isArray(req.body.selectedIds)||new Set(req.body.selectedIds).size!==req.body.selectedIds.length)throw Error('Preveri izbor predlogov.');
   const ids=new Set(req.body.selectedIds||[]),rows=review.proposals.filter(r=>ids.has(r.id)).map(r=>({...r}));if(!rows.length||rows.length!==ids.size)throw new Error('Izberi veljavne predloge.');
@@ -276,6 +293,7 @@ module.exports=function installV5(app,c){
    const countedQty=edit.countedQty===''?null:edit.countedQty;
    if(countedQty!=null&&(!Number.isFinite(countedQty)||countedQty<0))throw Error('Prešteta zaloga mora biti nenegativna številka.');
    if(edit.uom!=null&&edit.uom!==row.uom)throw Error('Enote pri uskladitvi zaloge ne moreš spremeniti.');
+   manager.attributes(row,edit);
    Object.assign(row,{name,price,targetKey:edit.targetKey,countedQty,priceConfirmed:edit.priceConfirmed===true});
   }
 
@@ -287,6 +305,13 @@ module.exports=function installV5(app,c){
    const options=materialCore.targets(materials.filter(m=>row.materialIds.includes(m.id)),catalog.filter(x=>row.catalogIds.includes(x.id)));
    if((options.length>1||row.targetKey)&&!options.some(x=>x.key===row.targetKey))throw Error('Izberi ciljni artikel v vsaki skupini.');
   }
+  const preview=manager.preview({reviewId:review.id,rows,jobs:c.jobs(),docs:c.docs(),space,transactions:c.transactions()});
+  if(previewOnly){
+   materialCore.apply(rows,{materials,catalog,prices:c.materialPrices()},req.user.email,{requireTarget:true});
+   return res.json(preview);
+  }
+  if((review.single||req.body.previewId!=null||rows.some(r=>r.attributes))&&req.body.previewId!==preview.previewId)
+   throw Error('Predogled se ne ujema več s podatki. Ponovno preglej spremembe.');
   const result=c.publishMaterialReview({rows,email:req.user.email,space,file});
   res.json({published:rows.length,...result});
  }));

@@ -96,7 +96,7 @@ const sandboxGuard=require('./sandbox-guard.cjs');
 const sandboxDecision=sandboxGuard.decide(process.env, DATA_DIR);
 if(sandboxDecision.refuse){console.error(sandboxDecision.message);throw new Error(sandboxDecision.message);}
 SANDBOX=sandboxDecision.on;
-if(SANDBOX)FINANCE_REQUIRE_2FA=false;
+if(SANDBOX)FINANCE_REQUIRE_2FA=process.env.FINANCE_REQUIRE_2FA==='true';
 if(PRODUCTION&&!SANDBOX&&!process.env.GOOGLE_CLIENT_ID)throw new Error('Production requires GOOGLE_CLIENT_ID.');
 if(String(process.env.HT_SANDBOX||'').trim()==='true'&&!SANDBOX)console.warn('Sandbox ostane izklopljen: '+sandboxDecision.reasons.join('; ')+'.');
 if(SANDBOX)app.use(require('./sandbox-auth.cjs').banner());
@@ -371,7 +371,8 @@ function upsertMaterialCore({ id, category, name, uom }){
   if (category) m.category = String(category);
   // Historical aliases must resolve without renaming the consolidated material back.
   if (nm && !(m.aliasNames||[]).some(n=>normNameKey(n)===normNameKey(nm))) m.name = nm;
-  if (uom) m.uom = String(uom);
+  // A journal lookup or catalog upsert cannot change the unit of existing stock.
+  if (!m.uom && uom) m.uom = String(uom);
   m.updatedAt = Date.now();
   saveMaterials();
   return m;
@@ -1367,6 +1368,9 @@ app.post("/materials", authRequired, materialManage, (req, res) => {
   const uom = String(req.body?.uom || "kos").trim();
   const category = String(req.body?.category || "").trim();
   if (!name) return res.status(400).json({ error: "Manjka 'name'." });
+  const existing=findMaterialByName(name);
+  if(existing&&req.body.uom&&require('./item-identity').unitKey(existing.uom)!==require('./item-identity').unitKey(uom))
+    return res.status(409).json({error:'Artikel že obstaja z drugo enoto. Preveri zalogo in mersko enoto.'});
   const m = upsertMaterialCore({ name, uom, ...(category ? { category } : {}) });
   res.status(201).json(m);
 });
@@ -1499,7 +1503,11 @@ app.patch("/materials/:id", authRequired, materialManage, (req, res) => {
   const id = String(req.params.id || "");
   const m = findMaterialById(id);
   if (!m) return res.status(404).json({ error: "Material ni najden" });
-  if(req.body?.qty!==undefined&&(!Number.isFinite(Number(req.body.qty))||Number(req.body.qty)<0))return res.status(400).json({error:'Stanje zaloge mora biti veljavna nenegativna številka.'});
+  const unitKey=require('./item-identity').unitKey;
+  if(req.body?.uom!=null&&unitKey(m.uom)!==unitKey(req.body.uom)&&
+     (Number(m.qty)!==0||materialTx.some(tx=>tx.materialId===m.id)||jobs.some(j=>j.materials?.some(r=>r.id===m.id||r.materialId===m.id))))
+    return res.status(409).json({error:'Artikel je v uporabi. Za drugo mersko enoto ustvari svoj artikel.'});
+  if(req.body?.qty!==undefined&&(!require('./review-core').numeric(req.body.qty)||!Number.isFinite(Number(req.body.qty))||Number(req.body.qty)<0))return res.status(400).json({error:'Stanje zaloge mora biti veljavna nenegativna številka.'});
   if(req.body?.price!==undefined&&(!Number.isFinite(parseMoneySI(req.body.price))||parseMoneySI(req.body.price)<0))return res.status(400).json({error:'Neveljavna cena materiala.'});
 
   ensureMaterialShape(m);
@@ -1529,7 +1537,7 @@ app.patch("/materials/:id", authRequired, materialManage, (req, res) => {
 
   m.updatedAt = Date.now();
   saveMaterials();
-  syncCatalogFromLegacy(true);
+  syncCatalogFromLegacy(true,m.id);
   res.json(m);
 });
 
@@ -4138,8 +4146,9 @@ const activeCorrections=()=>aiRules.filter(r=>!r.revokedAt);
 const saveCatalog=()=>{writeJSON(finCatalog,centralCatalog);refreshFinanceSearch();},saveAiRules=()=>writeJSON(finRules,aiRules);
 function parseMoneySI(v){return imports.money(v);}
 function catalogKey(x){return String(x.name||'').toLowerCase().normalize('NFKC').replace(/\b(sistema|sistem)\b/g,'').replace(/[^a-z0-9čšž]+/gi,' ').trim().split(' ').sort().join(' ');}
-function syncCatalogFromLegacy(updatePrices=false){
+function syncCatalogFromLegacy(updatePrices=false,materialId=null){
   for(const [kind,list]of [['MATERIAL',materials],['STORITVE',finServices]])for(const row of list||[]){
+    if(materialId&&(kind!=='MATERIAL'||row.id!==materialId))continue;
     const field=kind==='MATERIAL'?'materialId':'serviceId';
     const identity=require('./item-identity');
     let c=centralCatalog.items.find(x=>x[field]===row.id);
@@ -4413,7 +4422,7 @@ const v5Knowledge=require('./v5-routes')(app,{
   addCustomers:rows=>{finCustomers.push(...rows);saveFinCustomers();},
   addReceived:rows=>{finReceived.push(...rows);saveFinReceived();},
   analyzeIncoming:file=>require('./invoice-analysis').analyze(file,extractInvoiceText),
-  materials:()=>materials,materialPrices:()=>finMaterialPrices.byId,
+  materials:()=>materials,materialPrices:()=>finMaterialPrices.byId,transactions:()=>materialTx,
   publishMaterialReview:({rows,restoreId,email,space,file})=>{
     const publication=require('./material-publication');
     const before={materials,catalog:centralCatalog,prices:finMaterialPrices,pending:materialNfcPending,movements:materialTx,rules:aiRules};
@@ -4427,9 +4436,11 @@ const v5Knowledge=require('./v5-routes')(app,{
     const {data,next,backup}=change;
     const writes=new Map();
     if(backup)writes.set(backupFile,backup);
+    if(change.docs)writes.set(FIN.docs,change.docs);
     for(const [target,value] of [[P.materials,data.materials],[finCatalog,data.catalog],[FIN.materialPrices,data.prices],
       [P.materialNfcPending,data.pending],[P.materialTx,data.movements],[finRules,data.rules],[file,next]])writes.set(target,value);
     importTx.commit(DATA_DIR,writes,durable.recordGroup);
+    if(change.docs)finDocs=change.docs;
     materials=data.materials;centralCatalog=data.catalog;finMaterialPrices=data.prices;
     materialNfcPending=data.pending;materialTx=data.movements;aiRules=data.rules;
     Object.assign(space,next);refreshFinanceSearch();

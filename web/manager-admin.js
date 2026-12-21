@@ -2,7 +2,20 @@
 let usersDir={},projects=[],managerUser=null;
 function isOwnerOrCeo(){return !!managerUser&&(managerUser.roles||[]).some(r=>r==='Owner'||r==='CEO');}
 function toast(message,error=false){const n=document.getElementById('notice');n.textContent=message;n.classList.toggle('error',error);}
-async function fetchJSON(url,{method='GET',body}={}){const headers={};const jwt=localStorage.getItem('jwt'),fin=localStorage.getItem('finance_token');if(jwt)headers.Authorization='Bearer '+jwt;if(fin)headers['X-Finance-Token']=fin;if(body!==undefined)headers['Content-Type']='application/json';const r=await fetch(url,{method,headers,credentials:'include',cache:'no-store',body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(result.error||'Napaka ('+r.status+')');e.status=r.status;throw e;}return result;}
+async function fetchJSON(url,{method='GET',body,finance=true,signal}={}){
+  const headers={};
+  const jwt=localStorage.getItem('jwt'),fin=localStorage.getItem('finance_token');
+  if(jwt)headers.Authorization='Bearer '+jwt;
+  if(finance&&fin)headers['X-Finance-Token']=fin;
+  if(body!==undefined)headers['Content-Type']='application/json';
+  const r=method==='GET'&&url==='/auth/2fa/status'
+    ? await HTSession.read(url,headers)
+    : await fetch(url,{method,headers,credentials:'include',cache:'no-store',signal,
+        body:body===undefined?undefined:JSON.stringify(body)});
+  const result=await r.json().catch(()=>({}));
+  if(!r.ok)throw Object.assign(new Error(result.error||result.message||'Napaka ('+r.status+')'),{status:r.status,data:result});
+  return result;
+}
 async function adminReload(){if(!isOwnerOrCeo())return;[usersDir,projects]=await Promise.all([fetchJSON('/users'),fetchJSON('/projects')]);renderUsersAdmin();document.getElementById('userCount').textContent=Object.values(usersDir).filter(u=>!u.disabled).length;document.getElementById('projectCount').textContent=projects.length;for(const [id,max] of [['projectPreview',5],['projectList',Infinity]]){const el=document.getElementById(id);el.replaceChildren();if(!projects.length)el.textContent='Ni projektov.';projects.slice(0,max).forEach(p=>{const row=document.createElement('div');row.className='list-row';row.textContent=p.name||'Neimenovan projekt';el.appendChild(row);});}await loadAdminTeams();}
 let editingUser=null,savingUser=false;
 function renderUsersAdmin(){

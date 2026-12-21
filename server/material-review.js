@@ -84,7 +84,8 @@ function variant(x,source){
  const original=key=>f[key]&&itemIdentity.display(x,key,f[key]);
  const details=[original('brand'),original('model'),f.sku&&'Šifra '+original('sku'),f.gtin&&'GTIN '+original('gtin'),volume].filter(Boolean).join(' · ');
  return {id:x.id,source,materialId:source==='material'?x.id:x.materialId||null,name:x.name,...itemIdentity.properties(x),
-  volume,details,uom:x.uom,qty:x.qty??null,price:storedPrice(x.activePrice??x.price)};
+  volume,details,uom:x.uom,qty:x.qty??null,price:storedPrice(x.activePrice??x.price),
+  category:x.category||'',aliasNames:[...(x.aliasNames||[])],purchasePrice:storedPrice(x.purchasePrice??x.costPrice)};
 }
 function targets(mats,cats){
  const rows=[];
@@ -223,6 +224,19 @@ function apply(rows,{materials,catalog,prices},email,{requireTarget=false}={}){
   if((row.targetKey!=null||requireTarget&&choices.length>1)&&!target)throw Error('Ciljni artikel mora biti del pregledane skupine.');
   const m=mats.find(x=>x.id===target?.materialId)||mats[0]||{id:crypto.randomUUID(),qty:0,lastFullQty:0},c=cats.find(x=>x.id===target?.catalogId)||cats[0]||{id:crypto.randomUUID(),kind:'MATERIAL',vat:22};
   const attributes=Object.assign({},...[...mats,...cats].map(itemIdentity.properties));
+  if(row.attributes){
+   if(check.articles!==1||mats.length>1||cats.length>1)throw Error('Podatke popravi na posameznem artiklu pred združitvijo.');
+   for(const [field,value] of Object.entries(row.attributes)){
+    const aliases={sku:['articleNumber','partNumber','manufacturerPartNumber'],brand:['manufacturer','znamka','proizvajalec'],model:['modelNumber','modelId','modelCode']};
+    if(!Object.hasOwn(aliases,field)||typeof value!=='string'||!value.trim()||value.length>200)
+     throw Error('Neveljaven popravek identitete.');
+    if(field==='sku'&&[...materials,...catalog].some(x=>!mats.includes(x)&&!cats.includes(x)&&x.active!==false&&!x.mappedTo&&
+       (!x.kind||x.kind==='MATERIAL')&&itemIdentity.describe(x).fields.sku===norm(value)))
+     throw Error('Šifra že pripada drugemu artiklu. Primerjaj artikla pred spremembo.');
+    for(const alias of aliases[field])if(Object.hasOwn(attributes,alias))attributes[alias]=value;
+    attributes[field]=value;
+   }
+  }
   Object.assign(m,attributes);Object.assign(c,attributes);
   const aliasNames=[...new Set(mats.flatMap(x=>[x.name,...(x.aliasNames||[])]))].filter(n=>n!==row.name);
   const aliasIds=[...new Set(mats.flatMap(x=>[x.id,...(x.aliasIds||[])]))].filter(id=>id!==m.id);
@@ -246,4 +260,4 @@ function apply(rows,{materials,catalog,prices},email,{requireTarget=false}={}){
  }
  return {materials,catalog,prices,materialAliases,catalogAliases,archived,adjustments};
 }
-module.exports={targets,revision,proposals,exactGroups,possibleMatches,identity,apply,fillMissing,assertPriceChoice};
+module.exports={targets,revision,proposals,exactGroups,possibleMatches,identity,apply,fillMissing,assertPriceChoice,variant};
