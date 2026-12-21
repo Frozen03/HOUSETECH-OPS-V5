@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="./vendor/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="./finance.css?v=opt02" />
   <link rel="stylesheet" href="./proforma-agreement.css?v=pro-dog" />
+  <link rel="stylesheet" href="./settlements.css?v=obr-prip" />
   <link rel="stylesheet" href="./import-review.css?v=io-02" />
 <link rel="stylesheet" href="./day-theme.css?v=sky-initial">
 <script src="./day-theme.js?v=sky-initial"></script>
@@ -138,16 +139,55 @@
 <div id="journalSettlementMount"><div id="documentPreparation" class="hidden">
         <div id="settleSourcePanel" class="panel"><div class="panel-head" id="settleSourceHeading"><div><h3 id="builderAutomaticTitle">Priprava iz dnevnikov</h3><p class="muted">Izberi način, obdobje in obseg. Pripravljene postavke uredi v enem pregledu.</p></div></div>
           <div class="filters settlement-filters">
-            <label class="field"><span>Način obračuna</span><select id="settleKind"><option value="projects">Projekti</option><option value="people">Ljudje</option><option value="sites">Objekti</option><option value="custom">Po meri</option></select></label>
+            <label class="field"><span>Način obračuna</span><select id="settleKind"><option value="projects">Projekt</option><option value="sites">Objekt</option><option value="people">Oseba · interno</option><option value="custom">Po meri</option></select></label>
             <label class="field"><span>Od</span><input id="settleFrom" type="date"></label><label class="field"><span>Do</span><input id="settleTo" type="date"></label>
-            <div id="settleProjectFields"><label class="field"><span>Projekt</span><select id="settleProject"></select></label><label class="settlement-all"><input type="checkbox" id="settleAllObjects" checked> Vsi objekti skupaj</label><div id="settleObjects" class="project-checks hidden"></div></div>
+            <div id="settleProjectFields"><label class="field"><span>Projekt</span><select id="settleProject"></select></label><label class="settlement-all"><input type="checkbox" id="settleAllObjects" checked> Vsi objekti skupaj</label><div id="settleObjects" class="project-checks hidden" role="group" aria-label="Objekt"></div></div>
             <label id="settlePersonField" class="field hidden"><span>Oseba</span><select id="settlePerson"></select></label>
           </div>
-          <div class="row-actions"><button id="settleBuild" class="btn btn-primary"><i class="fa-solid fa-calculator"></i> Pripravi postavke</button><button id="settleAnalyzeAI" class="btn">Razčleni dela z AI</button><label><input id="settleAIConfirmed" type="checkbox"> Potrjujem pregled predloga AI</label></div>
+          <div class="settle-grid hidden" id="settlePricing">
+            <label class="field"><span>Različica PZI</span><select id="settlePzi"></select></label>
+            <label class="field"><span>Vrednotenje</span><select id="settlePricingMode"><option value="units">Po enotah</option><option value="hours">Po urah</option><option value="all">Skupni pregled</option></select></label>
+            <label class="field"><span>Prejemnik</span><input id="settleRecipient" maxlength="160" placeholder="Stranka projekta"></label>
+          </div>
+          <p id="settlePricingHint" class="muted hidden"></p>
+          <p id="settleRevisionHint" class="muted hidden"></p>
+          <div class="row-actions"><button id="settleBuild" class="btn btn-primary" type="button"><i class="fa-solid fa-calculator"></i> Pripravi postavke</button><button id="settleAnalyzeAI" class="btn" type="button">Razčleni dela z AI</button><label><input id="settleAIConfirmed" type="checkbox"> Potrjujem pregled predloga AI</label></div>
         </div>
+        <p id="settleMessage" class="muted" role="status"></p>
         <fieldset id="settlePdfOptions" class="settle-pdf-options hidden"><legend>Vsebina PDF obračuna</legend><div class="settle-pdf-grid"><label><input type="checkbox" data-settle-pdf="summary" checked> Povzetek in skupni zneski</label><label><input type="checkbox" data-settle-pdf="people" checked> Povzetek po osebah (če obstaja)</label><label><input type="checkbox" data-settle-pdf="work" checked> Popis opravljenega dela</label><label><input type="checkbox" data-settle-pdf="material" checked> Popis materiala</label><label><input type="checkbox" data-settle-pdf="adjustments" checked> Fiksna plačila, dodatki in odbitki</label></div><p class="muted" id="settlePdfHint">Izbira velja samo za PDF, ne vpliva na obračunane zneske ali evidenco. Pri obračunu ljudi material vključuje lastni material sodelavca.</p></fieldset>
         <article id="settlePreview" class="panel settlement-preview"><p class="muted">Izberi vir in pripravi postavke za dokument.</p></article>
-        <div id="settleResultActions" class="row-actions hidden"><button id="settleInvoice" class="btn btn-primary hidden" type="button">Pripravi račun</button><button id="settleSave" class="btn btn-primary" type="button">Shrani obračun</button><button id="settleExcel" class="btn" type="button">Excel</button><button id="settlePdf" class="btn" type="button">PDF</button></div>
+        <div id="settleResultActions" class="hidden">
+          <section id="settleWorkflow" class="hidden" aria-label="Stanje obračuna">
+            <p id="settleWorkflowHint" class="muted"></p>
+            <label class="field hidden"><span>Interna opomba k odgovoru stranke</span><textarea rows="2" id="settleActionNote" maxlength="500"></textarea></label>
+            <div id="settleActions" class="row-actions">
+              <button class="btn btn-primary" type="button" data-settle-action="confirm">Potrdi kot direktor</button>
+              <button class="btn" type="button" data-settle-action="sent">Označi kot poslano</button>
+              <button class="btn btn-primary" type="button" data-settle-action="accept">Stranka je sprejela</button>
+              <button class="btn" type="button" data-settle-action="reject">Stranka je zavrnila</button>
+              <button id="settleRevision" class="btn" type="button">Nova različica</button>
+            </div>
+          </section>
+          <div class="row-actions">
+            <button id="settleInvoice" class="btn btn-primary hidden" type="button">Pripravi račun</button>
+            <button id="settleSave" class="btn btn-primary" type="button">Shrani osnutek</button>
+          </div>
+          <fieldset id="settleProfilePanel" class="settle-pdf-options hidden">
+            <legend>Izpis za prejemnika</legend>
+            <div class="settle-grid">
+              <label class="field"><span>Profil izpisa</span><select id="settleProfile"></select></label>
+              <label class="field hidden"><span>Oseba</span><select id="settleProfilePerson"></select></label>
+            </div>
+            <p class="muted" id="settleProfileHint"></p>
+            <div class="settle-pdf-grid" id="settleProfileFields"></div>
+          </fieldset>
+          <div class="row-actions">
+            <button id="settleProfilePreview" class="btn" type="button">Predogled izpisa</button>
+            <button id="settlePdf" class="btn" type="button">PDF</button>
+            <button id="settleExcel" class="btn" type="button">Excel</button>
+          </div>
+          <article class="panel settlement-preview hidden" id="settleProfileResult" aria-label="Predogled izpisa" aria-live="polite"></article>
+        </div>
       </div></div>
         <section id="obracunEditor" class="panel hidden" aria-label="Urejevalnik obračuna"><h3>Urejevalnik obračuna</h3><p id="obracunEditorLead" class="muted">Obdobje, ure, material, dodatki in fiksna plačila. Nabavne in prodajne cene so ločene.</p><div id="obracunEditorBody"></div>
           <fieldset id="obracunExport" class="settle-pdf-options">
@@ -391,10 +431,11 @@
     </footer>
   </dialog>
   <script src="./billable-settlements.js?v=opt-03a"></script>
-  <script src="./settlements.js?v=opt-03a"></script>
+  <script src="./settlement-profiles.js?v=obr-prip"></script>
+  <script src="./settlements.js?v=obr-prip"></script>
   <script src="./app-session.js?v=opt04"></script>
 <script src="./save-guard.js"></script><script src="./v5.js?v=opt04"></script><script src="./document-export.js?v=io-02"></script><script src="./finance-fx.js?v=fin-x03"></script><script src="./transfer-ui.js?v=opt04"></script><script src="./import-review.js?v=opt04"></script><script src="./inbound.js?v=opt04"></script>
   <script src="./finance-calc.js"></script>
-  <script src="./document-items.js?v=pro-dog"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=pro-dog"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./proforma-agreement.js?v=pro-dog"></script><script src="./finance.js?v=pro-dog"></script>
+  <script src="./document-items.js?v=pro-dog"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=obr-prip"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./proforma-agreement.js?v=pro-dog"></script><script src="./finance.js?v=obr-prip"></script>
 </body>
 </html>

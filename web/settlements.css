@@ -1,0 +1,46 @@
+#documentPreparation, #documentPreparation .field, #documentPreparation .settlement-heading > div { min-width: 0 }
+#documentPreparation .settle-grid, #internalSettlementMount .settlement-filters {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));
+  align-items:start;
+  gap:14px;
+  margin-bottom:12px;
+}
+#internalSettlementMount .settlement-filters > * { min-width:0 }
+#documentPreparation .row-actions { display:flex; flex-wrap:wrap; gap:10px; margin-block:12px }
+#documentPreparation .row-actions:empty, #settleMessage:empty { display:none }
+#settleObjects input[type="radio"] { width:18px; min-width:18px; height:18px }
+#documentPreparation .settle-meta { display:flex; flex-wrap:wrap; gap:12px 24px; margin:16px 0 0 }
+.settle-meta dt { font-size:.8rem; color:var(--muted) }
+.settle-meta dd { margin:4px 0 0; font-weight:600 }
+#documentPreparation .settlement-heading { flex-wrap:wrap }
+#documentPreparation .settlement-heading, #documentPreparation td, #documentPreparation .kpi, #settleWorkflowHint { overflow-wrap:anywhere }
+#documentPreparation .settlement-description { white-space:normal }
+#documentPreparation .settle-source { color:var(--text); font-weight:600 }
+#documentPreparation .settle-warning { color:var(--text); padding:.6rem; border-inline-start:3px solid #d99626; background:#d996261f }
+#settlePreview [data-accept-price] { margin-top:.4rem; white-space:normal }
+#documentPreparation .settle-groups summary { cursor:pointer; padding-block:12px; font-weight:600 }
+#settleProfileFields { margin-top:1rem }
+#settleWorkflow { margin-block:16px; padding:4px 14px; border-left:3px solid var(--primary); background:color-mix(in srgb,var(--primary) 5%,transparent) }
+#documentPreparation .settlement-preview { min-width:0; max-width:100% }
+#documentPreparation .settlement-preview .table-wrap { min-width:0 }
+#settleProfileResult { scroll-margin-block:24px }
+@media(max-width:850px) {
+  #documentPreparation .data-table, #documentPreparation .data-table tbody, #documentPreparation .data-table tr { display:block; min-width:0; width:100% }
+  #documentPreparation .data-table thead { display:none }
+  #documentPreparation .data-table tr { border-bottom:1px solid var(--border); padding-block:.4rem }
+  #documentPreparation .data-table tr:last-child { border-bottom:0 }
+  #documentPreparation .data-table td { min-width:0; max-width:100%; display:flex; align-items:start; gap:.4rem; flex-wrap:wrap; border:none; padding:.4rem .6rem }
+  #documentPreparation .data-table td:before { content:attr(data-label); min-width:36%; color:var(--muted); font-size:.8rem }
+  #documentPreparation .data-table small { flex:1 0 100%; margin-top:0 }
+  #documentPreparation .data-table textarea { min-width:0 }
+}
+@media(max-width:500px) {
+  #documentPreparation .settlement-preview { padding:12px }
+  #documentPreparation .settlement-price { max-width:100%; width:100%!important }
+  #documentPreparation .row-actions > .btn { flex:1 1 100%; white-space:normal }
+  #documentPreparation .settlement-totals { grid-template-columns:1fr 1fr; gap:8px }
+  #documentPreparation .settlement-totals .kpi { padding:10px; min-width:0 }
+  #documentPreparation .settlement-totals .kpi b { font-size:1.05rem }
+  #documentPreparation .settlement-monthly-row { grid-template-columns:minmax(0,1fr) }
+}

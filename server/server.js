@@ -3979,31 +3979,58 @@ const settlementFile=path.join(DATA_DIR,'finance_work_settlements.json');
 let workSettlements;
 try { workSettlements=fs.existsSync(settlementFile)?JSON.parse(fs.readFileSync(settlementFile,'utf8')):[]; if(!Array.isArray(workSettlements))throw new Error('Pričakovan seznam.'); }
 catch(e){throw new Error('Obračunov ni mogoče prebrati: '+e.message);}
-app.get('/finance/work-settlements/options',authRequired,financeAccess,(req,res)=>res.json(settlementOptions(jobs,projects,users)));
-app.get('/finance/work-settlements',authRequired,financeAccess,(req,res)=>res.json(workSettlements.map(({id,number,title,from,to,totals,createdAt})=>({id,number,title,from,to,totals,createdAt})).reverse()));
+const workFlow=require('./work-flow');
+function currentWork(input){
+  const enhanced=input.workflow===true||!!input.pricingMode;
+  const agreements=enhanced&&input.kind==='projects'?require('./quote-agreements').active(finDocs,input.projectId):[];
+  const result=reviewSettlement(input,{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,
+    leaves,confirmedRules:v5Knowledge.confirmedRules(),pzi:v5Knowledge.pzi(),agreements,asOf:journalDay({ts:Date.now()})});
+  if(enhanced)workFlow.describe(result.report,input,{projects,customers:finCustomers,users});
+  return result;
+}
+function persistWork(rows){
+  importTx.commit(DATA_DIR,new Map([[settlementFile,rows]]),durable.recordGroup);
+  workSettlements=rows;
+  refreshFinanceSearch();
+}
+app.get('/finance/work-settlements/options',authRequired,financeAccess,(req,res)=>{
+  const pzi=v5Knowledge.pzi().map(({id,projectId,objectId,name,date})=>({id,projectId,objectId,name,date}));
+  res.json({...settlementOptions(jobs,projects,users),pzi});
+});
+app.get('/finance/work-settlements',authRequired,financeAccess,(req,res)=>res.json(workSettlements.map(
+  ({id,number,title,from,to,totals,createdAt,status,recipient,version,workflow})=>
+   ({id,number,title,from,to,totals,createdAt,status,recipient,version,workflow})).reverse()));
 app.post('/finance/work-settlements/preview',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
   try {
-    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves,confirmedRules:v5Knowledge.confirmedRules()});
+    const reviewed=currentWork(req.body||{});
     res.json(Object.assign({}, reviewed.report.kind==='projects'?billingBook().preview(reviewed.report):reviewed.report, {payrollReview:reviewed.review,analysis:intelligenceReview.settlementReview(reviewed.report)}));
   }
   catch(e){res.status(400).json(intelligenceReview.failure(e));}
 });
 app.post('/finance/work-settlements',authRequired,financeAccess,companyScope.scopeRequest,async(req,res)=>{
   try {
-    const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves,confirmedRules:v5Knowledge.confirmedRules()});
+    await withFinanceWrite(async()=>{
+    const ticket=req.body?.workflow===true||req.body?.pricingMode?workFlow.stamp(req):null;
+    const repeat=workFlow.repeat(workSettlements,ticket);
+    if(repeat)return res.json(workFlow.publicRecord(repeat,settlementIsCeo(req.user)));
+    const reviewed=currentWork(req.body||{});
     const report=reviewed.report, payrollLegal=reviewed.review;
     if(req.body?.monthlyAdjustments?.some(a=>a.kind==='deduction')&&req.body.deductionsConfirmed!==true)return res.status(400).json({error:'Potrdi zakonito podlago odbitkov.'});
     if(payrollLegal.canIssue!==true)return res.status(400).json({error:'LEGAL_BLOCKED',message:'Informativnega obračuna ni dovoljeno shraniti.',payrollReview:payrollLegal});
-    if(!report.work.length&&!report.adjustments.length)return res.status(400).json({error:'Za izbrane filtre ni dnevnikov.'});
+    if(!report.work.length&&!report.adjustments.length&&!(report.workflow&&report.material.length))return res.status(400).json({error:'Za izbrane filtre ni dnevnikov.'});
     if(report.issues.length)return res.status(400).json({error:report.issues[0],issues:report.issues});
-    await withFinanceWrite(async()=>{
-      const year=new Date().getFullYear();
+      const year=Number(journalDay({ts:Date.now()}).slice(0,4));
+      if(report.workflow){
+        const row=workFlow.create(workSettlements,report,req.body.previousId,req.user.email,nextObrNumber([...workSettlements,...settlementEditors],year),ticket);
+        persistWork([...workSettlements,row]);
+        return res.status(201).json({...workFlow.publicRecord(row,settlementIsCeo(req.user)),payrollReview:payrollLegal});
+      }
       Object.assign(report,{id:crypto.randomUUID(),number:nextObrNumber([...workSettlements,...settlementEditors], year),createdAt:Date.now(),createdBy:req.user.email});
       await archiveFinancePdf('settlement',report);
       const next=[...workSettlements,report];writeJSON(settlementFile,next);workSettlements=next;refreshFinanceSearch();
       res.status(201).json(Object.assign({}, report, {payrollReview:payrollLegal}));
     });
-  }catch(e){res.status(400).json({error:e.message});}
+  }catch(e){res.status(e.status||400).json({error:e.message});}
 });
 app.post('/finance/payroll/review',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
   const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
@@ -4013,18 +4040,53 @@ app.post('/finance/payroll/issue',authRequired,financeAccess,companyScope.scopeR
   const decision=payrollReview.payrollIssueDecision(req.body);
   res.status(decision.status).json(decision.body);
 });
+app.post('/finance/work-settlements/:id/action',authRequired,financeAccess,(req,res)=>{
+  if(!settlementIsCeo(req.user))return res.status(403).json({error:'Spremembo potrdi direktor.'});
+  return withFinanceWrite(async()=>{
+    const report=workSettlements.find(x=>x.id===req.params.id);
+    if(!report)return res.status(404).json({error:'Obračun ne obstaja.'});
+    const {rows,next}=workFlow.change(workSettlements,report,req.body||{},req.user.email,finDocs);
+    persistWork(rows);
+    res.json(workFlow.publicRecord(next,true));
+  }).catch(e=>res.status(e.status||400).json({error:e.message}));
+});
 app.get('/finance/work-settlements/:id',authRequired,financeAccess,(req,res)=>{
-  const report=workSettlements.find(s=>s.id===req.params.id);if(!report)return res.status(404).json({error:'Obračun ne obstaja.'});res.json(report);
+  const report=workSettlements.find(s=>s.id===req.params.id);
+  if(!report)return res.status(404).json({error:'Obračun ne obstaja.'});
+  res.set('Cache-Control','private, no-store').json(workFlow.publicRecord(report,settlementIsCeo(req.user)));
 });
-app.get('/finance/work-settlements/:id/excel',authRequired,financeAccess,async(req,res)=>{
+function workProfileOptions(req){
+  const options=profileOptions(req);
+  for(const key of ['showQuantities','showSections','showDescriptions','showAdjustments']){
+    if(req.query[key]!=null)options.external[key]=req.query[key]==='1'||req.query[key]==='true';
+  }
+  return options;
+}
+async function sendWork(req,res,format){
   try{
-    const report=workSettlements.find(s=>s.id===req.params.id);if(!report)return res.status(404).json({error:'Obračun ne obstaja.'});
-    const wb=settlementWorkbook(report,ExcelJS);const buffer=await wb.xlsx.writeBuffer();
-    res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition',`attachment; filename="${report.number}.xlsx"`);res.send(Buffer.from(buffer));
-  }catch(e){res.status(500).json({error:'Izvoz obračuna ni uspel.'});}
-});
-
+    const report=workSettlements.find(s=>s.id===req.params.id);
+    if(!report)return res.status(404).json({error:'Obračun ne obstaja.'});
+    res.set('Cache-Control','private, no-store');
+    if(format==='excel'&&settlementIsCeo(req.user)&&!report.workflow&&!req.query.profile){
+      const wb=settlementWorkbook(report,ExcelJS);
+      return res.attachment(report.number+'.xlsx').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        .send(Buffer.from(await wb.xlsx.writeBuffer()));
+    }
+    const profiles=require('./work-profile');
+    const options=workProfileOptions(req);
+    if(options.profile==='external'&&report.kind==='people')return res.status(403).json({error:'Obračun osebe je interni dokument.'});
+    if(req.forceSettlementPerson&&!['work','material','adjustments'].some(k=>report[k]?.some(r=>r.email===req.user.email)))
+      return res.status(403).json({error:'V tem obračunu nimaš postavk.'});
+    const view=profiles.project(report,options);
+    if(format==='preview')return res.json(view);
+    const name=view.number+'-v'+(view.version||1)+'-'+view.profile;
+    if(format==='pdf')return res.attachment(name+'.pdf').type('application/pdf').send(await profiles.pdf(view));
+    res.attachment(name+'.xlsx').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(await profiles.excel(view));
+  }catch(e){if(!res.headersSent)res.status(e.status||400).json({error:e.status?e.message:'Preveri profil in možnosti izvoza obračuna.'});}
+}
+for(const format of ['preview','pdf','excel']){
+  app.get('/finance/work-settlements/:id/'+format,authRequired,editorExportAccess,(req,res)=>sendWork(req,res,format));
+}
 // Obračun editor writes only its own document. Journals, stock and projects stay untouched.
 const settlementEditor=require('./settlement-editor');
 const settlementEditorFile=path.join(DATA_DIR,'finance_settlement_editor.json');
@@ -4068,7 +4130,8 @@ function profileOptions(req){
   const external={};
   for(const key of ['showHours','showMaterials','showPrices','showNotes','showPeopleNames']) if(req.query[key]!=null) external[key]=req.query[key]==='1'||req.query[key]==='true';
   if(!settlementIsCeo(req.user))external.showNotes=false;
-  return {profile:req.query.profile||(settlementIsCeo(req.user)?'ceo':'accounting'),groupBy:req.query.groupBy,parts:req.query.parts,person,external};
+  const people=Object.entries(users).map(([email,u])=>({email,name:u.name}));
+  return {people,profile:req.query.profile||(settlementIsCeo(req.user)?'ceo':'accounting'),groupBy:req.query.groupBy,parts:req.query.parts,person,external};
 }
 function profileAccess(req,res,next){
   try{

@@ -424,15 +424,19 @@ module.exports=function installV5(app,c){
  });
  router.post('/pzi',wrap(async(req,res)=>{
   if(!c.projects().some(p=>p.id===req.body.projectId))throw new Error('Izberi projekt.');
+  const date=String(req.body.date||'').trim();
+  if(date&&!require('./journal-date').validDate(date))throw new Error('Preveri datum različice PZI.');
   const items=core.cleanItems(req.body.items||[]);if(!items.length)throw new Error('Dodaj popis PZI.');
   if(req.body.confirmed===true&&items.some(i=>!i.description.trim()||!i.uom||i.qty==null||i.qty<=0))throw Error('Potrdi opise, enote in pozitivne načrtovane količine. Cene lahko dopolniš pri predračunu.');
   items.forEach((i,index)=>{
    const raw=req.body.items[index];knowledge.assertOwner(raw);
    i.objectId ||= String(req.body.objectId||'');
+   i.section=String(raw.section||'').trim().slice(0,200);
+   if(typeof raw.includesInstallation==='boolean')i.includesInstallation=raw.includesInstallation;
    i.sourceLine=Number.isSafeInteger(raw.sourceLine)&&raw.sourceLine>0?raw.sourceLine:index+1;
    i.sourceText=String(raw.sourceText||i.description).slice(0,2000);
   });
-  const pzi={id:crypto.randomUUID(),name:String(req.body.name||'PZI').slice(0,200),projectId:req.body.projectId,objectId:String(req.body.objectId||''),items,createdAt:Date.now(),by:req.user.email,analysis:intelligence.proposal('pzi','reviewed-project-lines')};space.pzi.push(pzi);save();res.status(201).json(pzi);
+  const pzi={id:crypto.randomUUID(),date,name:String(req.body.name||'PZI').slice(0,200),projectId:req.body.projectId,objectId:String(req.body.objectId||''),items,createdAt:Date.now(),by:req.user.email,analysis:intelligence.proposal('pzi','reviewed-project-lines')};space.pzi.push(pzi);save();res.status(201).json(pzi);
  }));
  router.patch('/pzi/:id',wrap(async(req,res)=>{
   const original=space.pzi.find(p=>p.id===req.params.id);if(!original)throw new Error('PZI ne obstaja.');const pzi=structuredClone(original);
@@ -529,5 +533,5 @@ module.exports=function installV5(app,c){
  app.use('/finance/v5/legal',legalRouter);
  app.use('/finance/v5',router);
  require('./v5-inbound-routes')(app,{...c,confirmedRules,transfer});
- return {confirmedRules};
+ return {confirmedRules,pzi:()=>space.pzi};
 };

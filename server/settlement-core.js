@@ -21,8 +21,8 @@ function settlementOptions(jobs, projects, users) {
   }
   return { projects:[...map.values()], people:[...people.values()] };
 }
-function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=[],confirmedRules=[]}) {
-  const knowledge=require('./knowledge-context').create({catalog,confirmedRules});
+function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=[],confirmedRules=[]}, pricing=null) {
+  const knowledge=pricing?.catalog||require('./knowledge-context').create({catalog,confirmedRules});
   const payroll=require('./payroll-settings'),effective=payroll.present(settings.payroll,users);
   const memberFor=email=>effective.members[email]||payroll.presentMember({},effective.defaults,users[email]);
   const kind = input.kind;
@@ -44,18 +44,23 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
     const member=memberFor(j.email);
     if(kind==='people'&&member.active===false)continue;
     if(kind==='projects'){
-      const operations=Array.isArray(input.workOverrides)?input.workOverrides.filter(o=>o.jobId===j.id&&selected.some(e=>(e.objectId||'')===String(o.objectId||''))).map(o=>({
+      const sourceEntries=pricing?all:selected;
+      let operations=Array.isArray(input.workOverrides)?input.workOverrides.filter(o=>o.jobId===j.id&&sourceEntries.some(e=>(e.objectId||'')===String(o.objectId||''))).map(o=>({
         ...o,objectId:String(o.objectId||''),description:String(o.description||''),source:'predlog AI; preveri izvorni dnevnik'
-      })):require('./v5-core').workFromJournal({...j,objectEntries:selected},catalog,knowledge);
+      })):require('./v5-core').workFromJournal({...j,objectEntries:sourceEntries},catalog,knowledge);
+      if(pricing)operations=pricing.forJournal(j,operations,all,selected);
       if(Array.isArray(input.workOverrides)&&!input.workOverridesConfirmed)issues.push('Potrdi pregled razčlenjenih del in količin iz predloga AI.');
       const counts=new Map();
       for(const operation of operations){
         const index=counts.get(operation.objectId)||0;counts.set(operation.objectId,index+1);
         const key=`work:${j.id}:${operation.objectId||''}${index?':'+index:''}`;
-        const price=number(input.workPrices?.[key]??operation.price,'cena dela',{nullable:true});
+        const price=pricing?null:number(input.workPrices?.[key]??operation.price,'cena dela',{nullable:true});
         const qty=number(input.workQuantities?.[key]??operation.qty,'količina dela',{nullable:true});
         const object=p?.objects.find(o=>o.id===operation.objectId)?.name||'Brez objekta';
-        work.push({...common,key,object,description:operation.description,qty,uom:operation.uom,price,value:round((price||0)*(qty||0)),quantitySource:operation.source,...(operation.learningRuleId&&!input.workOverrides?{learningRuleId:operation.learningRuleId}:{})});
+        work.push({...common,key,object,description:operation.description,qty,uom:operation.uom,price,value:round((price||0)*(qty||0)),quantitySource:operation.source,
+          ...(pricing?{objectId:operation.objectId||'',section:operation.section||''}:{}),
+          ...(operation.learningRuleId&&!input.workOverrides?{learningRuleId:operation.learningRuleId}:{})});
+        if(pricing)continue;
         if(qty==null||qty<=0)issues.push('Dopolni količino dela: '+operation.description+' / '+common.date);
         if(operation.source==='predlog iz porabe materiala'&&input.workQuantities?.[key]===undefined)issues.push('Potrdi predlagano količino iz materiala: '+operation.description);
         if(price==null) issues.push('Vnesi ceno dela: '+operation.description+' / '+common.date);
@@ -72,6 +77,15 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
     for(const e of selected) (e.materials||[]).forEach((m,i)=>{
       if(!String(m.name||'').trim() || Number(m.qty)<=0)return;
       const own=m.ownership==='own',key=`material:${j.id}:${e.objectId||''}:${i}`;
+      if(pricing){
+        if(own||m.internalOnly||m.billable===false)return;
+        knowledge.check(m);
+        material.push({...common,key,objectId:e.objectId||'',object:p?.objects.find(o=>o.id===(e.objectId||''))?.name||e.objectName||'Brez objekta',
+          description:m.name,qty:number(m.qty,'količina materiala'),uom:m.uom||'kos',section:m.section||'',
+          ownership:'company',ownerEmail:'',ownerName:'HOUSETECH',value:0});
+        pricing.materials.set(key,m);
+        return;
+      }
       const override=input.materialPrices?.[key];
       const parentPrice=(j.materials||[]).find(p=>p.objectId===(e.objectId||'')&&p.name===m.name&&p.uom===m.uom)?.price;
       const price=number(override===undefined?(m.price??parentPrice):override,'cena materiala',{nullable:true});
@@ -128,7 +142,9 @@ function buildSettlement(input, {jobs,projects,users,settings,catalog=[],leaves=
     issues:[...new Set(issues)],notes:kind==='projects'?'Delo je vrednoteno po posamezni postavki. Zneski so brez DDV.':'Interni obračun dela in lastnega materiala. Material HOUSETECH ni del izplačila.'};
 }
 function reviewSettlement(input, context) {
-  const report = buildSettlement(input, context || {});
+  const pricing=input.kind==='projects'&&input.pricingMode!=null?require('./settlement-pricing').create(input,context):null;
+  const report = buildSettlement(input, context || {}, pricing);
+  if(pricing)pricing.apply(report);
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
   // The same server-side absences feed benefits and the legal review.
   const relevant = new Set(report.byPerson.map(row=>row.email));

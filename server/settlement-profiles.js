@@ -1,3 +1,4 @@
+const {outputText}=require('./settlement-text');
 const PROFILES = {
   ceo: 'ceo',
   accounting: 'accounting', racunovodstvo: 'accounting',
@@ -167,17 +168,36 @@ function project(record, options) {
   }
   if(profile==='external'||profile==='individual'){
     // Only public fields of the requested rows may cross this boundary.
-    const fields=['date','description','project','site','hours','qty','uom'];
+    const filter=outputText(record,{...source,profile},visibility);
+    const fields=['date','project','site','hours','qty','uom'];
+    if(source.external?.showDescriptions!==false)fields.push('description');
     if(visibility.peopleNames)fields.push('person');
     if(profile==='individual')fields.push('personEmail');
     if(visibility.prices)fields.push('saleUnit','saleTotal','amount','kind');
     const allowed=new Set(fields);
     for(const part of ['hours','materials','additions','fixedPayments']){
-      view[part]=view[part].map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>allowed.has(key))));
+      view[part]=view[part].map(row=>{
+        const safe={};
+        for(const [key,value] of Object.entries(row)){
+          if(!allowed.has(key))continue;
+          if(['hours','qty','saleUnit','saleTotal','amount'].includes(key)){
+            safe[key]=Number.isFinite(value)?value:null;
+          }else if(key==='personEmail'&&profile==='individual'){
+            safe[key]=typeof value==='string'?value:'';
+          }else if(key==='person'){
+            safe[key]=filter(value,'',true);
+          }else{
+            safe[key]=filter(value,key==='description'?(part==='hours'?'Delo':'Material'):'');
+          }
+        }
+        return safe;
+      });
     }
     const publicKeys=new Set(['mode','number','periodFrom','periodTo','hours','materials','additions','fixedPayments','notes']);
     for(const key of Object.keys(view))if(!publicKeys.has(key))delete view[key];
     view.title='Obračun';
+    for(const key of ['number','periodFrom','periodTo','mode'])if(view[key]!=null)view[key]=filter(view[key]);
+    view.notes=visibility.notes?filter(view.notes,'',false,true):'';
   }
   view.totals = recompute(view);
   if (!visibility.cost) {
@@ -253,4 +273,4 @@ function invoiceFrom(record, itemIds) {
   const net = round(items.reduce((sum, item) => sum + round(item.qty * item.price), 0));
   return {type:'invoice',status:'Osnutek',items,totals:{net,vat:null,gross:null},vatConfirmed:false,notes:''};
 }
-module.exports = {project, response, invoiceFrom, normalizeProfile, normalizeGroup, recompute};
+module.exports = {project, response, invoiceFrom, normalizeProfile, normalizeGroup, recompute, sections};

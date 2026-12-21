@@ -119,7 +119,8 @@ function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
         section:x.section||x.group||'',objectId:original?.objectId||x.objectId||x.siteId||''};
     });
     let reason='';
-    if(projectIds.length>1)reason='Za račun izberi obračun enega projekta.';
+    if(kind==='work'&&!require('./work-flow').validForBilling(r))reason='Izberi potrjeno in veljavno različico obračuna.';
+    else if(projectIds.length>1)reason='Za račun izberi obračun enega projekta.';
     else if(/^storn|^preklic/i.test(r.status))reason='Obračun je preklican.';
     else if(new Set(rows.map(x=>x.id)).size!==rows.length)reason='Oznake postavk niso enolične. Preveri izvor.';
     else if(!rows.some(x=>x.remaining>0))reason=rows.find(x=>x.reason)?.reason||'Vse postavke so že na računu ali osnutku.';
@@ -139,6 +140,7 @@ function ledger({jobs,catalog,docs,work,editors,projects,customers,settings}){
     const matches=records(legacyEditor).filter(r=>r.record.id===id&&(!adapter||adapter===r.kind));
     if(matches.length!==1)fail('Izberi en veljaven obračun.',404);
     const record=adapt(matches[0]);
+    if(matches[0].kind==='work'&&!require('./work-flow').validForBilling(matches[0].record))fail(record.reason);
     if(!legacyEditor&&body.confirmed!==true)fail('Potrdi prenos v osnutek računa.',400);
     if(body.revision!=null&&body.revision!==record.revision)fail('Obračun se je spremenil. Ponovno ga odpri.');
     const customerId=body.customerId||record.customerId;
