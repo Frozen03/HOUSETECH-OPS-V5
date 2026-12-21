@@ -754,3 +754,31 @@ body.dark-mode .import-review-dialog{background:#111827}
   #inboundPreview.import-catalog td:first-child::after{content:' Uvozi'}
   #inboundPreview.import-catalog [data-field]{min-height:44px}
 }
+
+/* Popis in uskladitev materiala */
+dialog.v5-confirm{background:#121d2b;color:var(--text);overflow-wrap:anywhere}
+body.auto-theme:not(.dark-mode) dialog.v5-confirm{background:#fffefb}
+dialog.v5-confirm::backdrop{background:rgba(9,17,29,.55)}
+#v5MaterialUndo[hidden],#v5MaterialFeedback:empty{display:none!important}
+#v5MaterialRows .choose-proposal span{display:none}
+#v5MaterialFeedback,#v5MaterialRows .negative-stock,#v5MaterialRows td:has([aria-invalid=true]) small:first-of-type{background:#ffe5d9;color:#872701;padding:.35rem .5rem;border-radius:.4rem;display:block}
+#view-material-maintenance .data-table{width:100%;min-width:0;table-layout:fixed}
+#view-material-maintenance .data-table :is(td,th){white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+#view-material-maintenance .data-table th:first-child{width:4.7rem}
+#view-material-maintenance .data-table th:nth-child(3){width:29%}
+#view-material-maintenance .data-table th:last-child{width:18%}
+#v5MaterialRows .field,#v5MaterialRows .source-stock{margin:0 0 .55rem;min-width:0}
+#v5MaterialRows strong,#v5MaterialRows small{display:block;margin-bottom:.5rem}
+#v5MaterialRows :is([data-stock-change],[data-price-preview]){color:var(--text);font-weight:700}
+#v5MaterialRows [data-field]{width:100%;min-width:0;max-width:100%}
+#v5MaterialRows [aria-invalid=true]{outline:2px solid #d85322}
+@media(max-width:1120px){
+ #view-material-maintenance .table-wrap:not(:has(tr:nth-child(4))){max-height:none}
+ #view-material-maintenance .data-table,#v5MaterialRows{display:block}
+ #view-material-maintenance .data-table thead{display:none}
+ #v5MaterialRows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;padding:.7rem;border-bottom:1px solid var(--border)}
+ #v5MaterialRows tr td:nth-child(n){display:block;width:auto;border:0;padding:0;min-width:0}
+ #v5MaterialRows td:nth-child(-n+3){grid-column:1/-1}
+ #v5MaterialRows .choose-proposal{display:flex;align-items:center;gap:.5rem}
+ #v5MaterialRows .choose-proposal span{display:inline!important}
+}

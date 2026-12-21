@@ -33,9 +33,10 @@ function review(kind,row,validDate=require('./journal-date').validDate){
   if(kind!=='material')nonnegative('price');
   for(const field of ['discount','vat'])if(Object.hasOwn(row,field)&&(!numeric(row[field])||Number(row[field])<0||Number(row[field])>100))add(field,'Vnesi odstotek od 0 do 100.');
  }else if(kind==='stock-merge'){
-  required('name');required('uom');nonnegative('qty');
+  required('name');required('uom');
+  if(!numeric(row.qty))add('qty','Preveri izvorno zalogo. Evidentirano stanje mora biti veljavno število.');
   if(row.price!=null)nonnegative('price');
-  if(row.countedQty!=null)nonnegative('countedQty');
+  if(row.countedQty!=null&&row.countedQty!=='')nonnegative('countedQty');
  }else if(kind==='bank'){
   if(!validDate(row.date))add('date','Neveljaven datum transakcije.');
   positive('amount');if(!['in','out'].includes(row.type))add('type','Izberi priliv ali odliv.');

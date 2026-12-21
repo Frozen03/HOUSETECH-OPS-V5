@@ -136,6 +136,11 @@ const teamAccess=teamPolicy.create(()=>teams);
 const saveTeams=()=>writeJSON(P.teams,teams);
 let projects  = readJSON(P.projects, []);
 let materials = readJSON(P.materials, []);
+// Legacy rows need a stable reference in memory. Reads never write inventory.
+for (const [index,m] of materials.entries()) {
+  if (m && !m.id) m.id = 'legacy-' + crypto.createHash('sha256')
+    .update(JSON.stringify([index,m.name,m.category,m.uom])).digest('hex').slice(0,32);
+}
 let materialTx = readJSON(P.materialTx, []);
 let materialNfcPending = readJSON(P.materialNfcPending, []);
 let presence  = readJSON(P.presence, []);
@@ -337,6 +342,10 @@ function ensureMaterialShape(m){
   return m;
 }
 
+function materialView(m){
+  return ensureMaterialShape({updatedAt:0,...m});
+}
+
 function findMaterialByName(name){
   const key = normNameKey(name);
   return materials.find(x => normNameKey(x?.name) === key || (x.aliasNames||[]).some(n=>normNameKey(n)===key));
@@ -445,7 +454,7 @@ function applyJobMaterialsDelta(oldMats, newMats, byEmail, source){
 }
 
 function computeLowAlerts(){
-  const items = (materials || []).map(m => ensureMaterialShape(m)).filter(m => toNum(m.lastFullQty) > 0);
+  const items = (materials || []).map(materialView).filter(m => toNum(m.lastFullQty) > 0);
   const low = items.filter(m => toNum(m.qty) < 0.2 * toNum(m.lastFullQty));
   return {
     lowCount: low.length,
@@ -1340,15 +1349,14 @@ function getPendingNfcEventsForUser(email){
 
 function nfcEventWithMaterial(ev){
   const material = findMaterialById(ev.materialId);
-  return { ...ev, material: material ? ensureMaterialShape(material) : null };
+  return { ...ev, material: material ? materialView(material) : null };
 }
 
 // NOTE: endpoint /materials ostane zaradi obstojeÄŤega kataloga v dnevnikih.
 app.get("/materials", authRequired, (req, res) => {
   // ohrani nazaj kompatibilnost, hkrati pa zagotovi polja za inventar
-  materials = (materials || []).map(m => ensureMaterialShape(m));
-  saveMaterials();
-  const q=String(req.query.q||'').toLowerCase();require('./paging').send(req,res,require('./material-usage').rank(materials,materialTx,jobs).filter(m=>!q||String(m.name||'').toLowerCase().includes(q)));
+  const list = materials.map(materialView);
+  const q=String(req.query.q||'').toLowerCase();require('./paging').send(req,res,require('./material-usage').rank(list,materialTx,jobs).filter(m=>!q||String(m.name||'').toLowerCase().includes(q)));
 });
 
 // obstojeÄŤi katalog upsert (za datalist pri dnevnikih)
@@ -1367,12 +1375,13 @@ app.post("/materials", authRequired, materialManage, (req, res) => {
 app.get("/materials/stock", authRequired, (req, res) => {
   const category = String(req.query.category || "").trim();
   const q = String(req.query.q || "").trim().toLowerCase();
-  let list = (materials || []).map(m => ensureMaterialShape(m));
+  const inventory = materials.map(materialView);
+  let list = inventory;
   if (category) list = list.filter(m => String(m.category || "").toLowerCase() === category.toLowerCase());
   if (q) list = list.filter(m => String(m.name || "").toLowerCase().includes(q));
   const selectedIds=new Set(list.map(m=>m.id));
   const materialUsage=require('./material-usage');
-  list = materialUsage.sortStock(materialUsage.rank(materials,materialTx,jobs).filter(m=>selectedIds.has(m.id)));
+  list = materialUsage.sortStock(materialUsage.rank(inventory,materialTx,jobs).filter(m=>selectedIds.has(m.id)));
   require('./paging').send(req,res,list,{categories:[...new Set(materials.map(m=>m.category||'Ostalo'))]});
 });
 
@@ -1504,7 +1513,7 @@ app.patch("/materials/:id", authRequired, materialManage, (req, res) => {
   if (typeof req.body?.price !== "undefined") {
     const p = parseMoneySI(req.body.price);if(!Number.isFinite(p)||p<0)return res.status(400).json({error:'Neveljavna cena materiala.'});
     m.price = (p === 0 && String(req.body.price).trim()==="") ? null : p;
-    finMaterialPrices.byId[m.id]=m.price??0;saveFinMaterialPrices();
+    finMaterialPrices.byId[m.id]=m.price;saveFinMaterialPrices();
   }
 
   if (typeof req.body?.qty !== "undefined") {
@@ -2642,7 +2651,7 @@ function upsertMaterialsFromLogs(mats){
     const uom  = String(m?.uom||"kos").trim() || "kos";
     const hit = findMaterialById(m.id)||findMaterialByName(name);
     if (!hit){
-      materials.push({ id: crypto.randomUUID(), name, uom });
+      materials.push(ensureMaterialShape({ id: crypto.randomUUID(), name, uom, qty:0 }));
       changed = true;
     }
   });
@@ -3377,10 +3386,28 @@ app.put("/finance/services", authRequired, financeAccess, (req,res)=>{
 
 app.get("/finance/material-prices", authRequired, financeAccess, (req,res)=> res.json(finMaterialPrices || { byId:{} }));
 app.put("/finance/material-prices", authRequired, financeAccess, (req,res)=>{
-  finMaterialPrices = (req.body && typeof req.body === "object") ? req.body : { byId:{} };
-  if(!finMaterialPrices.byId) finMaterialPrices.byId = {};
-  saveFinMaterialPrices();
-  syncCatalogFromLegacy(true);
+  const values=req.body?.byId;
+  if(!values||typeof values!=='object'||Array.isArray(values))return res.status(400).json({error:'Preveri cene materiala.'});
+  const byId={...finMaterialPrices.byId};
+  const next=structuredClone(materials),catalog=structuredClone(centralCatalog);
+  const links=new Map(catalog.items.filter(c=>c.materialId).map(c=>[c.materialId,c]));
+  const known=new Map(next.map(m=>[m.id,m]));
+  for(const [id,value] of Object.entries(values)){
+    const row=known.get(id),item=links.get(id);
+    if(!row||!item)return res.status(409).json({error:'Artikel se je spremenil. Osveži cenik.'});
+    const price=value==null||value===''?null:typeof value==='number'?value:NaN;
+    if(price!==null&&(!Number.isFinite(price)||price<0))return res.status(400).json({error:'Cena mora biti nenegativna ali prazna.'});
+    if(Object.hasOwn(req.body,'previousPrice')&&req.body.previousPrice!==(item.activePrice??null))
+      return res.status(409).json({error:'Cena se je medtem spremenila. Osveži cenik in preveri znesek.'});
+    if(item.activePrice!==price){
+      item.priceHistory||=[];
+      item.priceHistory.push({price:item.activePrice,at:Date.now(),source:'manual-previous',by:req.user.email});
+    }
+    byId[id]=row.price=item.activePrice=price;
+  }
+  const prices={...finMaterialPrices,byId};
+  importTx.commit(DATA_DIR,new Map([[P.materials,next],[finCatalog,catalog],[FIN.materialPrices,prices]]),durable.recordGroup);
+  materials=next;centralCatalog=catalog;finMaterialPrices=prices;refreshFinanceSearch();
   res.json(finMaterialPrices);
 });
 
@@ -4390,7 +4417,7 @@ const v5Knowledge=require('./v5-routes')(app,{
   publishMaterialReview:({rows,restoreId,email,space,file})=>{
     const publication=require('./material-publication');
     const before={materials,catalog:centralCatalog,prices:finMaterialPrices,pending:materialNfcPending,movements:materialTx,rules:aiRules};
-    const history={jobs,docs:finDocs};
+    const history={jobs,docs:finDocs,workSettlements,settlementEditors};
     const backupFile=path.join(DATA_DIR,'material_review_undo.json');
     const change=restoreId
       ?publication.restore(restoreId,readJSON(backupFile,null),before,space,history,email)
@@ -4398,9 +4425,10 @@ const v5Knowledge=require('./v5-routes')(app,{
         if(finSettings.aiLearning!=='off')corrections.record(rules,rule,email,companyScope.current?.companyId);
       });
     const {data,next,backup}=change;
-    const writes=new Map([[P.materials,data.materials],[finCatalog,data.catalog],[FIN.materialPrices,data.prices],
-      [P.materialNfcPending,data.pending],[P.materialTx,data.movements],[finRules,data.rules],[file,next]]);
+    const writes=new Map();
     if(backup)writes.set(backupFile,backup);
+    for(const [target,value] of [[P.materials,data.materials],[finCatalog,data.catalog],[FIN.materialPrices,data.prices],
+      [P.materialNfcPending,data.pending],[P.materialTx,data.movements],[finRules,data.rules],[file,next]])writes.set(target,value);
     importTx.commit(DATA_DIR,writes,durable.recordGroup);
     materials=data.materials;centralCatalog=data.catalog;finMaterialPrices=data.prices;
     materialNfcPending=data.pending;materialTx=data.movements;aiRules=data.rules;

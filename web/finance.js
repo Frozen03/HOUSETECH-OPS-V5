@@ -805,15 +805,21 @@
     const services=state.services.filter(matches),materials=state.materials.filter(matches);
     $('#catalogCount').textContent=services.length+' storitev · '+materials.length+' materialov';
     $("#servicesBody").innerHTML = services.map(s=>`<tr><td>${esc(s.category||"")}</td><td><b>${esc(s.name)}</b>${centralHistory("serviceId",s.id)}</td><td>${esc(s.uom||"")}</td><td class="num">${money(s.price)}</td><td class="num"><button class="icon-btn" data-srv="${s.id}"><i class="fa-solid fa-pen"></i></button></td></tr>`).join("") || `<tr><td colspan="5" class="muted">Ni zadetkov.</td></tr>`;
-    $("#materialsBody").innerHTML = materials.map(m=>`<tr><td>${esc(m.category||"")}</td><td><b>${esc(m.name)}</b>${centralHistory("materialId",m.id)}</td><td>${esc(m.uom||"")}</td><td class="num">${qty(m.qty)}</td><td class="num"><input data-mat-price="${m.id}" type="number" step="0.01" value="${materialPrice(m)}"></td><td class="num"><button class="icon-btn" data-save-mat="${m.id}"><i class="fa-solid fa-floppy-disk"></i></button></td></tr>`).join("") || `<tr><td colspan="6" class="muted">Ni zadetkov.</td></tr>`;
+    $("#materialsBody").innerHTML = materials.map(m=>`<tr><td>${esc(m.category||"")}</td><td><b>${esc(m.name)}</b>${centralHistory("materialId",m.id)}</td><td>${esc(m.uom||"")}</td><td class="num">${qty(m.qty)}</td><td class="num"><input data-mat-price="${m.id}" type="number" step="0.01" value="${materialPrice(m)??''}"></td><td class="num"><button class="icon-btn" data-save-mat="${m.id}"><i class="fa-solid fa-floppy-disk"></i></button></td></tr>`).join("") || `<tr><td colspan="6" class="muted">Ni zadetkov.</td></tr>`;
     $("#servicesBody").querySelectorAll("[data-srv]").forEach(b=>b.onclick=()=>openServiceModal(state.services.find(s=>s.id===b.dataset.srv)));
     $("#materialsBody").querySelectorAll("[data-save-mat]").forEach(b=>b.onclick=()=>saveMaterialPrice(b.dataset.saveMat));
   }
   async function saveMaterialPrice(id){
     const inp = $(`[data-mat-price="${CSS.escape(id)}"]`);
-    state.materialPrices.byId ||= {};
-    state.materialPrices.byId[id] = toNum(inp.value);
-    await fetchJSON("/finance/material-prices", { method:"PUT", body:state.materialPrices });
+    const material=state.materials.find(m=>m.id===id);
+    if(!material||!inp||inp.disabled)return;
+    const value=inp.value===''?null:inp.valueAsNumber;
+    if(inp.validity.badInput||value!==null&&(!Number.isFinite(value)||value<0))return toast('Preveri ceno brez DDV.',true);
+    inp.disabled=true;
+    try{
+      await fetchJSON("/finance/material-prices", {method:"PUT",body:{byId:{[id]:value},previousPrice:materialPrice(material)??null}});
+    }catch(error){return toast(error.message||'Cena ni bila shranjena. Preveri znesek.',true);}
+    finally{inp.disabled=false;}
     await loadAll();
     toast("Cena materiala shranjena.");
   }

@@ -3,6 +3,7 @@
  let api,space={},catalogRows=[],materialReview=null,plan=null,recipeParts=[],running=false;
  const call=(url,body)=>api.fetchJSON('/finance/v5'+url,{method:body===undefined?'GET':'POST',body});
  function lockMaterialActions(value){
+  if($('v5MaterialRows'))$('v5MaterialRows').inert=value;
   for(const id of ['v5MaterialUndo','v5ApplyMaterials','v5GroupMaterials','v5ReviewMaterials']){
    const button=$(id);if(button)button.disabled=value;
   }
@@ -11,8 +12,8 @@
  // Confirm each selected item individually; publication is atomic after the last confirmation.
  function confirmRows(rows,render){
   if(!rows.length)return Promise.resolve(false);
-  return new Promise(resolve=>{const dialog=document.createElement('dialog');dialog.style.cssText='max-width:min(620px,96vw);width:100%;max-height:90vh;overflow:auto;background:var(--panel,#151e2f);color:inherit;border:1px solid #53627a;border-radius:12px;padding:20px';document.body.appendChild(dialog);let index=0,allConfirmed=false;
-   const show=()=>{dialog.innerHTML=`<h2>Potrditev postavke ${index+1} / ${rows.length}</h2>${render(rows[index])}<p class="muted">Spremembe bodo objavljene po potrditvi vseh izbranih postavk.</p><div class="row-actions"><button class="btn" data-cancel>Prekliči</button><button class="btn btn-primary" data-confirm>${index+1<rows.length?'Potrdi in pojdi naprej':'Potrdi in objavi'}</button></div>`;dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();dialog.querySelector('[data-confirm]').onclick=()=>{index++;if(index===rows.length){allConfirmed=true;dialog.close();}else show();};};
+  return new Promise(resolve=>{const dialog=document.createElement('dialog');dialog.className='v5-confirm';dialog.style.cssText='max-width:min(620px,96vw);width:100%;max-height:90vh;overflow:auto;color:inherit;border:1px solid #53627a;border-radius:12px;padding:20px';document.body.appendChild(dialog);let index=0,allConfirmed=false;
+   const show=()=>{dialog.innerHTML=`<h2>Potrditev postavke ${index+1} / ${rows.length}</h2>${render(rows[index])}<p class="muted">Spremembe bodo objavljene po potrditvi vseh izbranih postavk.</p><div class="row-actions"><button class="btn" data-cancel>Prekliči</button><button class="btn btn-primary" data-confirm>${index+1<rows.length?'Potrdi in pojdi naprej':'Potrdi in objavi'}</button></div>`;dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();dialog.querySelector('[data-confirm]').onclick=e=>{if(e.currentTarget.disabled)return;e.currentTarget.disabled=true;index++;if(index===rows.length){allConfirmed=true;dialog.close();}else show();};};
    dialog.addEventListener('close',()=>{dialog.remove();resolve(allConfirmed);},{once:true});show();dialog.showModal();
   });
  }
@@ -35,27 +36,20 @@
  }
  window.HTV5={
   init(config){api=config;
-   $('v5MaterialUndo').onclick=busy(async()=>{
+   $('v5MaterialUndo').onclick=materialAction(async()=>{
      const id=space.materialUndo?.id;
      if(!id||!confirm('Povrnem artikle, cene, zalogo in povezave pred zadnjo uskladitvijo?'))return;
      await call('/materials/undo',{undoId:id,confirmed:true});
      await api.reload();api.toast('Zadnja uskladitev je povrnjena.');
    });
-   $('v5ReviewMaterials').onclick=busy(async()=>{materialReview=await call('/materials/review',{useAI:false});renderMaterialReview();api.toast('Pregled materiala pripravljen. Izberi predloge za objavo.');});
+   $('v5ReviewMaterials').onclick=materialAction(async()=>{materialReview=await call('/materials/review',{useAI:false});renderMaterialReview();api.toast('Pregled materiala pripravljen. Izberi predloge za objavo.');});
    $('v5MaterialSearch').oninput=()=>renderMaterialReview();
    $('v5MaterialFilter').onchange=()=>renderMaterialReview();
    $('v5MaterialBackup').onclick=busy(async()=>{const backup=await call('/backup');const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='housetech-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
-   $('v5MaterialRows').onchange=e=>{const id=e.target.dataset.materialProposal;if(id)materialReview.proposals.find(r=>r.id===id).selected=e.target.checked;const row=materialReview?.proposals.find(r=>r.id===e.target.dataset.materialEdit);if(row){
-     if(e.target.dataset.field==='target'){
-       row.targetKey=e.target.value;
-       const target=row.targets.find(x=>x.key===row.targetKey);
-       if(target){row.price=target.price;renderMaterialReview();}
-     }
-     if(e.target.dataset.field==='name')row.name=e.target.value.trim();if(e.target.dataset.field==='price')row.price=e.target.value===''?null:Number(e.target.value);if(e.target.dataset.field==='countedQty')row.countedQty=e.target.value===''?null:Number(e.target.value);}$('v5MaterialConfirmed').checked=false;};
-   $('v5GroupMaterials').onclick=busy(async()=>{const selected=(materialReview?.proposals||[]).filter(r=>r.selected);if(selected.length<2)throw new Error('Označi vsaj dve postavki, ki dejansko predstavljata isti artikel.');const name=prompt('Skupni naziv artikla:',selected[0].name);if(!name?.trim())return;materialReview=await call('/materials/group',{reviewId:materialReview.id,selectedIds:selected.map(r=>r.id),name});$('v5MaterialFilter').value='selected';renderMaterialReview();api.toast('Združitev je pripravljena, še ni objavljena.');});
-   $('v5ApplyMaterials').onclick=busy(async()=>{const selected=(materialReview?.proposals||[]).filter(r=>r.selected);const selectedIds=selected.map(r=>r.id);if(!selected.length)throw new Error('Izberi vsaj en predlog.');if(selected.some(r=>r.comparison?.missing?.length))throw new Error('Dopolni manjkajoče podatke o identiteti pred združitvijo.');
-    if(selected.some(r=>r.targets?.length>1&&!r.targetKey))throw Error('Najprej izberi ciljni artikel.');
-    if(!await confirmRows(selected,r=>`<p><b>${esc(r.name)}</b> · ${esc(r.uom)}</p><p>Ciljni artikel · ${esc(r.targets?.find(x=>x.key===r.targetKey)?.name||r.name)} · ${esc(r.targetKey||'')}</p><p>${esc(r.reason)}</p><ul>${r.variants.map(v=>`<li>${esc(v.name)} · ${esc([v.model,v.sku,v.uom].filter(Boolean).join(' · '))} · ${v.price==null?'brez cene':money(v.price)}${v.qty!=null?' · zaloga '+esc(v.qty):''}</li>`).join('')}</ul><p>Evidentirano: ${esc(r.qty)} ${esc(r.uom)} · Dejanska zaloga: ${r.countedQty==null?'ohrani evidentirano stanje':esc(r.countedQty)+' '+esc(r.uom)}</p><p>Cena brez DDV: ${r.price==null?'ni določena':money(r.price)}</p>`))return;const r=await call('/materials/apply',{reviewId:materialReview?.id,selectedIds,edits:selected.map(r=>({id:r.id,name:r.name,price:r.price,targetKey:r.targetKey,countedQty:r.countedQty??null})),confirmed:true});api.toast('Usklajenih predlogov: '+r.published);await api.reload();});
+   $('v5MaterialRows').oninput=editMaterial;
+   $('v5MaterialRows').onchange=editMaterial;
+   $('v5GroupMaterials').onclick=materialAction(async()=>{const selected=(materialReview?.proposals||[]).filter(r=>r.selected);if(selected.length<2)throw new Error('Označi vsaj dve postavki, ki dejansko predstavljata isti artikel.');const name=prompt('Skupni naziv artikla:',selected[0].name);if(!name?.trim())return;materialReview=await call('/materials/group',{reviewId:materialReview.id,selectedIds:selected.map(r=>r.id),name});$('v5MaterialFilter').value='selected';renderMaterialReview();api.toast('Združitev je pripravljena, še ni objavljena.');});
+   $('v5ApplyMaterials').onclick=materialAction(applyMaterials);
    $('v5SelectReferenceCatalog').onclick=()=>{catalogRows.forEach(r=>r.selected=r.sourceType==='reference-list'&&!r.needsReview);renderCatalog();};
    $('v5ApplyCatalog').onclick=busy(async()=>{const selected=catalogRows.filter(r=>r.selected);if(!selected.length)throw new Error('Izberi postavke cenika.');if(!await confirmRows(selected,r=>`<p><b>${esc(r.name)}</b> · ${esc(r.uom)}</p><p>Cena: ${r.proposedPrice==null?'ni določena':money(r.proposedPrice)}</p><p>${esc(r.sourceFile||'')} · ${esc(r.note||'')}</p>`))return;const result=await call('/catalog/apply',{items:catalogRows,confirmed:true});catalogRows=Array.isArray(result.referenceReview)?result.referenceReview.slice():[];renderCatalog();api.toast(catalogRows.length?('Posodobljenih postavk: '+result.published):'Vsi predlogi so objavljeni');await api.reload();});
    $('v5CatalogRows').oninput=e=>{const tr=e.target.closest('[data-catalog]');if(!tr)return;const row=catalogRows[Number(tr.dataset.catalog)];if(e.target.dataset.ck==='selected')row.selected=e.target.checked;else if(e.target.dataset.ck==='proposedPrice')row.proposedPrice=e.target.value===''?null:Number(e.target.value);};
@@ -72,6 +66,113 @@
 
 
  };
+ function materialAction(fn){
+  return busy(async()=>{
+   const feedback=$('v5MaterialFeedback');
+   if(feedback)feedback.textContent='';
+   try{await fn();}catch(e){
+    let message=e.message;
+    if(/ponovi pregled|ponovi analizo|pripravi in potrdi/i.test(message))
+     message='Pregled ni več aktualen. Znova izberi »Analiziraj material in cenik« ter preveri zalogo in cene.';
+    if(e.status===403)message='Za to spremembo nimaš pravic.';
+    if(feedback)feedback.textContent=message;
+    throw Error(message);
+   }
+  });
+ }
+ function materialNumber(raw){
+  const value=raw.trim();
+  if(!value)return null;
+  const n=Number(value.replace(',','.'));
+  return /^(?:\d+(?:[,.]\d+)?|[,.]\d+)$/.test(value)&&Number.isFinite(n)?n:NaN;
+ }
+ function stockText(n,uom){
+  return n==null?'neznana zaloga':Number(n).toLocaleString('sl-SI',{maximumFractionDigits:10})+' '+uom;
+ }
+ function priceText(n){
+  return n==null?'brez cene':Number(n).toLocaleString('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:8})+' €';
+ }
+ function stockChange(r){
+  if(r.stockIssue)return r.stockIssue;
+  if(Number.isNaN(r.countedQty))return 'Vnesi število 0 ali več ali pusti prazno.';
+  const delta=(r.countedQty??r.qty)-r.qty;
+  return 'Končno stanje '+stockText(r.countedQty??r.qty,r.uom)+' · '+(delta?'popravek '+(delta>0?'+':'')+stockText(delta,r.uom):'brez premika');
+ }
+ function targetLabel(r,t){
+  const v=r.variants.find(x=>x.id===t.materialId);
+  return [String(r.targets.indexOf(t)+1)+'. '+t.name,v?.sku,v?.qty==null?'':stockText(v.qty,r.uom),priceText(t.price)].filter(Boolean).join(' · ');
+ }
+ function previewMaterial(tr,r){
+  const invalid=Number.isNaN(r.price);
+  tr.querySelector('[data-field=price]').setAttribute('aria-invalid',String(invalid));
+  tr.querySelector('[data-field=countedQty]').setAttribute('aria-invalid',String(Number.isNaN(r.countedQty)||!!r.stockIssue));
+  tr.querySelector('[data-stock-change]').textContent=stockChange(r);
+  tr.querySelector('[data-price-preview]').textContent=invalid?'Vnesi veljavno ceno 0 ali več.':(r.manualPrice?'Ročni vnos · ':'Uporabi · ')+priceText(r.price);
+ }
+ function editMaterial(e){
+  const input=e.target,field=input.dataset.field;
+  const row=materialReview?.proposals.find(r=>r.id===(input.dataset.materialProposal||input.dataset.materialEdit));
+  if(!row)return;
+  $('v5MaterialConfirmed').checked=false;
+  if(input.dataset.materialProposal){row.selected=input.checked;return;}
+  const tr=input.closest('tr');
+  if(field==='target'){
+   row.targetKey=input.value;
+   if(!row.manualPrice){
+    const target=row.targets.find(x=>x.key===row.targetKey);
+    row.price=target?.price??null;
+    tr.querySelector('[data-field=price]').value=row.price??'';
+   }
+  }
+  if(field==='name')row.name=input.value.trim();
+  if(field==='price'||field==='countedQty'){
+   if(field==='price')row.manualPrice=true;
+   row[field+'Input']=input.value;
+   row[field]=materialNumber(input.value);
+  }
+  previewMaterial(tr,row);
+ }
+ function materialRow(r){
+  const id=esc(r.id);
+  return `<tr>
+    <td><label class="choose-proposal"><input type="checkbox" data-material-proposal="${id}" ${r.selected?'checked':''} aria-label="Izberi ${esc(r.name)}"><span>Izberi</span></label></td>
+    <td>${r.variants.map((v,i)=>`<div class="source-stock"><b>${i+1}. ${esc(v.name)}</b><small>${esc([r.materialIds.includes(v.id)?'Material':'Cenik',v.model,v.sku,v.qty==null?'':stockText(v.qty,v.uom),priceText(v.price)].filter(Boolean).join(' · '))}</small></div>`).join('')}</td>
+    <td>${r.targets?.length>1?`<label class="field"><span>Ciljni artikel</span><select data-material-edit="${id}" data-field="target"><option value="">Izberi cilj</option>${r.targets.map(v=>`<option value="${esc(v.key)}" ${r.targetKey===v.key?'selected':''}>${esc(targetLabel(r,v))}</option>`).join('')}</select></label>`:''}
+    <label class="field"><span>Urejen naziv</span><input aria-label="Urejen naziv" data-material-edit="${id}" data-field="name" value="${esc(r.name)}"></label>
+    <small>${esc([r.category,r.uom,r.reason].filter(Boolean).join(' · '))}</small>
+    ${r.comparison?.missing?.length?'<p class="validation">Dopolni podatke · '+esc(r.comparison.missing.join(', '))+'</p>':''}
+    ${r.comparison?.prices?.length>1?'<p class="validation">Različne cene · preveri izbrano ceno.</p>':''}</td>
+    <td><strong class="${r.qty<0?'negative-stock':''}">${r.qty<0?'Negativna zaloga':'Evidentirano'} · ${esc(stockText(r.qty,r.uom))}</strong>
+    <label class="field"><span>Prešteta zaloga</span><input type="text" inputmode="decimal" data-material-edit="${id}" data-field="countedQty" aria-label="Dejansko prešteta zaloga" placeholder="Ohrani stanje" value="${esc(r.countedQtyInput??r.countedQty??'')}"></label>
+    <small data-stock-change aria-live="polite"></small><small>Prazno ohrani zalogo. Vnos 0 jo nastavi na nič.</small></td>
+    <td><label class="field"><span>Cena brez DDV</span><input aria-label="Cena brez DDV" type="text" inputmode="decimal" data-material-edit="${id}" data-field="price" value="${esc(r.priceInput??r.price??'')}"></label>
+    <small data-price-preview aria-live="polite"></small><small>Ob menjavi cilja se ročni vnos ohrani.</small></td>
+  </tr>`;
+ }
+ async function applyMaterials(){
+  const selected=(materialReview?.proposals||[]).filter(r=>r.selected);
+  if(!selected.length)throw Error('Izberi vsaj en predlog.');
+  for(const r of selected){
+   if(r.stockIssue)throw Error(r.stockIssue);
+   if(Number.isNaN(r.countedQty))throw Error(r.name+' · Prešteta zaloga mora biti 0 ali več. Za ohranitev zaloge pusti polje prazno.');
+   if(Number.isNaN(r.price))throw Error(r.name+' · Vnesi veljavno ceno 0 ali več.');
+   if(!r.name)throw Error('Vnesi naziv artikla.');
+   if(r.comparison?.missing?.length)throw Error('Dopolni manjkajoče podatke o identiteti pred združitvijo.');
+   if(r.targets?.length>1&&!r.targetKey)throw Error('Najprej izberi ciljni artikel.');
+  }
+  const edits=selected.map(r=>({id:r.id,name:r.name,price:r.price,targetKey:r.targetKey,countedQty:r.countedQty??null}));
+  const reviewId=materialReview.id;
+  if(!await confirmRows(selected,r=>{
+   const target=r.targets?.find(x=>x.key===r.targetKey)||r.targets?.[0];
+   return `<p><b>${esc(r.name)}</b> · ${esc(r.uom)}</p><p>Ciljni artikel · ${esc(target?targetLabel(r,target):r.name)}</p><p>${esc(r.reason)}</p>
+    <ul>${r.variants.map(v=>`<li>${esc([r.materialIds.includes(v.id)?'Material':'Cenik',v.name,v.model,v.sku,v.qty==null?v.uom:stockText(v.qty,v.uom),priceText(v.price)].filter(Boolean).join(' · '))}</li>`).join('')}</ul>
+    <p>Evidentirano ${esc(stockText(r.qty,r.uom))} · ${r.countedQty==null?'brez popisa':'prešteto '+esc(stockText(r.countedQty,r.uom))}</p>
+    <p><b>${esc(stockChange(r))}</b></p><p>Cena brez DDV · <b>${esc(priceText(r.price))}</b></p>`;
+  }))return;
+  const result=await call('/materials/apply',{reviewId,selectedIds:selected.map(r=>r.id),edits,confirmed:true});
+  api.toast('Usklajenih predlogov: '+result.published);
+  await api.reload();
+ }
  function renderMaterialReview(){
   $('v5MaterialConfirmed').checked=false;
   const rows=materialReview?.proposals||[],search=$('v5MaterialSearch').value.toLowerCase().trim(),filter=$('v5MaterialFilter').value;
@@ -79,7 +180,8 @@
   const pairs=materialReview?.possibleMatches||[];
   $('v5MaterialStats').textContent=materialReview?'Materiali: '+(materialReview.counts?.materials??'—')+' · Cenik: '+(materialReview.counts?.catalog??'—')+' · Skupine duplikatov: '+duplicates.length+' · Dodatna možna ujemanja: '+pairs.length+' · Zaščiteni dnevniki: '+(materialReview.counts?.journals??'—'):'Najprej zaženi analizo.';
   const shown=rows.filter(r=>(filter==='all'||filter==='selected'&&r.selected||filter==='duplicates'&&(r.materialIds.length>1||r.catalogIds.length>1))&&(!search||[r.name,r.category,...r.variants.map(v=>v.name)].join(' ').toLowerCase().includes(search)));
-  $('v5MaterialRows').innerHTML=shown.map(r=>`<tr><td><input type="checkbox" data-material-proposal="${esc(r.id)}" ${r.selected?'checked':''}></td><td>${r.variants.map(v=>`<div>${esc(v.name)}${v.qty==null?'':' · zaloga '+esc(v.qty)}${v.price==null?'':' · '+money(v.price)}</div>`).join('')}</td><td>${r.targets?.length>1?`<label class="field"><span>Ciljni artikel · ohrani ID in prevzemi ceno</span><select data-material-edit="${esc(r.id)}" data-field="target"><option value="">Izberi cilj</option>${r.targets.map(v=>`<option value="${esc(v.key)}" ${r.targetKey===v.key?'selected':''}>${esc(v.name)} · ${v.price==null?'brez cene':money(v.price)} · ${esc(v.materialId||v.catalogId)}</option>`).join('')}</select></label>`:''}<input aria-label="Urejen naziv" data-material-edit="${esc(r.id)}" data-field="name" value="${esc(r.name)}"><small>${esc(r.category)} · ${esc(r.uom)}</small><small>${esc(r.reason)}</small>${r.comparison?.missing?.length?'<p class="validation">Dopolni podatke · '+esc(r.comparison.missing.join(', '))+'</p>':''}${r.comparison?.prices?.length>1?'<p class="validation">Različne cene · preveri izbrano ceno.</p>':''}</td><td><small>Evidentirano: ${esc(r.qty)} ${esc(r.uom)}</small><input type="number" min="0" step="any" data-material-edit="${esc(r.id)}" data-field="countedQty" aria-label="Dejansko prešteta zaloga" placeholder="Ohrani stanje" value="${esc(r.countedQty??'')}"><small>Prazno ohrani zalogo. Vnos 0 zabeleži inventurni popravek na nič.</small></td><td><input aria-label="Cena brez DDV" type="number" min="0" step="0.0001" data-material-edit="${esc(r.id)}" data-field="price" value="${esc(r.price??'')}"><small>Preveri ceno pred objavo</small></td></tr>`).join('')||'<tr><td colspan="5">Ni predlogov za izbrani filter.</td></tr>';
+  $('v5MaterialRows').innerHTML=shown.map(materialRow).join('')||'<tr><td colspan="5">Ni predlogov za izbrani filter.</td></tr>';
+  shown.forEach((row,i)=>previewMaterial($('v5MaterialRows').rows[i],row));
   if(filter==='duplicates'&&pairs.length)$('v5MaterialRows').insertAdjacentHTML('beforeend',pairs.filter(p=>!search||(p.left.name+' '+p.right.name).toLowerCase().includes(search)).map(p=>`<tr><td>Pregled</td><td>${esc(p.left.name)}<br>${esc(p.right.name)}</td><td colspan="3">${esc(p.reason)} Za ročno združitev označi pripadajoči postavki v prikazu Vsi predlogi. Tehnične neskladnosti blokirajo združitev.</td></tr>`).join(''));
  }
  function renderCatalog(){const body=catalogRows.length?catalogRows.map((r,n)=>`<tr data-catalog="${n}"><td><input type="checkbox" data-ck="selected" ${r.selected?'checked':''}></td><td>${esc(r.name)}<small>${esc(r.kind)} · ${esc(r.uom)}</small></td><td><input type="number" min="0" step="0.0001" data-ck="proposedPrice" value="${r.proposedPrice??''}"></td><td>${esc(r.sourceFile)} / ${esc(r.sourceSheet||'PDF')}<small>${esc(r.note)}</small></td></tr>`).join(''):'<tr><td colspan="4">Vsi predlogi so objavljeni.</td></tr>';$('v5CatalogRows').innerHTML=body;}
