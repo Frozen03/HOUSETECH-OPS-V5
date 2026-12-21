@@ -3494,6 +3494,11 @@ app.put("/finance/material-prices", authRequired, financeAccess, (req,res)=>{
   res.json(finMaterialPrices);
 });
 
+app.get('/finance/agreements',authRequired,financeAccess,(req,res)=>{
+  const id=String(req.query.projectId||'');
+  if(!projects.some(p=>p.id===id))return res.status(400).json({error:'Izberi obstoječi projekt.'});
+  res.set('Cache-Control','private, no-store').json(require('./quote-agreements').active(finDocs,id));
+});
 app.get("/finance/docs", authRequired, financeAccess, (req,res)=> res.json(finDocs || []));
 app.get("/finance/docs/:id", authRequired, financeAccess, (req,res)=>{
   const d = (finDocs || []).find(x => String(x.id) === String(req.params.id));
@@ -3671,6 +3676,17 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
     }
   }
   for(const d of incoming)if(finDocDraft(d)){d.no='';delete d.legalSnapshot;}
+  if(!req.user.roles.some(role=>['Owner','CEO'].includes(role))){
+    for(const d of incoming){
+      const old=finDocs.find(x=>x.id===d.id);
+      if(!d.agreement&&!old?.agreement)continue;
+      if(JSON.stringify(old?.agreement)!==JSON.stringify(d.agreement)||
+        (d.agreement?.confirmed&&(!old||finDocDraft(old)!==finDocDraft(d)||old.status!==d.status)))
+        return res.status(403).json({error:'Dogovor o obsegu sme potrditi ali spremeniti samo direktor.'});
+    }
+  }
+  try{if(incoming.some(d=>d.agreement)||finDocs.some(d=>d.agreement))require('./quote-agreements').validate(incoming,finDocs,projects,finCustomers);}
+  catch(e){return res.status(400).json({error:e.message});}
   const issuedNumbers=new Set();
   for(const d of incoming){
     if(d.external===true&&!d.importedOriginal||finDocDraft(d)) continue;

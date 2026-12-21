@@ -78,7 +78,7 @@ function prepare(text,catalog=[],materials=[],rules=[],lookup=createMatcher(cata
    line=line.replace(supplyInstall,'').replace(/^[\s:,.!-]+|[\s:,.!-]+$/g,'');
    if(!line){if(explicit)group(explicit).install=source;else globalInstall=source;continue;}
   }
-  const {name:raw,qty,uom}=quantity(line);
+  const {name:raw,qty,uom}=require('./quote-sources').noteQuantity(line);
   if(!raw)throw new Error('V vrstici '+source.number+' manjka naziv postavke.');
   let name=raw.replace(/\bdahu\b/ig,'Dahua').replace(/\bdom enota\b/ig,'domofonska enota');
   const alternatives=[],details=[];
@@ -90,7 +90,7 @@ function prepare(text,catalog=[],materials=[],rules=[],lookup=createMatcher(cata
   // Only an explicit choice introduces an alternative. An unverified qualifier
   // (colour, model, voltage...) must not be stripped to obtain a catalog price.
   name=name.replace(/\b(\d+)\s*(?:\/|ali)\s*(\d+)\s*MP\b/i,'$1 MP ali $2 MP');
-  const parts=name.split(/\s+ali\s+/i).map(s=>s.trim()).filter(Boolean);
+  const parts=qty==null&&/^\d+\s+ali\s+\d+/.test(name)?[name]:name.split(/\s+ali\s+/i).map(s=>s.trim()).filter(Boolean);
   name=parts.shift()||line;
   alternatives.push(...parts.map(a=>/^\d+\s*MP$/i.test(a)&&/\d+\s*MP$/i.test(name)?name.replace(/\d+\s*MP$/i,a):a));
   const extra=/\s+\+\s+monta[zž]ni material$/i.test(name);

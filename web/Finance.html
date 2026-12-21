@@ -6,6 +6,7 @@
   <title>HOUSETECH Ops V5.0 · Finance Pro</title>
   <link rel="stylesheet" href="./vendor/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="./finance.css?v=opt02" />
+  <link rel="stylesheet" href="./proforma-agreement.css?v=pro-dog" />
   <link rel="stylesheet" href="./import-review.css?v=io-02" />
 <link rel="stylesheet" href="./day-theme.css?v=sky-initial">
 <script src="./day-theme.js?v=sky-initial"></script>
@@ -89,7 +90,49 @@
 <label><input type="radio" name="documentMode" value="manual"><span><b>Ročni vnos</b><small>Sam vnesem podatke in postavke.</small></span></label>
 <label class="hidden"><input type="radio" name="documentMode" value="ai" disabled><span><b>Iz datotek z AI</b><small>Naložim PDF, PNG ali JPG.</small></span></label>
 </fieldset><div id="internalSettlementMount"></div></div>
-<div id="builderPlanPreparation" class="panel hidden"><h3>Priprava iz načrtovanega popisa</h3><p class="muted">Uporabi spisek del, načrtovane količine iz PZI ali fotografijo besedilnega popisa.</p><label class="field"><span>Podlaga</span><select id="builderPlanSource"><option value="text">Spisek načrtovanih del</option><option value="pzi">Obstoječi PZI</option><option value="photo">Slika / fotografija popisa</option></select></label><label id="builderPlanTextField" class="field"><span>Kaj je treba narediti?</span><textarea id="builderPlanText" rows="6" placeholder="25 kos montaža vtičnic&#10;80 m polaganje kabla&#10;1 kos meritve in zapisnik"></textarea></label><label id="builderPlanPziField" class="field hidden"><span>PZI / popis</span><select id="builderPlanPzi"></select></label><div id="pziCreateControls" class="hidden"><button id="pziAddBtn" class="btn" type="button">+ Dodaj PZI / popis</button><div id="pziCreatePanel" class="settings-section hidden"></div></div><div id="builderPlanPhotoField" class="hidden"><label class="field"><span>Fotografija popisa del</span><input id="builderPlanPhoto" type="file" accept="image/png,image/jpeg,image/webp"></label><button id="builderPhotoRead" class="btn" type="button">Preberi fotografijo</button><p id="builderPhotoStatus" role="status" class="muted"></p><label class="field"><span>Prepoznano besedilo – preveri in popravi pred pripravo</span><textarea id="builderPhotoText" rows="6"></textarea></label></div><button id="builderPlanBuild" class="btn btn-primary" type="button">Pripravi postavke iz popisa</button><p id="builderPlanProgress" role="status"></p></div>
+<section class="panel hidden" id="agreementPanel" aria-labelledby="agreementTitle">
+  <h3 id="agreementTitle">Stranka in projekt</h3>
+  <div class="agreement-parties" id="agreementParties"></div>
+  <div class="row-actions">
+    <button class="btn" type="button" id="agreementAddProject" aria-expanded="false" aria-controls="agreementProjectEditor">+ Nov projekt</button>
+    <label class="agreement-check"><input type="checkbox" id="agreementEnabled"> Vključi v dogovorjeni obseg projekta</label>
+  </div>
+  <div id="agreementProjectEditor" class="agreement-create hidden">
+    <label class="field"><span>Naziv novega projekta</span><input id="agreementNewProject" maxlength="180"></label>
+    <button class="btn" type="button" id="agreementCreateProject">Ustvari projekt za stranko</button>
+  </div>
+  <div id="agreementFields" class="hidden">
+    <div class="agreement-grid">
+      <label class="field"><span>Vrsta dogovora</span><select id="agreementKind"><option value="base">Osnovni predračun</option><option value="revision">Nova različica</option><option value="addition">Dodatek</option></select></label>
+      <label class="field hidden" id="agreementPreviousField"><span id="agreementPreviousLabel">Prejšnji predračun</span><select id="agreementPrevious"></select></label>
+      <div class="field"><label for="agreementObject"><span>Objekt</span></label><div class="input-group">
+        <select id="agreementObject"></select><button class="btn" type="button" id="agreementAddObject" aria-controls="agreementObjectEditor" aria-expanded="false">+ Nov objekt</button>
+      </div></div>
+      <label class="field"><span>Sklop (neobvezno)</span><input id="agreementSection" maxlength="120" placeholder="Npr. zunanja razsvetljava"></label>
+    </div>
+    <div id="agreementObjectEditor" class="agreement-create hidden">
+      <label class="field"><span>Naziv novega objekta</span><input id="agreementNewObject" maxlength="180"></label>
+      <button class="btn" type="button" id="agreementCreateObject">Ustvari objekt</button>
+    </div>
+    <p class="muted" id="agreementHint"></p>
+    <label class="agreement-check"><input type="checkbox" id="agreementConfirmed"> Potrjujem dogovorjene postavke in količine</label>
+    <p class="muted">V obseg projekta se štejejo potrjene postavke po izdaji predračuna.</p>
+  </div>
+  <p id="agreementStatus" role="status"></p>
+</section>
+<div id="builderPlanPreparation" class="panel hidden"><h3>Priprava iz načrtovanega popisa</h3><p class="muted">Uporabi spisek del, načrtovane količine iz PZI ali fotografijo besedilnega popisa.</p><label class="field"><span>Podlaga</span><select id="builderPlanSource"><option value="text">Spisek načrtovanih del</option><option value="pzi">Obstoječi PZI</option><option value="photo">Slika / fotografija popisa</option></select></label><label id="builderPlanTextField" class="field"><span>Kaj je treba narediti?</span><textarea id="builderPlanText" rows="6" placeholder="25 kos montaža vtičnic&#10;80 m polaganje kabla&#10;1 kos meritve in zapisnik"></textarea></label><label id="builderPlanPziField" class="field hidden"><span>PZI / popis</span><select id="builderPlanPzi"></select></label><div id="pziCreateControls" class="hidden"><button id="pziAddBtn" class="btn" type="button">+ Dodaj PZI / popis</button><div id="pziCreatePanel" class="settings-section hidden"></div></div>
+<label id="builderPlanNoteField" class="field hidden"><span>Zapisek s sestanka ali prepis (neobvezno)</span><textarea rows="4" id="builderPlanNote" placeholder="Npr. dodatno 2 svetilki na terasi"></textarea></label>
+<div id="builderPlanPhotoField" class="hidden"><label class="field"><span>Fotografija popisa del</span><input id="builderPlanPhoto" type="file" accept="image/png,image/jpeg,image/webp"></label><button id="builderPhotoRead" class="btn" type="button">Preberi fotografijo</button><p id="builderPhotoStatus" role="status" class="muted"></p><label class="field"><span>Prepoznano besedilo – preveri in popravi pred pripravo</span><textarea id="builderPhotoText" rows="6"></textarea></label></div>
+<section id="builderPlanConflicts" class="hidden" aria-labelledby="builderConflictTitle">
+  <h4 id="builderConflictTitle">Preveri razliko med popisom in zapiskom</h4>
+  <p class="muted">Za vsako razliko izberi, kaj sodi v predračun. Če gre za dve ločeni deli, ohrani obe postavki.</p>
+  <div id="builderPlanChoices"></div>
+  <div class="row-actions">
+    <button class="btn" type="button" id="builderPlanCancel">Prekliči</button>
+    <button class="btn btn-primary" type="button" id="builderPlanResolve" disabled>Uporabi izbrane količine</button>
+  </div>
+</section>
+<button id="builderPlanBuild" class="btn btn-primary" type="button">Pripravi postavke iz popisa</button><p id="builderPlanProgress" role="status"></p></div>
 <div id="builderSourceDocument" class="panel hidden"><button type="button" class="btn" id="billFromSettlement">Iz obračuna</button><h3 id="builderSourceTitle"></h3><label class="field"><span>Izvorni dokument</span><select id="builderSourceSelect"></select></label><div id="builderAdvanceField" class="advance-compact hidden"><label class="field"><span>Način vnosa zneska</span><select id="builderAdvanceMode"><option value="gross">Z DDV</option><option value="net">Brez DDV</option></select></label><label class="field"><span>Odstotek avansa</span><input id="builderAdvancePercent" type="number" min="0.01" max="100" step="0.01"></label><label class="field"><span id="builderAdvanceAmountLabel">Znesek avansa z DDV (€)</span><input id="builderAdvanceAmount" type="number" min="0.01" step="0.01"></label><p id="builderAdvanceTax" class="muted" aria-live="polite"></p><label class="field"><span>Datum prejetega plačila</span><input id="builderAdvancePaidDate" type="date"></label></div><button id="builderUseSource" class="btn btn-primary" type="button">Pripravi postavke</button><p id="builderSourceNote" class="muted"></p></div>
 <div id="builderAI" class="panel hidden"><h3>Priprava iz prilog</h3><p class="muted">Naloži dokument ali fotografijo in po potrebi dodaj navodila. AI pripravi postavke za izbrano vrsto dokumenta; pred shranjevanjem jih lahko popraviš.</p><label class="field"><span>PDF, PNG ali JPG · največ 5 datotek</span><input id="builderFiles" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple></label><div class="form-grid"><label class="field"><span>Projekt (neobvezno)</span><select id="builderAIProject"></select></label><label id="builderAIPersonField" class="field hidden"><span>Oseba (neobvezno)</span><select id="builderAIPerson"></select></label></div><label class="field"><span>Navodila za pripravo</span><textarea id="builderAINotes" rows="3" placeholder="Kaj naj dokument vključuje?"></textarea></label><button id="builderAnalyzeFiles" class="btn btn-primary" type="button">Prepoznaj in pripravi dokument</button><p id="builderAIProgress" role="status" aria-live="polite"></p><div id="builderAIQuestions" class="validation" role="status"></div></div>
 <div id="journalSettlementMount"><div id="documentPreparation" class="hidden">
@@ -352,6 +395,6 @@
   <script src="./app-session.js?v=opt04"></script>
 <script src="./save-guard.js"></script><script src="./v5.js?v=opt04"></script><script src="./document-export.js?v=io-02"></script><script src="./finance-fx.js?v=fin-x03"></script><script src="./transfer-ui.js?v=opt04"></script><script src="./import-review.js?v=opt04"></script><script src="./inbound.js?v=opt04"></script>
   <script src="./finance-calc.js"></script>
-  <script src="./document-items.js?v=fin-f3-20261220"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=opt-03a"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./finance.js?v=opt04"></script>
+  <script src="./document-items.js?v=pro-dog"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=pro-dog"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./proforma-agreement.js?v=pro-dog"></script><script src="./finance.js?v=pro-dog"></script>
 </body>
 </html>

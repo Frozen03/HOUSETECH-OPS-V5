@@ -569,7 +569,9 @@
     $("#issuePlace").value = formDoc.issuePlace || "";
     $("#payMethod").value = "TRR";
     rememberCustomerOption(); $("#customerSelect").value = formDoc.customer?.id || "";
+    if(formDoc.type==='proforma'&&canManageMaterials())renderProjectOptions(formDoc.customer?.id||'',formDoc.projectId||'');
     $("#projectSelect").value = formDoc.projectId || "";
+    window.HTProformaAgreement?.render(formDoc);
     if($("#propertyAddress"))$("#propertyAddress").value=formDoc.propertyAddress||"";
     if($("#paymentDays"))$("#paymentDays").value=formDoc.paymentDays??state.settings.paymentDays??8;
     if($("#advancePercent"))$("#advancePercent").value=formDoc.advancePercent??"";
@@ -636,6 +638,7 @@
       issuePlace: $("#issuePlace").value || "", payMethod: "TRR", propertyAddress:$("#propertyAddress")?.value||"", paymentDays:$("#paymentDays")?.value||"", advancePercent:type==="proforma"?($("#advancePercent")?.value??""):(formDoc.advancePercent??""),
       customer: customer.id ? { id:customer.id, name:customer.name, address:customer.address, post:customer.post, vatId:customer.vatId, vatStatus:customer.vatStatus,country:customer.country,vatPayer:!!customer.vatPayer, reverseCharge:!!customer.reverseCharge } : {},
       projectId: project?.id || "", project: project?.name || "",
+      ...window.HTProformaAgreement?.collect(type,formDoc),
       referenceDocId: type==="credit"?($("#referenceDoc").value || ""):(formDoc.referenceDocId||""), sourceDocumentNo:type==="credit"?(state.docs.find(x=>x.id===$("#referenceDoc").value)?.no||""):(formDoc.sourceDocumentNo||""), advanceAmount:formDoc.advanceAmount, advanceAmountMode:formDoc.advanceAmountMode, vatMode, ddvClause: resolveDdvClause(vatMode),
       notes: $("#notes").value || "", title:formDoc.title||"", subject:formDoc.subject||"", items: state.items.map(row=>({ ...row, net:recalcItem(row).net })),
       taxManualConfirmed:$('#builderTaxManual').checked,taxManualReason:$('#builderTaxReason').value,
@@ -681,6 +684,7 @@
     showDocumentErrors=true;
     // A draft save must never silently teach a new alias or a price.
     let d = collectForm();
+    if(window.HTProformaAgreement&&!HTProformaAgreement.validate(d))return;
     const original=state.docs.find(x=>x.id===d.id);
     if(window.HTFinanceLegal&&HTFinanceLegal.isImmutable(original))return toast("Izdan ali arhiviran dokument je nespremenljiv. Uporabi dobropis ali drug popravek.",true);
     if(original&&officialStatus(original.status)&&["invoice","credit","advance"].includes(original.type))return toast("Izdanega davčnega dokumenta ni mogoče prepisati. Uporabi ustrezen popravek ali dobropis.",true);
@@ -1501,7 +1505,9 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
       if(key(data)!==key(collectForm()))return toast('Podatki so se spremenili. Ponovno uporabi avanse.',true);
       state.items=result.items;formDoc={...formDoc,advanceDocIds:result.advanceDocIds,advancesConfirmed:false};renderItems();scheduleDraft();toast('Plačani avansi so odšteti v zaključku računa.');}catch(e){toast(e.message,true);}};
     window.HTV5.init({fetchJSON,toast,canManageMaterials,fillCatalogSelect,catalog:()=>state.catalog?.items||[],customers:()=>state.customers,reload:loadAll,openDocument:doc=>{if(!doc||typeof doc!=="object")return;editingDocId=doc.id;formDoc={...emptyDoc(),...doc,type:normalizeType(doc.type)};state.items=Array.isArray(doc.items)?doc.items.filter(Boolean).map(i=>({...i})):[];if(!state.docs.some(d=>d.id===doc.id))state.docs.push(doc);switchView('builder');renderBuilder();}});
-    window.HTDocumentWorkflow.init({includeExtra,fetchJSON,toast,documents:()=>state.docs,settings:()=>state.settings,chain:(id)=>chainDocument(id,'invoice'),projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
+    window.HTProformaAgreement?.init({state,fetchJSON,toast,renderProjectOptions,director:canManageMaterials,current:()=>formDoc,
+      changed:()=>{formDoc=collectForm();scheduleDraft();}});
+    window.HTDocumentWorkflow.init({includeExtra,fetchJSON,toast,director:canManageMaterials,documents:()=>state.docs,settings:()=>state.settings,chain:(id)=>chainDocument(id,'invoice'),projects:()=>state.projects,people:()=>Object.entries(state.users).map(([email,u])=>({email,name:u.name||email})),hasItems:()=>state.items.some(i=>String(i.desc||'').trim()),setMode:mode=>{formDoc={...collectForm(),preparationMode:mode};renderBuilder();scheduleDraft();},apply:applyPreparedDocument});
     window.HTSettlements.init({fetchJSON,toast,billFromSettlement,canLeave:canLeaveSettlement,saved:record=>{if(!state.settlements.some(s=>s.id===record.id))state.settlements.unshift(record);},modeChanged:mode=>{if($("#docType").value!=="internal")return;const custom=mode==="custom",host=$("#obracunEditor");host.classList.toggle("hidden",!custom);if(custom){formDoc.obracun={mode:"custom",periodFrom:$("#settleFrom").value,periodTo:$("#settleTo").value};HTObracunEditor.render($("#obracunEditorBody"),formDoc.obracun);}else formDoc.obracun=null;},useItems:useJournalReport,headers:()=>({...accessToken?{Authorization:'Bearer '+accessToken}:{},...financeToken?{'X-Finance-Token':financeToken}:{}})});
     window.HTObracunEditor?.bind({fetchJSON,toast,billFromSettlement,createInvoice:window.HTBillableSettlements?.createInvoice,
       canSeeNotes:()=>me?.roles?.some(role=>['Owner','CEO'].includes(role))===true,

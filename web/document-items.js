@@ -146,10 +146,13 @@
   if(!row.sourceText)return '';
   const source=row.matchSource==='confirmed-alias'?'Potrjena povezava podjetja':row.matchSource==='company-material'?'Material podjetja':row.matchSource==='company-catalog'?'Cenik podjetja':'Ročni pregled';
   const suggestions=(Array.isArray(row.suggestions)?row.suggestions:[]).slice(0,3).map(item=>[item.name,item.model,item.sku,item.uom].filter(Boolean).join(' · '));
-  const title=[row.possibleDuplicate?'Možen dvojnik':'',source,row.priceSource==='manual'?'ročna cena':row.priceSource==='company-catalog'?'cena iz cenika':''].filter(Boolean).join(' · ');
+  const origin=String(row.source||'Zapisek');
+  const title=[origin,row.sourceLine?'vrstica '+row.sourceLine:'',row.possibleDuplicate?'Možen dvojnik':'',source,row.priceSource==='manual'?'ročna cena':row.priceSource==='company-catalog'?'cena iz cenika':''].filter(Boolean).join(' · ');
+  const decision=row.agreementDecision,choice=({pzi:'PZI',note:'zapisek',both:'obe postavki'})[decision?.choice];
+  const explanation=choice?'<div>Izbira · '+esc(choice)+'</div><div>Popis · '+esc(decision.pziText)+'</div><div>Zapisek · '+esc(decision.noteText)+'</div>':'';
   const remember=row.manualSelection&&row.catalogId&&row.sourceAlias&&!row.learningRuleId&&fold(row.sourceAlias)!==fold(lineName(row))?
     '<button type="button" class="text-btn" data-confirm-alias>Zapomni si povezavo</button>':'';
-  return '<details class="kb-evidence"><summary>'+esc(title)+'</summary><div>Vrstica '+esc(row.sourceLine)+' · '+esc(row.sourceText)+'</div>'+
+  return '<details class="kb-evidence"><summary>'+esc(title)+'</summary><div>Vrstica '+esc(row.sourceLine)+' · '+esc(row.sourceText)+'</div>'+explanation+
     (suggestions.length?'<div>Možnosti iz kataloga</div><ul>'+suggestions.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':'')+remember+'</details>';
  }
  function render(){

@@ -209,20 +209,32 @@ module.exports=function installV5(app,c){
   if(!['offer','proforma'].includes(req.body.type))throw new Error('Spisek načrtovanih del je namenjen ponudbi ali predračunu.');
   const pzi=req.body.pziId?space.pzi.find(p=>p.id===req.body.pziId):null;
   if(req.body.pziId&&!pzi)throw new Error('Izbrani PZI ne obstaja.');
-  let items,planQuestions=[],optionalItems=[],analysis;
+  const text=String(req.body.text||'').trim();
+  if(text.length>100000)throw new Error('Razdeli spisek na manjše dele.');
+  const {projectId,customerId,objectId}=req.body;
+  if(req.body.choices&&!req.user?.roles?.some(role=>['Owner','CEO'].includes(role)))return res.status(403).json({error:'Razliko med popisom in zapiskom potrdi direktor.'});
+  if(pzi&&((projectId&&pzi.projectId&&projectId!==pzi.projectId)||(customerId&&pzi.customerId&&customerId!==pzi.customerId)||
+    (objectId&&pzi.objectId&&objectId!==pzi.objectId)))throw Error('Izbrani PZI pripada drugemu projektu, objektu ali stranki. Preveri izbiro.');
+  let items=[],planQuestions=[],optionalItems=[],analysis,conflicts=[];
   if(pzi){
    knowledge.assertOwner(pzi);
    const proposal=intelligence.analyze('pzi-plan',{},analysisScope({pziItems:pzi.items}));
-   items=proposal.result.items.map((i,index)=>({...i,sourceText:pzi.items[index].sourceText||i.description,sourceLine:pzi.items[index].sourceLine||index+1,sourcePziId:pzi.id,sourcePziLineId:pzi.items[index].id,source:'Načrtovani popis PZI: '+pzi.name}));
+   items=proposal.result.items.map((i,index)=>({...i,objectId:i.objectId||pzi.objectId||'',sourceText:pzi.items[index].sourceText||i.description,sourceLine:pzi.items[index].sourceLine||index+1,sourcePziId:pzi.id,sourcePziLineId:pzi.items[index].id,source:'Načrtovani popis PZI: '+pzi.name}));
    analysis=proposal.analysis;planQuestions=proposal.result.questions;
   }
-  else{
-   const text=String(req.body.text||'').trim();if(!text)throw new Error('Vnesi spisek načrtovanih del ali izberi PZI.');
-   if(text.length>100000)throw new Error('Razdeli spisek na manjše dele.');
-   const proposed=intelligence.analyze('document-plan',{text},analysisScope({materials:c.materials()}));const plan=proposed.result;items=plan.items;planQuestions=plan.questions;optionalItems=plan.optionalItems;analysis=proposed.analysis;
+  if(!pzi&&!text)throw new Error('Vnesi spisek načrtovanih del ali izberi PZI.');
+  if(text){
+   const proposed=intelligence.analyze('document-plan',{text},analysisScope({materials:c.materials()}));
+   const plan=proposed.result;
+   const notes=plan.items.map(r=>({...r,source:'Zapisek',objectId:objectId||pzi?.objectId||''}));
+   if(pzi){
+    ({items,conflicts}=require('./quote-sources').combine(items,notes,req.body.choices));
+   }else{items=notes;analysis=proposed.analysis;}
+   planQuestions=[...planQuestions,...plan.questions];
+   optionalItems=(plan.optionalItems||[]).map(r=>({...r,source:'Zapisek'}));
   }
   if(!items.length)throw new Error('V izbranem popisu ni postavk.');
-  res.json({legalAdvisory:safeLegal('proforma',req.body,req.body.taxProfile),type:req.body.type,projectId:pzi?.projectId||'',customerId:pzi?.customerId||'',items,optionalItems,...(analysis?{analysis}:{}),questions:[...new Set([...planQuestions,...(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null))?['Dopolni manjkajoče načrtovane količine in cene.']:[])])]});
+  res.json({legalAdvisory:safeLegal('proforma',req.body,req.body.taxProfile),type:req.body.type,projectId:pzi?.projectId||projectId||'',customerId:pzi?.customerId||customerId||'',objectId:pzi?.objectId||objectId||'',items,optionalItems,conflicts,...(analysis?{analysis}:{}),questions:[...new Set([...planQuestions,...(items.some(i=>i.type!=='section'&&(i.qty==null||i.price==null))?['Dopolni manjkajoče načrtovane količine in cene.']:[])])]});
  }));
  router.post('/document-prepare',c.upload.array('files',5),(req,res)=>{
   for(const f of req.files||[])try{fs.unlinkSync(f.path);}catch{}
@@ -480,8 +492,8 @@ module.exports=function installV5(app,c){
   for(const item of raw)assertReview('document-line',{...item,qty:core.amount(item?.qty),price:core.amount(item?.price)});
   res.json(await createDocument({...req.body,items:core.cleanItems(req.body.items),sourceKey:req.body.requestId?'quote:'+req.body.requestId:undefined},req));}));
  router.post('/settlement/:id/document',require('./legal/company').scopeRequest,(req,res)=>c.prepareInvoice(req,res));
- router.post('/meeting',c.upload.single('recording'),(req,res)=>{
-  if(req.file)try{fs.unlinkSync(req.file.path);}catch{}
+ // No local transcription engine is available. Reject before storing any recording.
+ router.post('/meeting',(req,res)=>{
   res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});
  });
  router.post('/meeting/:id/tasks',(req,res,next)=>{if(!req.user.roles.some(r=>['Owner','CEO','Admin','admin'].includes(r)))return res.sendStatus(403);next();},wrap(async(req,res)=>{const m=space.meetings.find(m=>m.id===req.params.id);if(!m)throw new Error('Sestanek ne obstaja.');if(req.body.confirmed!==true)throw new Error('Potrdi predlagana opravila.');const added=c.addTasks(m.tasks,m.projectId,m.id,req.user.email);res.json({added});}));
