@@ -16,7 +16,8 @@ function managerMaterial({root,fetchJSON,toast,params,user}){
  const mobile=()=>window.matchMedia('(max-width: 900px)').matches;
  const tabs={overview:'v5OverviewTab',review:'v5ReviewTab',history:'v5HistoryTab'};
  const contexts={overview:{filter:'all',search:'',active:null},review:{filter:'all',search:'',active:null}};
- let closed=false,running=false,space={},materialReview=null,mode='overview',shown=[],listScroll=0,windowScroll=0;
+ let closed=false,running=false,space={},materialReview=null,mode='overview',listScroll=0,windowScroll=0;
+ const pageSize=80,searchText=new WeakMap();
  const current=()=>contexts[mode]||contexts.overview;
  const rows=()=>mode==='review'?(materialReview?.proposals||[]):space.items||[];
  const activeRow=()=>rows().find(r=>r.id===current().active);
@@ -95,7 +96,8 @@ function managerMaterial({root,fetchJSON,toast,params,user}){
        </select></label>
       </div>
       <div id="v5MaterialCards"></div>
-      <button type="button" class="btn" id="v5MoreMaterials" hidden>Prikaži več</button>
+      <button type="button" class="btn" id="v5PreviousMaterials" hidden>Prejšnja stran</button>
+      <button type="button" class="btn" id="v5MoreMaterials" hidden>Naslednja stran</button>
       <div id="v5SelectionBar">
        <small id="v5VisibleCount"></small><strong id="v5MaterialSelection" role="status"></strong>
        <button type="button" class="btn" id="v5ShowSelected" hidden>Pokaži izbor</button>
@@ -203,15 +205,28 @@ function managerMaterial({root,fetchJSON,toast,params,user}){
     </button>
    </div>`;
  }
- function renderMaterialReview(limit=80){
+ function searchMatches(row,search){
+  if(!searchText.has(row)){
+   const values=row.variants.flatMap(v=>[v.name,v.details,v.sku,v.brand,v.model,v.gtin,...(v.aliasNames||[])]);
+   searchText.set(row,values.join(' ').toLowerCase());
+  }
+  return ([row.name,row.category].join(' ').toLowerCase()+' '+searchText.get(row)).includes(search);
+ }
+ function renderMaterialReview(direction=0){
   const search=$('v5MaterialSearch').value.toLowerCase().trim(),filter=$('v5MaterialFilter').value;
-  const filtered=rows().filter(r=>matchesFilter(r,filter)&&(!search||[r.name,r.category,...r.variants.flatMap(v=>[v.name,v.details,v.sku,v.brand,v.model,v.gtin,...(v.aliasNames||[])])].join(' ').toLowerCase().includes(search)));
+  const filtered=rows().filter(r=>matchesFilter(r,filter)&&(!search||searchMatches(r,search)));
   const chosen=filtered.findIndex(r=>r.id===current().active);
-  shown=filtered.slice(0,filter==='selected'?filtered.length:Math.max(limit,chosen+1));
+  // Keep the explicit selection visible in full. Hidden rows must never be submitted.
+  const page=Math.max(0,Math.floor(Math.max(0,chosen)/pageSize)+direction);
+  const start=filter==='selected'?0:page*pageSize;
+  const shown=filter==='selected'?filtered:filtered.slice(start,start+pageSize);
   if(!shown.some(r=>r.id===current().active))current().active=shown[0]?.id;
   $('v5MaterialCards').innerHTML=shown.map(listCard).join('')||'<p>Za izbrani filter ni rezultatov.</p>';
-  $('v5VisibleCount').textContent='Prikazano '+shown.length+' od '+filtered.length;
-  $('v5MoreMaterials').hidden=shown.length===filtered.length;
+  if(direction)$('v5MaterialCards').scrollTop=0;
+  const range=shown.length?(start+1)+'–'+(start+shown.length):'0';
+  $('v5VisibleCount').textContent='Prikazano '+range+' od '+filtered.length;
+  $('v5PreviousMaterials').hidden=start===0;
+  $('v5MoreMaterials').hidden=start+shown.length>=filtered.length;
   renderSelection();
   renderDetail();
  }
@@ -587,7 +602,8 @@ function managerMaterial({root,fetchJSON,toast,params,user}){
   });
   $('v5MaterialSearch').oninput=()=>renderMaterialReview();
   $('v5MaterialFilter').onchange=()=>renderMaterialReview();
-  $('v5MoreMaterials').onclick=()=>renderMaterialReview(shown.length+80);
+  $('v5PreviousMaterials').onclick=()=>renderMaterialReview(-1);
+  $('v5MoreMaterials').onclick=()=>renderMaterialReview(1);
   $('v5MaterialCards').onclick=e=>{
    const button=e.target.closest('[data-open-material]');
    if(button)focusRow(button.dataset.openMaterial,true);

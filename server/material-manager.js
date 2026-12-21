@@ -41,7 +41,10 @@ function list(materials,catalog){
 }
 function single(body,materials,catalog){
  const {materialId:id,catalogId:cid}=body;
- const row=list(materials,catalog).find(r=>(id?r.materialIds.includes(id):true)&&(cid?r.catalogIds.includes(cid):true));
+ const item=cid&&catalog.find(c=>c.id===cid);
+ const stock=materials.find(m=>m.id===(id||item?.materialId));
+ const links=stock?catalog.filter(c=>c.materialId===stock.id):item?[item]:[];
+ const [row]=(!id||stock)&&(!cid||links.includes(item))?list(stock?[stock]:[],links):[];
  if(!row||!id&&!cid)throw Error('Artikla ni več med aktivnimi. Osveži seznam.');
  if(row.issues.length)throw Object.assign(Error(row.reason),{issues:row.issues});
  row.selected=true;

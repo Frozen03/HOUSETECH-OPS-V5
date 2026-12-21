@@ -209,7 +209,19 @@
    }).catch(failed);
   });
   config();exportLimit();
-  return {tab,batches,status,failed,get active(){return active;}};
+  function reset(){
+   ++historyVersion;
+   events=[];
+   openIds.clear();
+   for(const id of controlIds)$(id).value='';
+   $('transferEvents').replaceChildren();
+   $('historyCount').textContent='';
+   $('exportStatus').textContent='';
+   choose(null);
+   batches([],null);
+   tab('import',true);
+  }
+  return {tab,batches,status,failed,reset,get active(){return active;}};
  }
  window.HTTransfer={create};
 })();

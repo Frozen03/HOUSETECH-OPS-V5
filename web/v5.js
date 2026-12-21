@@ -11,18 +11,37 @@
    dialog.addEventListener('close',()=>{dialog.remove();resolve(allConfirmed);},{once:true});show();dialog.showModal();
   });
  }
- async function refresh(){space=await call('/workspace');renderLists();}
+ let loading,referencesLoading,referencesLoaded=false;
+ async function references(){
+  if(referencesLoaded||referencesLoading)return;
+  referencesLoading=true;
+  const host=$('v5CatalogRows');
+  host.innerHTML='<tr><td colspan="4">Nalagam predloge …</td></tr>';
+  try{
+   catalogRows=await call('/catalog/references');
+   referencesLoaded=true;
+   renderCatalog();
+  }catch(e){
+   host.innerHTML='<tr><td colspan="4">Predlogov ni mogoče naložiti. Znova odpri zavihek.</td></tr>';
+  }finally{referencesLoading=false;}
+ }
+ function refresh(){
+  if(loading)return loading;
+  loading=call('/workspace?view=finance').then(view=>{
+   space={...view,catalog:api.catalog()};
+   $('databaseBackup').classList.toggle('hidden',!api.canManageMaterials()||view.storage.backend!=='postgres'||!view.storage.connected);
+   renderLists();
+  }).finally(()=>{loading=null;});
+  return loading;
+ }
  function renderLists(){
   window.HTDocumentWorkflow?.setPzi(space.pzi||[]);
-  catalogRows=Array.isArray(space.referenceReview)?space.referenceReview.slice():[];renderCatalog();
   renderRecipeCatalog();
  }
  function renderRecipeCatalog(){
-  const recipeMain=$('v5RecipeMain').value,recipePart=$('v5RecipePart').value;
-  $('v5RecipeMain').innerHTML='<option value="">Izberi artikel</option>'+space.catalog.map(c=>`<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.uom)})</option>`).join('');
-  $('v5RecipePart').innerHTML=$('v5RecipeMain').innerHTML;
-  $('v5RecipeMain').value=recipeMain;$('v5RecipePart').value=recipePart;
-  $('v5Recipes').innerHTML=space.recipes.map(r=>`<p><b>${esc(space.catalog.find(c=>c.id===r.catalogId)?.name||r.catalogId)}</b>: ${r.parts.map(p=>esc(space.catalog.find(c=>c.id===p.catalogId)?.name||p.catalogId)+' × '+p.perUnit).join(', ')}</p>`).join('')||'<p class="muted">Potrjene sestave dopolnijo ponudbo z dodatnim materialom in delom.</p>';
+  const catalog=new Map(space.catalog.map(item=>[item.id,item]));
+  for(const field of ['v5RecipeMain','v5RecipePart'])api.fillCatalogSelect(field,space.catalog,'Izberi artikel',c=>c.name+' ('+c.uom+')');
+  $('v5Recipes').innerHTML=space.recipes.map(r=>`<p><b>${esc(catalog.get(r.catalogId)?.name||r.catalogId)}</b>: ${r.parts.map(p=>esc(catalog.get(p.catalogId)?.name||p.catalogId)+' × '+p.perUnit).join(', ')}</p>`).join('')||'<p class="muted">Potrjene sestave dopolnijo ponudbo z dodatnim materialom in delom.</p>';
  }
  window.HTV5={
   init(config){api=config;
@@ -43,10 +62,9 @@
    space.catalog=items;
    renderRecipeCatalog();
   },
-  async load(){
-   const status=await call('/status');
-   $('databaseBackup').classList.toggle('hidden',!api.canManageMaterials()||status.storage.backend!=='postgres'||!status.storage.connected);
-   await refresh();
+  load:refresh,references,
+  reset(){
+   space={};catalogRows=[];recipeParts=[];referencesLoaded=false;
   }
  };
  function renderCatalog(){const body=catalogRows.length?catalogRows.map((r,n)=>`<tr data-catalog="${n}"><td><input type="checkbox" data-ck="selected" ${r.selected?'checked':''}></td><td>${esc(r.name)}<small>${esc(r.kind)} · ${esc(r.uom)}</small></td><td><input type="number" min="0" step="0.0001" data-ck="proposedPrice" value="${r.proposedPrice??''}"></td><td>${esc(r.sourceFile)} / ${esc(r.sourceSheet||'PDF')}<small>${esc(r.note)}</small></td></tr>`).join(''):'<tr><td colspan="4">Vsi predlogi so objavljeni.</td></tr>';$('v5CatalogRows').innerHTML=body;}

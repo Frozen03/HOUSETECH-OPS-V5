@@ -39,6 +39,7 @@ const labels={
 };
 // Preserve only recognized item attributes when copying an identity between stores.
 const allowed=Object.values(fields).flat();
+const fieldAliases=Object.entries(fields);
 function properties(record){
  const out={};
  for(const key of allowed){
@@ -49,9 +50,11 @@ function properties(record){
 }
 function explicit(r){
  const out={};
- for(const [key,names] of Object.entries(fields)){
-  const v=names.map(n=>clean(own(r,n))).find(Boolean);
-  if(v)out[key]=v;
+ for(const [key,names] of fieldAliases){
+  for(const name of names){
+   const v=clean(own(r,name));
+   if(v){out[key]=v;break;}
+  }
  }
  const kind=clean(own(r,'kind'));if(kind)out.kind=kind;
  const unit=unitKey(own(r,'uom')||own(r,'unit'));if(unit)out.unit=unit;
@@ -127,11 +130,12 @@ function crossCheck(fields){
  }
  return conflicts;
 }
-function describe(record){
+function description(record,features){
  const r=typeof record==='string'?{name:record}:record||{};
  const name=nameKey(own(r,'name')||own(r,'description'));
- return {name,fields:{...explicit(r),...nameFeatures(name)}};
+ return {name,fields:{...explicit(r),...features(name)}};
 }
+function describe(record){return description(record,nameFeatures);}
 function compareDescriptions(a,b){
  const conflicts=crossCheck({...a.fields,...b.fields}).concat(crossCheck({...b.fields,...a.fields})),unverified=[];
  for(const key of new Set([...Object.keys(a.fields),...Object.keys(b.fields)])){
@@ -155,7 +159,7 @@ function side(record,key,value){
 }
 // Remember the actual pair for each conflict without comparing every pair
 // in large groups. Explicit fields are checked against the names as well.
-function issuesIn(records){
+function collectIssues(records,describeRecord){
  const seen=new Map(),conflicts=new Map();
  function issue(field,left,right){
   if(conflicts.has(field))return;
@@ -166,7 +170,7 @@ function issuesIn(records){
  }
  for(const raw of records){
   const record=typeof raw==='string'?{name:raw}:raw;
-  for(const [key,value] of Object.entries(describe(record).fields)){
+  for(const [key,value] of Object.entries(describeRecord(record).fields)){
    const first=seen.get(key);
    if(first&&first.value!==value)issue(key,side(first.record,key,first.value),side(record,key,value));
    else if(!first)seen.set(key,{record,value});
@@ -180,9 +184,26 @@ function issuesIn(records){
  }
  return [...conflicts.values()];
 }
+function issuesIn(records){return collectIssues(records,describe);}
 function conflictsIn(records){return issuesIn(records).map(i=>i.field);}
-function assertNoConflicts(records){
- const issues=issuesIn(records);
+function assertIssues(issues){
  if(issues.length)throw Object.assign(new Error(issues[0].message),{issues});
 }
-module.exports={properties,nameKey,unitKey,describe,compare,compareDescriptions,conflictsIn,assertNoConflicts,issuesIn,labels,display};
+function assertNoConflicts(records){assertIssues(issuesIn(records));}
+// One immutable analysis only. Never reuse after an edit or across requests.
+// Equal names share name-derived ratings, never explicit fields from a different record.
+function readScope(){
+ const names=new Map(),descriptions=new WeakMap();
+ function features(name){
+  if(!names.has(name))names.set(name,nameFeatures(name));
+  return names.get(name);
+ }
+ function cached(record){
+  if(!record||typeof record!=='object')return description(record,features);
+  if(!descriptions.has(record))descriptions.set(record,description(record,features));
+  return descriptions.get(record);
+ }
+ const issues=records=>collectIssues(records,cached);
+ return {describe:cached,issuesIn:issues,assertNoConflicts:records=>assertIssues(issues(records))};
+}
+module.exports={properties,nameKey,unitKey,describe,compare,compareDescriptions,conflictsIn,assertNoConflicts,issuesIn,labels,display,readScope};

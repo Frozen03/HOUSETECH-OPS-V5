@@ -1,6 +1,13 @@
 'use strict';
 // Only session reads may be retried. Never replay a save, logout or 2FA verification.
 window.HTSession = (() => {
+  const lifecycle = () => typeof AbortController==='function' ? new AbortController() : null;
+  let requests=lifecycle();
+  function end({renew=false}={}){
+    requests?.abort();
+    window.dispatchEvent?.(new Event('ht-session-end'));
+    if(renew)requests=lifecycle();
+  }
   const local = key => localStorage.getItem(key) || '';
   const email = user => String(user?.email || '').trim().toLowerCase();
   function record(raw) {
@@ -20,8 +27,8 @@ window.HTSession = (() => {
       return email({email: record(atob(payload))?.sub});
     } catch { return ''; }
   }
-  async function read(url, headers = {}) {
-    const get = () => fetch(url, {method:'GET', headers, credentials:'include', cache:'no-store'});
+  async function read(url, headers = {}, signal=requests?.signal) {
+    const get = () => fetch(url, {method:'GET', headers, credentials:'include', cache:'no-store',signal});
     let res = await get();
     if (res.status === 503) {
       await res.body?.cancel();
@@ -44,8 +51,11 @@ window.HTSession = (() => {
       throw new Error('Seja se je spremenila. Osveži stran.');
     }
     // The server identifies the user. Local credentials may belong to a previous tab.
-    if (token && subject(token) !== email(user)) localStorage.removeItem('jwt');
-    if (local('finance_token') && subject(local('finance_token')) !== email(user)) localStorage.removeItem('finance_token');
+    const stored=record(local('me'));
+    const changed=email(stored)&&scope(stored)!==scope(user);
+    if(changed)localStorage.removeItem('pendingNfcMaterialIds');
+    if (token && (changed||subject(token) !== email(user))) localStorage.removeItem('jwt');
+    if (local('finance_token') && (changed||subject(local('finance_token')) !== email(user))) localStorage.removeItem('finance_token');
     localStorage.setItem('me', JSON.stringify(user));
     localStorage.removeItem('ht_docflow_preview_v1');
     return user;
@@ -56,6 +66,7 @@ window.HTSession = (() => {
       if (pending) return;
       pending = true;
       document.documentElement.style.visibility = 'hidden';
+      end();
       if (preview) location.replace('/Finance.html');
       else location.reload();
     }
@@ -103,5 +114,6 @@ window.HTSession = (() => {
     location.replace('./Control.html'+route.hash);
     return true;
   }
-  return {scope, read, restore, watch, unavailable, materialRoute, resumeMaterial};
+  return {scope, read, restore, watch, unavailable, materialRoute, resumeMaterial, end,
+    get signal(){return requests?.signal;}};
 })();

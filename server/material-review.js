@@ -2,7 +2,8 @@ const crypto=require('crypto');
 const itemIdentity=require('./item-identity');
 const {numeric}=require('./review-core');
 const {assertOwner}=require('./knowledge-context');
-const storedPrice=value=>require('./knowledge-matching').price({activePrice:value});
+const {price:catalogPrice}=require('./knowledge-matching');
+const storedPrice=value=>catalogPrice({activePrice:value});
 const {labels}=itemIdentity;
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
 const unit=itemIdentity.unitKey;
@@ -39,13 +40,13 @@ function stockSummary(mats){
 // An already linked catalog entry and its stock record represent one article.
 // Distinct articles cannot acquire model or unit metadata by merging.
 const amendable={model:null,sku:null,gtin:null,brand:null,capacity:'rating:volume',voltage:'rating:voltage',power:'rating:power',coreCount:'rating:coreCount',crossSection:'rating:crossSection'};
-function comparison(mats,cats){
+function comparison(mats,cats,choices=targets(mats,cats),reader=itemIdentity){
  const articles=new Map(mats.map(m=>[m.id,[m]]));
  for(const c of cats){
   if(articles.has(c.materialId))articles.get(c.materialId).push(c);
   else articles.set('catalog:'+c.id,[c]);
  }
- const groups=[...articles.values()].map(group=>({record:group[0],fields:Object.assign({},...group.map(r=>itemIdentity.describe(r).fields))}));
+ const groups=[...articles.values()].map(group=>({record:group[0],fields:Object.assign({},...group.map(r=>reader.describe(r).fields))}));
  const missingDetails=[];
  const add=(x,field)=>missingDetails.push({id:x.id,source:mats.includes(x)?'material':'catalog',name:x.name,field,label:labels[field]});
  if(groups.length>1){
@@ -57,7 +58,7 @@ function comparison(mats,cats){
  for(const x of [...mats,...cats])if(!unit(x.uom))add(x,'uom');
  const missing=[...new Set(missingDetails.map(detail=>detail.field))];
  const prices=[...new Set([...mats.map(m=>m.price),...cats.map(c=>c.activePrice)].map(storedPrice).filter(p=>p!=null))];
- const priceChoiceRequired=prices.length>1||new Set(targets(mats,cats).map(t=>t.price)).size>1;
+ const priceChoiceRequired=prices.length>1||new Set(choices.map(t=>t.price)).size>1;
  return {missing,missingDetails,articles:groups.length,prices,priceChoiceRequired};
 }
 function assertPriceChoice(row,materials,catalog){
@@ -78,8 +79,8 @@ function fillMissing(row,edit,materials,catalog){
  itemIdentity.assertNoConflicts([...mats,...cats].map(x=>x===record?updated:x));
  record[field]=updated[field];
 }
-function variant(x,source){
- const f=itemIdentity.describe(x).fields;
+function variant(x,source,reader=itemIdentity){
+ const f=reader.describe(x).fields;
  const volume=f['rating:volume']?f['rating:volume']+' L':null;
  const original=key=>f[key]&&itemIdentity.display(x,key,f[key]);
  const details=[original('brand'),original('model'),f.sku&&'Šifra '+original('sku'),f.gtin&&'GTIN '+original('gtin'),volume].filter(Boolean).join(' · ');
@@ -88,37 +89,59 @@ function variant(x,source){
   category:x.category||'',aliasNames:[...(x.aliasNames||[])],purchasePrice:storedPrice(x.purchasePrice??x.costPrice)};
 }
 function targets(mats,cats){
- const rows=[];
+ const rows=[],links=new Map(mats.map(m=>[m.id,[]]));
+ for(const c of cats)links.get(c.materialId)?.push(c);
  for(const m of mats){
-  const linked=cats.filter(c=>c.materialId===m.id);
+  const linked=links.get(m.id);
   if(!linked.length)rows.push({key:'m:'+m.id,materialId:m.id,name:m.name,price:storedPrice(m.price)});
   for(const c of linked)rows.push({key:'c:'+c.id,materialId:m.id,catalogId:c.id,name:m.name,price:storedPrice(c.activePrice??m.price)});
  }
- for(const c of cats)if(!mats.some(m=>m.id===c.materialId))
+ for(const c of cats)if(!links.has(c.materialId))
    rows.push({key:'c:'+c.id,catalogId:c.id,name:c.name,price:storedPrice(c.activePrice)});
  return rows;
 }
 function proposals(raw,materials,catalog){
+ return proposedRows(raw,materials,catalog,itemIdentity.readScope());
+}
+function proposedRows(raw,materials,catalog,reader){
  if(!Array.isArray(raw))throw new Error('Neveljaven predlog AI.');
+ const inventory=new Map(),prices=new Map(),links=new Map();
+ // Keep first-match semantics for explicit IDs and catalog order for implicit links.
+ for(const m of materials)if(!inventory.has(m.id))inventory.set(m.id,m);
+ for(const [index,c] of catalog.entries()){
+  if(c.kind!=='MATERIAL')continue;
+  if(!prices.has(c.id))prices.set(c.id,c);
+  if(!links.has(c.materialId))links.set(c.materialId,[]);
+  links.get(c.materialId).push({index,c});
+ }
  const seen=new Set();return raw.map(r=>{
-  const materialIds=[...new Set(r.materialIds||[])],catalogIds=[...new Set(r.catalogIds||[])];
-  const mats=materialIds.map(id=>materials.find(m=>m.id===id)),cats=catalogIds.map(id=>catalog.find(c=>c.id===id&&c.kind==='MATERIAL'));
+  const stockKeys=new Set(r.materialIds||[]),catalogKeys=new Set(r.catalogIds||[]);
+  const materialIds=[...stockKeys],catalogIds=[...catalogKeys];
+  const mats=materialIds.map(id=>inventory.get(id)),cats=catalogIds.map(id=>prices.get(id));
   if(!materialIds.length&&!catalogIds.length||mats.some(m=>!m)||cats.some(c=>!c))throw new Error('AI je predlagal neobstoječ material.');
   // Include every link so publishing never leaves a second active catalog for the same stock item.
-  for(const c of cats)if(c.materialId&&!materialIds.includes(c.materialId)){const m=materials.find(m=>m.id===c.materialId);if(m){materialIds.push(m.id);mats.push(m);}}
-  for(const c of catalog)if(c.kind==='MATERIAL'&&materialIds.includes(c.materialId)&&!catalogIds.includes(c.id)){catalogIds.push(c.id);cats.push(c);}
+  for(const c of cats)if(c.materialId&&!stockKeys.has(c.materialId)){
+   const m=inventory.get(c.materialId);
+   if(m){stockKeys.add(m.id);materialIds.push(m.id);mats.push(m);}
+  }
+  const linked=materialIds.length===1?links.get(materialIds[0])||[]:
+    materialIds.flatMap(id=>links.get(id)||[]).sort((a,b)=>a.index-b.index);
+  for(const {c} of linked)if(!catalogKeys.has(c.id)){
+   catalogKeys.add(c.id);catalogIds.push(c.id);cats.push(c);
+  }
   const records=[...mats,...cats];
-  itemIdentity.assertNoConflicts(records);
+  reader.assertNoConflicts(records);
   for(const id of [...materialIds.map(id=>'m:'+id),...catalogIds.map(id=>'c:'+id)]){if(seen.has(id))throw new Error('Ista postavka je v več predlogih.');seen.add(id);}
   const name=String(r.name||records[0].name).trim();if(!name||name.length>300)throw new Error('Neveljaven naziv materiala.');
-  itemIdentity.assertNoConflicts([...records,{name}]);
+  reader.assertNoConflicts([...records,{name}]);
   if(r.priceCatalogId&&!cats.some(c=>c.id===r.priceCatalogId))throw new Error('Predlagana cena nima veljavnega izvora.');
   const chosen=cats.find(c=>c.id===r.priceCatalogId)||cats[0];
   const price=storedPrice(chosen?.activePrice??(mats.find(m=>m.id===chosen?.materialId)||mats[0])?.price);
   const {qty,stockIssue}=stockSummary(mats);
+  const choices=targets(mats,cats);
   return {id:crypto.randomUUID(),materialIds,catalogIds,name,uom:records.find(x=>unit(x.uom))?.uom||'',category:String(r.category||records[0].category||'MATERIAL').slice(0,100),
    price:price==null?null:Number(price),priceCatalogId:chosen?.id||null,reason:String(r.reason||'Preglej naziv in povezavo s cenikom.').slice(0,1500),
-   targets:targets(mats,cats),comparison:comparison(mats,cats),variants:[...mats.map(x=>variant(x,'material')),...cats.map(x=>variant(x,'catalog'))],qty,...(stockIssue?{stockIssue}:{}),selected:false};
+   targets:choices,comparison:comparison(mats,cats,choices,reader),variants:[...mats.map(x=>variant(x,'material',reader)),...cats.map(x=>variant(x,'catalog',reader))],qty,...(stockIssue?{stockIssue}:{}),selected:false};
  });
 }
 // Conservative local matching: normalize punctuation and dimension formatting,
@@ -126,18 +149,22 @@ function proposals(raw,materials,catalog){
 function identity(name){
  return norm(name).replace(/[×✕]/g,'x').replace(/(\d)\s*x\s*(?=\d)/g,'$1x').replace(/(\d),(?=\d)/g,'$1.').replace(/\s*mm[²2]\b/g,' mm2').replace(/\s+/g,' ').trim();
 }
-function linkedIdentityConflicts(materials,catalog){
+function linkedIdentityConflicts(materials,catalog,reader){
  const byId=new Map(materials.map(m=>[m.id,m]));
  const pairs=[];
  for(const c of catalog){
   const m=byId.get(c.materialId);
   if(c.kind!=='MATERIAL'||!m)continue;
-  const issues=itemIdentity.issuesIn([m,c]);
-  if(issues.length)pairs.push({left:{...variant(m,'material'),kind:'material'},right:{...variant(c,'catalog'),kind:'catalog'},reason:issues[0].message,issues});
+  const issues=reader.issuesIn([m,c]);
+  if(issues.length)pairs.push({left:{...variant(m,'material',reader),kind:'material'},right:{...variant(c,'catalog',reader),kind:'catalog'},reason:issues[0].message,issues});
  }
  return pairs;
 }
 function exactGroups(materials,catalog){
+ const reader=itemIdentity.readScope();
+ return grouped(materials,catalog,reader,linkedIdentityConflicts(materials,catalog,reader));
+}
+function grouped(materials,catalog,reader,conflicts){
  const groups=new Map(),byId=new Map(materials.map(m=>[m.id,m]));
  const keyFor=(name,uom)=>identity(name)+'|'+unit(uom||'kos');
  const ensure=(key,name)=>{if(!groups.has(key))groups.set(key,{materialIds:[],catalogIds:[],name});return groups.get(key);};
@@ -146,21 +173,35 @@ function exactGroups(materials,catalog){
   const m=byId.get(c.materialId);
   ensure(m?keyFor(m.name,m.uom):keyFor(c.name,c.uom),c.name).catalogIds.push(c.id);
  }
- const conflicts=linkedIdentityConflicts(materials,catalog),blockedM=new Set(conflicts.map(p=>p.left.id)),blockedC=new Set(conflicts.map(p=>p.right.id));
+ const blockedM=new Set(conflicts.map(p=>p.left.id)),blockedC=new Set(conflicts.map(p=>p.right.id));
  for(const c of catalog)if(blockedM.has(c.materialId))blockedC.add(c.id);
  const byCatalog=new Map(catalog.map(c=>[c.id,c]));
- return [...groups.values()].filter(g=>!g.materialIds.some(id=>blockedM.has(id))&&!g.catalogIds.some(id=>blockedC.has(id))&&!itemIdentity.conflictsIn([...g.materialIds.map(id=>byId.get(id)),...g.catalogIds.map(id=>byCatalog.get(id))]).length).sort((a,b)=>norm(a.name).localeCompare(norm(b.name),'sl')).map(g=>({...g,reason:g.materialIds.length>1||g.catalogIds.length>1?'Ujemanje normaliziranega naziva in enote. Pred združitvijo preveri proizvajalca, model, mere in cene.':'Uskladitev povezave materiala in cenika.'}));
+ return [...groups.values()].filter(g=>!g.materialIds.some(id=>blockedM.has(id))&&!g.catalogIds.some(id=>blockedC.has(id))&&!reader.issuesIn([...g.materialIds.map(id=>byId.get(id)),...g.catalogIds.map(id=>byCatalog.get(id))]).length).sort((a,b)=>norm(a.name).localeCompare(norm(b.name),'sl')).map(g=>({...g,reason:g.materialIds.length>1||g.catalogIds.length>1?'Ujemanje normaliziranega naziva in enote. Pred združitvijo preveri proizvajalca, model, mere in cene.':'Uskladitev povezave materiala in cenika.'}));
 }
 function possibleMatches(materials,catalog){
+ const reader=itemIdentity.readScope();
+ return matches(materials,catalog,reader,linkedIdentityConflicts(materials,catalog,reader));
+}
+function analyze(materials,catalog){
+ const reader=itemIdentity.readScope();
+ const conflicts=linkedIdentityConflicts(materials,catalog,reader);
+ const groups=grouped(materials,catalog,reader,conflicts);
+ return {
+  revision:revision(materials,catalog),
+  proposals:proposedRows(groups,materials,catalog,reader),
+  possibleMatches:matches(materials,catalog,reader,conflicts)
+ };
+}
+function matches(materials,catalog,reader,pairs){
  const materialIds=new Set(materials.map(m=>m.id));
  const entries=[...materials.map(m=>({id:m.id,name:m.name,uom:m.uom,kind:'material'})),...catalog.filter(c=>c.kind==='MATERIAL'&&!materialIds.has(c.materialId)).map(c=>({id:c.id,name:c.name,uom:c.uom,kind:'catalog'}))];
  const byRecord=new Map([...materials.map(m=>['material:'+m.id,m]),...catalog.map(c=>['catalog:'+c.id,c])]);
- const buckets=new Map(),pairs=linkedIdentityConflicts(materials,catalog),seen=new Set();
+ const buckets=new Map(),seen=new Set();
  // Abbreviations are only a search hint. They are never used as an exact
  // group key or to substitute a catalog price.
  function tokens(name){
   let value=identity(name);
-  if(itemIdentity.describe(name).fields['rating:volume']){
+  if(reader.describe(name).fields['rating:volume']){
    value=value.replace(/\b(\d+(?:\.\d+)?)\s*l\b/g,'$1 l').replace(/\bizm\b\.?/g,'izmenjevalnika');
   }
   return value.match(/[a-zčšž0-9.]+/g)||[];
@@ -170,7 +211,7 @@ function possibleMatches(materials,catalog){
   const key=unit(e.uom||'kos')+'|'+words.join(' ');
   const bucket=buckets.get(key)||[];
   for(const other of bucket.slice(0,30)){
-   const issues=itemIdentity.issuesIn([byRecord.get(other.kind+':'+other.id),byRecord.get(e.kind+':'+e.id)]);
+   const issues=reader.issuesIn([byRecord.get(other.kind+':'+other.id),byRecord.get(e.kind+':'+e.id)]);
    if(!issues.length&&identity(other.name)===identity(e.name))continue;
    const pair=[other.kind+':'+other.id,e.kind+':'+e.id].sort().join('|');if(seen.has(pair))continue;seen.add(pair);
    pairs.push({left:other,right:e,issues,reason:issues[0]?.message||'Podobna naziva. Pred združitvijo ročno preveri obe postavki.'});
@@ -260,4 +301,4 @@ function apply(rows,{materials,catalog,prices},email,{requireTarget=false}={}){
  }
  return {materials,catalog,prices,materialAliases,catalogAliases,archived,adjustments};
 }
-module.exports={targets,revision,proposals,exactGroups,possibleMatches,identity,apply,fillMissing,assertPriceChoice,variant};
+module.exports={targets,revision,proposals,exactGroups,possibleMatches,identity,apply,fillMissing,assertPriceChoice,variant,analyze};

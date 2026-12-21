@@ -16,6 +16,12 @@
     }
   }
 
+  window.addEventListener('ht-session-end',()=>{
+    closeMaterial();
+    clearManagerSession();
+    $('appShell').classList.add('hidden');
+    $('userBadge').textContent='';
+  });
   HTSession.watch();
   try{
     managerUser=await HTSession.restore();
@@ -236,7 +242,8 @@
     this.disabled=true;
     try{await fetchJSON('/auth/logout',{method:'POST'});}
     catch(e){if(e.status!==401){toast(e.message,true);this.disabled=false;return;}}
-    ['jwt','me','finance_token'].forEach(k=>localStorage.removeItem(k));
+    HTSession.end();
+    ['jwt','me','finance_token','pendingNfcMaterialIds'].forEach(k=>localStorage.removeItem(k));
     location.replace('./index.html');
   };
   window.addEventListener('unhandledrejection',e=>toast(e.reason?.message||'Operacija ni uspela.',true));

@@ -7,6 +7,36 @@
  const supported=f=>/\.(pdf|xlsx|xls|csv)$/i.test(f.name);
  const folderSearches=new Map();
  const folderView=folder=>'folder-'+encodeURIComponent(folder.id);
+ const pendingFolders=new Map();
+ let pendingBatch;
+ function loadFiles(folder){
+  if(pendingFolders.has(folder))return pendingFolders.get(folder);
+  const task=call('/folders/'+encodeURIComponent(folder.id)+'/files').then(data=>{
+   if(!workspace.folders.includes(folder))return false;
+   folder.files=data.files;
+   folder.truncated=data.truncated;
+   return true;
+  }).finally(()=>pendingFolders.delete(folder));
+  pendingFolders.set(folder,task);
+  return task;
+ }
+ async function activate(view){
+  const folder=workspace.folders.find(f=>folderView(f)===view);
+  if(!folder)return;
+  const panel=$('view-'+view);
+  if(!panel||panel.dataset.rendered)return;
+  const note=panel.querySelector('[data-folder-status]');
+  try{
+   if(!folder.files){
+    note.textContent='Nalagam datoteke …';
+    if(!await loadFiles(folder))return;
+   }
+   if(!panel.isConnected||!panel.classList.contains('active'))return;
+   note.textContent=folder.truncated?'Seznam je omejen. Za celoten pregled poveži ožjo mapo.':'';
+   folderFiles(panel,folder);
+   panel.dataset.rendered='true';
+  }catch(e){if(panel.isConnected)note.textContent='Nalaganje ni uspelo. Znova odpri mapo ali izberi Osveži mapo.';}
+ }
  function remoteLink(value){try{const u=new URL(value);return u.protocol==='https:'&&(u.hostname==='onedrive.live.com'||u.hostname==='1drv.ms'||u.hostname.endsWith('.sharepoint.com'))?u.href:'';}catch{return '';}}
  function folderFiles(panel,folder){
   const query=panel.querySelector('[data-folder-search]').value.toLocaleLowerCase('sl');folderSearches.set(folder.id,query);
@@ -20,7 +50,8 @@
   $('linkedFolderViews').innerHTML=workspace.folders.map(folder=>`<section id="view-${esc(folderView(folder))}" class="view linked-folder-view"><div class="panel"><div class="panel-head"><div><span class="eyebrow">ONEDRIVE</span><h2>${esc(folder.name)}</h2><p class="muted">${esc(purpose(folder.purpose))}</p></div><div class="row-actions"><button type="button" class="btn" data-folder-refresh><i class="fa-solid fa-arrows-rotate"></i> Osveži mapo</button><button type="button" class="btn" data-folder-settings>Nastavitve mape</button></div></div><p class="muted">Prikazana so imena datotek iz povezane mape in podmap. Izvirniki ostanejo v OneDrive.</p><div class="filters"><input type="search" data-folder-search placeholder="Poišči datoteko ali podmapo …" aria-label="Iskanje po mapi ${esc(folder.name)}" value="${esc(folderSearches.get(folder.id)||'')}"><span class="muted" data-folder-count></span></div><p data-folder-status role="status" aria-live="polite">${folder.truncated?'Seznam je omejen. Za celoten pregled poveži ožjo mapo.':''}</p><div class="folder-file-list" data-folder-files></div></div></section>`).join('');
   $('linkedFolderNav').querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>api.openView(button.dataset.view));
   for(const folder of workspace.folders){
-   const panel=$('view-'+folderView(folder));folderFiles(panel,folder);panel.querySelector('[data-folder-search]').oninput=()=>folderFiles(panel,folder);
+   const panel=$('view-'+folderView(folder));
+   panel.querySelector('[data-folder-search]').oninput=()=>{if(folder.files)folderFiles(panel,folder);};
    panel.querySelector('[data-folder-settings]').onclick=()=>{api.openView('imports');transfer.tab('import').then(()=>{$('transferFolders').open=true;$('inboundFolder').value=folder.id;files();}).catch(transfer.failed);};
    panel.querySelector('[data-folder-refresh]').onclick=()=>run(async()=>{panel.querySelector('[data-folder-status]').textContent='Osvežujem mapo …';try{await call('/folders/'+encodeURIComponent(folder.id)+'/scan',{});await window.HTInbound.load();$('view-'+folderView(folder)).querySelector('[data-folder-status]').textContent='Seznam datotek je osvežen.';}catch(e){panel.querySelector('[data-folder-status]').textContent=e.message;throw e;}});
   }
@@ -39,7 +70,19 @@
   if(folder)$('folderPurposeSave').onclick=()=>run(async()=>{await call('/folders/'+encodeURIComponent(folder.id)+'/purpose',{purpose:$('folderPurposeAnswer').value});await window.HTInbound.load();$('inboundProgress').textContent='Namen je shranjen za to mapo in prihodnje osvežitve.';});
  }
  async function run(fn){if(busy)return;busy=true;const progress=$('inboundProgress');if(progress)progress.textContent='Obdelava …';try{await fn();}catch(e){api.toast(e.message,true);if(progress)progress.textContent=e.message;}finally{busy=false;}}
- function files(){if(!$('inboundFolder'))return;const folder=workspace.folders.find(f=>f.id===$('inboundFolder').value);question(api.folderAdmin()?folder:null);$('inboundAnalyze').disabled=!folder||['unknown','archive'].includes(folder.purpose);$('inboundAnalyze').textContent=folder?.purpose==='issued'?'Predlagaj cenik iz izdanih računov':'Preglej izbrane datoteke';$('inboundFiles').innerHTML=(folder?.files||[]).map(f=>`<label class="inbound-file"><input type="checkbox" value="${esc(f.id)}" ${supported(f)?'':'disabled'}><span>${esc(f.path||f.name)}<small>${Math.round(f.size/1024)} KB${supported(f)?'':' · samo evidenca imena'}</small></span></label>`).join('')||'<p class="muted">Izberi povezano mapo.</p>';$('inboundFolderNote').textContent=folder?.truncated?'Seznam je omejen na 300 datotek oziroma globino 5 podmap. Dodaj ožjo mapo.':'';}
+ function files(){if(!$('inboundFolder'))return;const folder=workspace.folders.find(f=>f.id===$('inboundFolder').value);if(folder&&!folder.files){
+   $('inboundFiles').textContent='Nalagam datoteke …';
+   $('inboundPurposeQuestion').replaceChildren();
+   $('inboundAnalyze').disabled=true;
+   loadFiles(folder).then(current=>{
+    if(current&&$('inboundFolder').value===folder.id)files();
+   }).catch(()=>{
+    if(workspace.folders.includes(folder)&&$('inboundFolder').value===folder.id)
+     $('inboundFiles').textContent='Nalaganje ni uspelo. Znova izberi mapo.';
+   });
+   return;
+  }
+  question(api.folderAdmin()?folder:null);$('inboundAnalyze').disabled=!folder||['unknown','archive'].includes(folder.purpose);$('inboundAnalyze').textContent=folder?.purpose==='issued'?'Predlagaj cenik iz izdanih računov':'Preglej izbrane datoteke';$('inboundFiles').innerHTML=(folder?.files||[]).map(f=>`<label class="inbound-file"><input type="checkbox" value="${esc(f.id)}" ${supported(f)?'':'disabled'}><span>${esc(f.path||f.name)}<small>${Math.round(f.size/1024)} KB${supported(f)?'':' · samo evidenca imena'}</small></span></label>`).join('')||'<p class="muted">Izberi povezano mapo.</p>';$('inboundFolderNote').textContent=folder?.truncated?'Seznam je omejen na 300 datotek oziroma globino 5 podmap. Dodaj ožjo mapo.':'';}
 
  function refreshPicker(){
   transfer.batches(workspace.batches,batch?.id);
@@ -57,6 +100,7 @@
  }
  function cancelPending(){
   requestId++;
+  pendingBatch?.abort();
   $('inboundPreview').inert=false;
   refreshPicker();
  }
@@ -66,6 +110,7 @@
  }
  async function openBatch(id,rowId){
   const n=++requestId;
+  pendingBatch?.abort();
   try{
    await review.flush();
    if(n!==requestId)return;
@@ -74,7 +119,8 @@
    }
    $('inboundPreview').inert=true;
    transfer.status('Nalagam paket …');
-   const next=await call('/batches/'+encodeURIComponent(id));
+   pendingBatch=new AbortController();
+   const next=await api.fetchJSON('/finance/v5/imports/batches/'+encodeURIComponent(id),{signal:pendingBatch.signal});
    if(n!==requestId)return;
    if(next.id!==id||rowId&&!next.rows.some(r=>r.id===rowId))throw Error('Izbrana vrstica ni več na voljo. Odpri paket iz zgodovine.');
    batch=next;
@@ -85,7 +131,7 @@
    if(rowId)transfer.status('Pred potrditvijo znova preveri podatke v ceniku.');
   }catch(e){
    if(n===requestId){refreshPicker();throw e;}
-  }finally{if(n===requestId)$('inboundPreview').inert=false;}
+  }finally{if(n===requestId){pendingBatch=null;$('inboundPreview').inert=false;}}
  }
  async function present(next){
   ++requestId;
@@ -106,6 +152,22 @@
   await present(next);
  }
  window.HTInbound={
+  activate,
+  reset(){
+   ++workspaceVersion;
+   ++requestId;
+   pendingBatch?.abort();
+   batch=null;
+   workspace={folders:[],batches:[]};
+   folderSearches.clear();
+   pendingFolders.clear();
+   review?.show(null);
+   transfer?.reset();
+   for(const id of ['inboundFolder','inboundFiles','inboundPurposeQuestion','linkedFolderNav','linkedFolderViews','importArchiveList','learningHistory']){
+    const node=$(id);
+    if(node){node.replaceChildren();node.onclick=null;}
+   }
+  },
   get dirty(){return !!review?.dirty;},
   cancelPending,
   async flush(){await leaveBatch();},
@@ -154,7 +216,7 @@
   },
   async load(){
    const version=++workspaceVersion;
-   const loaded=await call('/workspace');
+   const loaded=await call('/workspace?view=navigation');
    if(version!==workspaceVersion)return;
    workspace=loaded;
    const selected=$('inboundFolder').value;

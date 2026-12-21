@@ -122,7 +122,15 @@ module.exports=function installV5(app,c){
   if(material.revision(c.materials(),context().catalog)!==review.revision)throw Error('Zaloga ali cenik se je spremenil. Ponovi pregled.');
   return review;
  }
+ router.get('/catalog/references',(req,res)=>res.set('Cache-Control','private, no-store').json(company?[]:space.referenceReview||[]));
  router.get('/workspace',(req,res)=>{
+  // Finance already has /catalog. Details of a PZI are fetched only on use.
+  if(req.query?.view==='finance'){
+   const {backend,connected}=c.storage.status();
+   return res.set('Cache-Control','private, no-store').json({
+    storage:{backend,connected},pzi:space.pzi.map(({id,name})=>({id,name})),recipes:space.recipes
+   });
+  }
   const {materialReviews,materialReview,materialAudit,materialUndo,...view}=state();
   res.set('Cache-Control','private, no-store').json(view);
  });

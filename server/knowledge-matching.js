@@ -25,12 +25,13 @@ function price(item) {
 }
 // Construct per analysis. Inverted indexes narrow down suggestions but never supply a price.
 function createMatcher(catalog,materials=[],rules=[]){
+  const reader=identity.readScope();
   const inventory=new Map(materials.map(m=>[m.id,m]));
   const unsafeLinks=new Set();
   catalog=catalog.filter(item=>{
     if(item.active===false||item.mappedTo||item.archived||item.archivedAt)return false;
     const stock=item.materialId&&inventory.get(item.materialId);
-    if(stock&&identity.conflictsIn([stock,item]).length){
+    if(stock&&reader.issuesIn([stock,item]).length){
       unsafeLinks.add(stock.id);
       return false;
     }
@@ -41,7 +42,7 @@ function createMatcher(catalog,materials=[],rules=[]){
   const stockNames=new Set(catalog.filter(i=>i.kind==='MATERIAL').map(i=>key(i.name)));
   function put(item) {
     if(!item?.name)return;
-    const desc=identity.describe(item), entry={item,desc};
+    const desc=reader.describe(item), entry={item,desc};
     add(names,key(item.name),entry);
     for(const field of ['sku','model'])if(desc.fields[field])add(codes,field+'|'+desc.fields[field],entry);
     for(const t of new Set(terms(item.name).map(token)))add(words,t,entry,80);
@@ -76,7 +77,7 @@ function createMatcher(catalog,materials=[],rules=[]){
     }
     const matches=(candidates||[]).filter(entry=>{
       const evidence=compare(entry);
-      if(!evidence||!entry.item.uom||identity.conflictsIn([entry.item]).length)return false;
+      if(!evidence||!entry.item.uom||reader.issuesIn([entry.item]).length)return false;
       if(name && key(name)!==key(entry.item.name))return false;
       // An explicit code still has to agree with every supplied selector.
       return !evidence.unverified.some(k=>k!=='kind' && (k!=='unit'||uom) &&

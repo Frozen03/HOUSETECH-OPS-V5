@@ -149,7 +149,11 @@
       root.removeAttribute('aria-busy');
       root.replaceChildren();
       root.classList.toggle('import-review',!!batch);
-      if(!batch)return;
+      if(!batch){
+        active=selected=skipped=failed=edits=visible=null;
+        query=filter='';
+        return;
+      }
       const draft=batch.draft||{};
       const ids=new Set(batch.rows.filter(isOpen).map(r=>r.id));
       selected=new Set((draft.selectedIds||[]).filter(id=>ids.has(id)));

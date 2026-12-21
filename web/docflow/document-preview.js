@@ -1,5 +1,6 @@
 (function(){
   HTSession.watch({preview:true});
+  window.addEventListener('ht-session-end',()=>document.body.replaceChildren(),{once:true});
   const $ = (id) => document.getElementById(id);
   const toNum = (v) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
   const safe = (v, f="") => v == null ? f : String(v);
@@ -32,8 +33,9 @@
     const financeToken = localStorage.getItem('finance_token');
     if(accessToken) headers.Authorization = "Bearer " + accessToken;
     if(financeToken) headers["X-Finance-Token"] = financeToken;
-    const res = await fetch(url, { headers, credentials:"include" });
+    const res = await fetch(url, { headers, credentials:"include",signal:HTSession.signal });
     const data = await res.json().catch(()=>({}));
+    HTSession.signal?.throwIfAborted();
     if(!res.ok) throw new Error(data.error || res.statusText);
     return data;
   }
@@ -120,6 +122,9 @@
     fillItems(data);
   }
   $("printBtn").addEventListener("click", () => window.print());
-  $("reloadBtn").addEventListener("click", () => render().catch(e=>alert(e.message)));
-  render().catch(e => { console.error(e); alert("Napaka pri predogledu: " + e.message); });
+  function report(error){
+    if(!HTSession.signal?.aborted)alert("Predogleda ni mogoče odpreti. "+error.message);
+  }
+  $("reloadBtn").addEventListener("click", () => render().catch(report));
+  render().catch(report);
 })();

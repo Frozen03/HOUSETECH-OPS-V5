@@ -91,14 +91,30 @@ module.exports=function(app,c){
   res.set('X-Content-Type-Options','nosniff').attachment(kind+'.'+format).send(bytes);
  }));
  router.get('/workspace',(req,res)=>{
-  const batches=space.batches.filter(b=>!sales.purchaseBatch(b)).map(b=>{
+  const menu=req.query.view==='navigation';
+  const batches=[];
+  for(const b of space.batches){
+   if(sales.purchaseBatch(b))continue;
+   let remaining=0,rejected=0;
+   for(const r of b.rows){
+    if(r.rejected)rejected++;
+    else if(!r.applied&&(!r.duplicate||b.purpose==='issued-documents'))remaining++;
+   }
+   if(menu&&!remaining)continue;
    const draft=(b.drafts||[]).find(d=>d.by===req.user.email);
-   const remaining=b.rows.filter(r=>!r.applied&&!r.rejected&&(!r.duplicate||b.purpose==='issued-documents')).length;
-   return {id:b.id,purpose:b.purpose,sourceType:b.sourceType,materialsOnly:!!b.materialsOnly,sourceFile:b.sourceFile||b.rows[0]?.sourceFile,
-    hasDraft:hasDraft(draft),draftAt:draft?.at,rejected:b.rows.filter(r=>r.rejected).length,createdAt:b.createdAt,
-    count:b.rows.length,remaining,by:b.by,errors:b.errors?.length||0};
-  });
-  res.json({folders:space.folders,batches});
+   batches.push({id:b.id,purpose:b.purpose,sourceType:b.sourceType,materialsOnly:!!b.materialsOnly,sourceFile:b.sourceFile||b.rows[0]?.sourceFile,
+    hasDraft:hasDraft(draft),draftAt:draft?.at,rejected,createdAt:b.createdAt,
+    count:b.rows.length,remaining,by:b.by,errors:b.errors?.length||0});
+  }
+  const folders=menu?space.folders.map(({id,name,purpose,question,outputTypes,truncated})=>
+   ({id,name,purpose,question,outputTypes,truncated})):space.folders;
+  res.set('Cache-Control','private, no-store').json({folders,batches});
+ });
+ router.get('/folders/:id/files',(req,res)=>{
+  const folder=space.folders.find(f=>f.id===req.params.id);
+  if(!folder)return res.status(404).json({error:'Mapa ni več na voljo. Osveži seznam map.'});
+  const files=(folder.files||[]).map(({id,name,path,size,webUrl})=>({id,name,path,size,webUrl}));
+  res.set('Cache-Control','private, no-store').json({files,truncated:!!folder.truncated});
  });
  router.get('/archive',(req,res)=>res.json(space.archive.map(({uploadedOriginal,importHash,...r})=>r)));
  function original(res,row,paths){

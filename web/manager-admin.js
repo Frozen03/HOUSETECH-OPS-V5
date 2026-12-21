@@ -3,22 +3,32 @@ let usersDir={},projects=[],managerUser=null;
 function isOwnerOrCeo(){return !!managerUser&&(managerUser.roles||[]).some(r=>r==='Owner'||r==='CEO');}
 function toast(message,error=false){const n=document.getElementById('notice');n.textContent=message;n.classList.toggle('error',error);}
 async function fetchJSON(url,{method='GET',body,finance=true,signal}={}){
+  const session=window.HTSession?.signal;
+  if(session)signal=signal?AbortSignal.any([signal,session]):session;
   const headers={};
   const jwt=localStorage.getItem('jwt'),fin=localStorage.getItem('finance_token');
   if(jwt)headers.Authorization='Bearer '+jwt;
   if(finance&&fin)headers['X-Finance-Token']=fin;
   if(body!==undefined)headers['Content-Type']='application/json';
   const r=method==='GET'&&url==='/auth/2fa/status'
-    ? await HTSession.read(url,headers)
+    ? await HTSession.read(url,headers,signal)
     : await fetch(url,{method,headers,credentials:'include',cache:'no-store',signal,
         body:body===undefined?undefined:JSON.stringify(body)});
   const result=await r.json().catch(()=>({}));
+  signal?.throwIfAborted();
   if(!r.ok)throw Object.assign(new Error(result.error||result.message||'Napaka ('+r.status+')'),{status:r.status,data:result});
   return result;
 }
 // Share reads only while they are pending. A write invalidates an earlier directory read.
 const adminReads=new Map();
 let adminRevision=0;
+function clearManagerSession(){
+  ++adminRevision;
+  adminReads.clear();
+  usersDir={};
+  projects=[];
+  managerUser=null;
+}
 function adminRead(path){
   if(adminReads.has(path))return adminReads.get(path);
   const request=fetchJSON(path).finally(()=>{

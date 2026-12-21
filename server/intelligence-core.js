@@ -48,10 +48,7 @@ function importReview(batch){
 function createEngine(adapters={}){
  // Injectable adapters are for local testing, not supplied by HTTP clients.
  const plan=adapters.plan||((input,catalog,materials,rules,ctx)=>require('./planned-quote').prepare(input,catalog,materials,rules,ctx.lookup));
- const material=adapters.material||((materials,catalog)=>{
-  const review=require('./material-review');
-  return {revision:review.revision(materials,catalog),proposals:review.proposals(review.exactGroups(materials,catalog),materials,catalog),possibleMatches:review.possibleMatches(materials,catalog)};
- });
+ const material=adapters.material||((materials,catalog)=>require('./material-review').analyze(materials,catalog));
  const catalog=adapters.catalog||((rows,existing)=>require('./v5-documents').catalogProposal(rows,existing));
  const journal=adapters.journal||((jobs,existing,ctx)=>jobs.flatMap(j=>require('./v5-core').workFromJournal(j,existing,ctx)));
  const quote=adapters.quote||((input,existing,recipes,ctx)=>{
