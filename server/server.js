@@ -119,7 +119,23 @@ const P = {
 fs.mkdirSync(P.workplans,   { recursive: true });
 fs.mkdirSync(P.projUploads, { recursive: true });
 
-function readJSON(file, fallback) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } }
+function readJSON(file, fallback) {
+  let raw;
+  try { raw=fs.readFileSync(file, 'utf8'); }
+  catch(error) {
+    if(error.code==='ENOENT')return fallback;
+    throw new Error('Zbirke '+path.basename(file)+' ni mogoče prebrati. Preveri dostop do shrambe.',{cause:error});
+  }
+  // Never turn a truncated file into an empty collection that the next write could replace.
+  try {
+    const data=JSON.parse(raw.replace(/^\uFEFF/,''));
+    if(fallback!==null&&(!data||typeof data!=='object'||Array.isArray(data)!==Array.isArray(fallback)))
+      throw new Error('Neveljavna oblika zbirke.');
+    return data;
+  } catch {
+    throw new Error('Neveljavna zbirka '+path.basename(file)+'. Preveri datoteko in zadnjo veljavno kopijo.');
+  }
+}
 const importTx=require('./import-transaction');
 if(durable.status().backend==='local-json')importTx.recover(DATA_DIR);
 let inboundWrites=null;
@@ -271,7 +287,7 @@ function hasManagerRole(user) {
 }
 function hasAccountantRole(user){
   const roles = user?.roles || [];
-  return roles.includes("racunovodja");
+  return roles.includes("racunovodja")||roles.includes("računovodja");
 }
 function canAccessLockedProject(user, projectId){
   return !!(projectId && (hasManagerRole(user) || hasAccountantRole(user)) && teamAccess.project(user, projectId));
@@ -1448,7 +1464,8 @@ app.post("/materials/out", authRequired, materialMove, (req, res) => {
 });
 
 
-app.get('/materials/:id/nfc',authRequired,requireRole(['Owner','CEO','vodja']),(req,res)=>{
+// Preparing a new label is a separate permission from scanning one in the field.
+app.get('/materials/:id/nfc',authRequired,requireRole(['Owner','CEO']),(req,res)=>{
   const material=findMaterialById(req.params.id);if(!material)return res.status(404).json({error:'Material ni najden.'});
   const origin=normalizedOrigin(process.env.PUBLIC_URL||process.env.RENDER_EXTERNAL_URL||req.protocol+'://'+req.get('host'));
   if(!origin||(PRODUCTION&&!origin.startsWith('https://')))return res.status(400).json({error:'Za NFC nastavi PUBLIC_URL na javni HTTPS naslov aplikacije.'});

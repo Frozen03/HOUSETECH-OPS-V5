@@ -10,7 +10,7 @@ function pdfBody(d,sign,eur){
   const body=[], items=d.items||[];
   let title='', bucket=[], started=false, zap=0;
   const flush=()=>{
-    if(title) body.push([{content:title, colSpan:7, styles:{fontStyle:'bold', fillColor:[238,243,248], textColor:[15,23,42]}}]);
+    if(title) body.push([{content:title, colSpan:7, styles:{fontStyle:'normal', fillColor:[238,243,248], textColor:[15,23,42]}}]);
     bucket.forEach(i=>{
       zap+=1;
       const titleText=i.name||i.desc||i.title||'';
@@ -29,7 +29,7 @@ function pdfBody(d,sign,eur){
   flush();
   return body;
 }
-function legacyDocumentPdf(d,font,logo){const sign=d.type==='credit'?-1:1;const s=d.settingsSnapshot||{},doc=new jsPDF({unit:'mm',format:'a4',compress:true});doc.addFileToVFS('DejaVuSans.ttf',font);doc.addFont('DejaVuSans.ttf','Report','normal');doc.setFont('Report');const eur=n=>new Intl.NumberFormat('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0)+' EUR';doc.setTextColor(36,63,100);doc.setFontSize(23);doc.text('HOUSETECH',12,19);doc.setTextColor(30);doc.setFontSize(9);doc.setFontSize(8);doc.text(['Dobrodošli v prihodnosti,','Dobrodošli v HOUSETECH'],12,25);if(logo)doc.addImage(logo,'PNG',84,12,21,21);doc.setFontSize(9);doc.text([s.companyName||'HOUSETECH',s.address||'',s.post||'',s.companyVat||'',s.email||''].filter(Boolean),12,37);doc.setTextColor(110);doc.setFontSize(20);doc.text(labels[d.type]||'DOKUMENT',198,19,{align:'right'});doc.setFontSize(11);doc.text(d.no||'',198,27,{align:'right'});doc.setTextColor(25);doc.setFontSize(10);doc.text(doc.splitTextToSize([d.customer?.name,d.customer?.address,d.customer?.post,d.customer?.vatId].filter(Boolean).join('\n'),105),12,63);doc.setFontSize(9);doc.text(['Datum: '+(d.date||''),'Zapadlost: '+(d.dueDate||''),'TRR: '+(s.iban||''),'Projekt: '+(d.project||'')],198,63,{align:'right'});
+function legacyDocumentPdf(d,font,logo){const sign=d.type==='credit'?-1:1;const s=d.settingsSnapshot||{},doc=new jsPDF({unit:'mm',format:'a4',compress:true});loadReportFont(doc,font);const eur=n=>new Intl.NumberFormat('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0)+' EUR';doc.setTextColor(36,63,100);doc.setFontSize(23);doc.text('HOUSETECH',12,19);doc.setTextColor(30);doc.setFontSize(9);doc.setFontSize(8);doc.text(['Dobrodošli v prihodnosti,','Dobrodošli v HOUSETECH'],12,25);if(logo)doc.addImage(logo,'PNG',84,12,21,21);doc.setFontSize(9);doc.text([s.companyName||'HOUSETECH',s.address||'',s.post||'',s.companyVat||'',s.email||''].filter(Boolean),12,37);doc.setTextColor(110);doc.setFontSize(20);doc.text(labels[d.type]||'DOKUMENT',198,19,{align:'right'});doc.setFontSize(11);doc.text(d.no||'',198,27,{align:'right'});doc.setTextColor(25);doc.setFontSize(10);doc.text(doc.splitTextToSize([d.customer?.name,d.customer?.address,d.customer?.post,d.customer?.vatId].filter(Boolean).join('\n'),105),12,63);doc.setFontSize(9);doc.text(['Datum: '+(d.date||''),'Zapadlost: '+(d.dueDate||''),'TRR: '+(s.iban||''),'Projekt: '+(d.project||'')],198,63,{align:'right'});
  autoTable(doc,{startY:98,margin:{top:18,bottom:22,left:12,right:12},head:[['Opis','Količina','EM','Cena/enoto','Popust','DDV','Vrednost']],body:pdfBody(d,sign,eur),styles:{font:'Report',fontStyle:'normal',fontSize:8,overflow:'linebreak'},headStyles:{fillColor:[36,63,100],fontStyle:'normal'},columnStyles:{0:{cellWidth:70}},rowPageBreak:'avoid'});
  let y=doc.lastAutoTable.finalY+10;if(y>245){doc.addPage();y=20;}doc.setFontSize(10);doc.text(['Osnova: '+eur(sign*Number(d.totals?.net)),'DDV: '+eur(sign*Number(d.totals?.vat)),'SKUPAJ: '+eur(sign*Number(d.totals?.gross))],198,y,{align:'right'});y+=22;const notes=[d.ddvClause,d.notes,s.note].filter(Boolean).join('\n');if(notes){const lines=doc.splitTextToSize(notes,185);for(const line of lines){if(y>275){doc.addPage();y=20;}doc.setFontSize(8);doc.text(line,12,y);y+=4;}}for(let n=1;n<=doc.getNumberOfPages();n++){doc.setPage(n);doc.setFontSize(8);doc.setTextColor(110);doc.text((s.email||'')+' | '+(s.footer||'Hvala za sodelovanje.'),12,287);doc.text(n+' / '+doc.getNumberOfPages(),198,287,{align:'right'});}return doc;
 }
@@ -104,11 +104,24 @@ function paymentReference(record){
   if(explicit) return upnQr.isValidReference(explicit)?explicit:'';
   return upnQr.si00Reference(record);
 }
+let bundledFont;
+function loadReportFont(doc, data){
+  // The bundled family has only one face. An unregistered style silently
+  // switches jsPDF to Times, which cannot encode all Slovenian characters.
+  if(!data){
+    bundledFont??=fs.readFileSync(path.join(__dirname,'../web/vendor/fonts/DejaVuSans.ttf')).toString('base64');
+    data=bundledFont;
+  }
+  doc.addFileToVFS('DejaVuSans.ttf',data);
+  doc.addFont('DejaVuSans.ttf','Report','normal');
+  doc.setFont('Report','normal');
+  return 'Report';
+}
 function useClassicFont(doc, name, style){
-  try{doc.setFont(name, style);}catch(e){try{doc.setFont(name,'normal');}catch(err){}}
+  doc.setFont(name, name==='Report'?'normal':style);
 }
 function loadClassicFont(doc, fallback){
-  if(!classicFontCache){
+  if(classicFontCache===null){
     const dir='/usr/share/fonts/truetype/liberation/';
     const files={normal:'LiberationSans-Regular.ttf',bold:'LiberationSans-Bold.ttf',italic:'LiberationSans-Italic.ttf',bolditalic:'LiberationSans-BoldItalic.ttf'};
     const loaded={};
@@ -128,8 +141,7 @@ function loadClassicFont(doc, fallback){
     doc.setFont('Classic','normal');
     return 'Classic';
   }
-  if(fallback){doc.addFileToVFS('DejaVuSans.ttf', fallback);doc.addFont('DejaVuSans.ttf','Report','normal');doc.setFont('Report','normal');}
-  return 'Report';
+  return loadReportFont(doc,fallback);
 }
 function imagePixels(data, mime){
   const buf=Buffer.from(data,'base64');
@@ -375,7 +387,7 @@ async function classicDocumentPdf(record, fallbackFont){
       if(data.section==='head'){data.cell.styles.fillColor=[255,255,255];return;}
       if(data.section!=='body') return;
       const span=data.cell.colSpan||1;
-      if(span>1||data.row.raw?.[0]?.colSpan>1){data.cell.styles.fillColor=sectionColor;data.cell.styles.fontStyle='bold';data.cell.styles.halign=data.column.index===6?'right':'left';data.cell.styles.textColor=[0,0,0];return;}
+      if(span>1||data.row.raw?.[0]?.colSpan>1){data.cell.styles.fillColor=sectionColor;data.cell.styles.fontStyle=fontName==='Report'?'normal':'bold';data.cell.styles.halign=data.column.index===6?'right':'left';data.cell.styles.textColor=[0,0,0];return;}
       const zebra=data.row.index%2===0;
       data.cell.styles.fillColor=(zebra||data.column.index===6)?grey:[255,255,255];
     },

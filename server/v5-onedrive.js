@@ -19,7 +19,10 @@ function safeUploadPath(raw, uploadsRoot){
  if(uploadsRoot){
   const root=path.resolve(uploadsRoot),local=path.resolve(root,relative);
   const fromRoot=path.relative(root,local);
-  if(!fromRoot||fromRoot.startsWith('..')||path.isAbsolute(fromRoot)||fromRoot.includes('\0')||fromRoot.includes('\\'))return null;
+  // Input is a URL and may never contain a backslash. path.relative returns
+  // native separators even for a normal nested download on Windows.
+  if(!fromRoot||fromRoot.startsWith('..')||path.isAbsolute(fromRoot)||fromRoot.includes('\0'))return null;
+  if(fromRoot.split(path.sep).join('/')!==relative||relative.includes(':'))return null;
  }
  return '/'+relative;
 }

@@ -1832,13 +1832,14 @@ let usersDir = {}; let projects = [];
 let materialsCatalog = {}; let materials = [];
 
 const isOwner = () => (me?.roles||[]).includes('Owner');
-const isAccountant = () => (me?.roles||[]).includes('racunovodja');
+const isAccountant = () => (me?.roles||[]).some(r=>r==='racunovodja'||r==='računovodja');
 const canInventory = () => !isTvKioskUser(me)&&!(me?.roles||[]).some(r=>['racunovodja','računovodja','sp','s.p.'].includes(r))&&(me?.roles||[]).some(r=>['Owner','CEO','vodja','Admin','admin','zaposlen','student','študent'].includes(r));
 const canApproveLeaves = () => isOwnerOrCeo()||!!me?.canApproveLeaves;
 const isOwnerOrCeo = () => (me?.roles||[]).some(r => r==='Owner' || r==='CEO');
 const isOwnerCeoVodja = () => isOwnerOrCeo()||!!me?.canLeadTeam;
 const isEmployeeOrStudent = () => (me?.roles||[]).some(r => r==='zaposlen' || r==='študent' || r==='student' || r==='sp' || r==='s.p.' || (r==='vodja'&&!me?.canLeadTeam));
-const canViewMaterial = () => !!me && !(me?.roles||[]).includes('racunovodja'); // računovodja ne vidi Material taba
+const accountingOnly = () => isAccountant()&&!canAddRemoveMaterial();
+const canViewMaterial = () => !!me && !isTvKioskUser(me) && !accountingOnly();
 const canAddRemoveMaterial = () => (me?.roles||[]).some(r=>['Owner','CEO','Admin','admin','vodja','zaposlen','sp','s.p.','student','študent'].includes(r));
 const canEditMaterial = () => (me?.roles||[]).some(r=>['Owner','CEO','vodja'].includes(r));
 
@@ -2050,10 +2051,11 @@ function storeLocalPendingNfcMaterialId(materialId){
   localStorage.setItem('pendingNfcMaterialIds', JSON.stringify(ids));
 }
 
-async function processLocalPendingNfcScans(){
+async function processLocalPendingNfcScans(scannedId){
   const ids = getLocalPendingNfcIds();
-  if(!ids.length || !accessToken) return;
-  for(const materialId of ids){
+  if(!ids.length || (!accessToken&&!sessionViaCookie) || !canAddRemoveMaterial())return;
+  for(const materialId of new Set(ids)){
+    if(materialId===scannedId)continue;
     await fetchJSON('/materials/nfc/scan', { method:'POST', body:{ materialId } });
   }
   localStorage.removeItem('pendingNfcMaterialIds');
@@ -2062,21 +2064,25 @@ async function processLocalPendingNfcScans(){
 async function processNfcDeepLink(){
   const materialId = getNfcMaterialIdFromPath();
   if(!materialId) return false;
-  if(!accessToken || !me){
+  if((!accessToken&&!sessionViaCookie)||!me){
     storeLocalPendingNfcMaterialId(materialId);
     toast('NFC material je shranjen. Najprej se prijavi.', true);
     showLoggedOut();
     return true;
   }
+  if(!canAddRemoveMaterial()){
+    toast('Ta račun nima pravice do prevzema materiala.',true);
+    return false;
+  }
   await fetchJSON('/materials/nfc/scan', { method:'POST', body:{ materialId } });
   history.replaceState({}, '', '/index.html');
-  return true;
+  return materialId;
 }
 
 async function afterLoginStartup(){
   if(isTvKioskUser(me)) return;
-  await processNfcDeepLink();
-  await processLocalPendingNfcScans();
+  const scannedId=await processNfcDeepLink();
+  await processLocalPendingNfcScans(scannedId);
   await showNfcPendingModalIfAny();
 }
 
@@ -2084,7 +2090,7 @@ async function afterLoginStartup(){
 function canConfirmNfcOverStock(){ return isOwnerCeoVodja(); }
 
 async function showNfcPendingModalIfAny(){
-  if(!accessToken || isAccountant()) return;
+  if((!accessToken&&!sessionViaCookie)||!canAddRemoveMaterial())return;
   let pending = [];
   try { pending = await fetchJSON('/materials/nfc/pending'); } catch(e) { return; }
   renderNfcPendingModal(Array.isArray(pending) ? pending : []);
@@ -2173,7 +2179,7 @@ async function copyText(text){
 }
 
 let nfcWriteTarget=null,nfcWriteAbort=null,nfcPrepareVersion=0;
-const canWriteMaterialNfc=()=> (me?.roles||[]).some(r=>['Owner','CEO','vodja'].includes(r));
+const canWriteMaterialNfc=()=> (me?.roles||[]).some(r=>['Owner','CEO'].includes(r));
 async function openMaterialNfc(materialId){
   if(!canWriteMaterialNfc())return;
   closeMaterialNfc();const version=++nfcPrepareVersion;
@@ -2484,7 +2490,7 @@ function applyRoleUI(){
   const isVodja = roles.includes('vodja')&&!!me?.canLeadTeam;
   const isMgr   = isOwner || isCEO || isVodja;
   const isEmp   = isEmployeeOrStudent();
-  const isAcc   = roles.includes('racunovodja');
+  const isAcc   = isAccountant();
   const isStudent = (me?.roles||[]).some(r=>/^(študent|student|sp|s\.p\.)$/i.test(r));
   document.getElementById('btnLeave').classList.toggle('hidden', isStudent);
   document.getElementById('btnSick').classList.toggle('hidden', isStudent);
@@ -2524,8 +2530,7 @@ function applyRoleUI(){
     btnJrn.classList.toggle('hidden', !(isMgr || isAcc));
   } 
   if (btnFinance){
-    // Finance naj bo viden Owner/CEO + racunovodja
-    btnFinance.classList.toggle('hidden', !(isOwner || isCEO || isAcc));
+    btnFinance.classList.toggle('hidden', !(isOwner || isCEO || isAcc || roles.includes('finance')));
   }
 
   // Material: vidno za vse prijavljene (ista baza za vse)
@@ -2553,14 +2558,13 @@ function applyRoleUI(){
   const btnProjects = document.getElementById('tabBtnProjects');
   const btnTodo2 = document.getElementById('tabBtnTodo');
 
-  if (isAcc){
+  if (btnJobs)btnJobs.classList.toggle('hidden',accountingOnly());
+  if (accountingOnly()){
     // Računovodja: vidi Evidenco ur + Dnevnike + Poročila + Finance
-    if (btnJobs)     btnJobs.classList.add('hidden');     // ne more dodajati dnevnika del
     if (btnProjects) btnProjects.classList.add('hidden'); // operativni projekti tab skrijemo
     if (btnPlan)     btnPlan.classList.add('hidden');     // plan skrijemo
     if (btnTodo2)    btnTodo2.classList.remove('hidden'); // računovodja naj vidi ToDo
     if (btnLeaves)   btnLeaves.classList.add('hidden');   // dopusti skrijemo
-    if (btnAdmin)    btnAdmin.classList.add('hidden');    // admin skrijemo
   }
 
   // Ko je izbran Plan: pokaži pravi pod-pogled
@@ -2973,7 +2977,7 @@ function showAppAfterLogin(){
   renderMyHoursInit();
 
   // Računovodji skrijemo "Današnji plan" in "To-Do objekta" kartici v authCardu
-  const isAcc = isAccountant();
+  const isAcc = accountingOnly();
   document.getElementById('todayPlanCard')?.classList.toggle('hidden', isAcc);
   document.getElementById('todayMaterialCard')?.classList.toggle('hidden', isAcc);
   document.getElementById('todoObjectCard')?.classList.toggle('hidden', isAcc);
