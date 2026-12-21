@@ -110,6 +110,7 @@ const P = {
   materialNfcPending: path.join(DATA_DIR, "material_nfc_pending.json"),
   presence:   path.join(DATA_DIR, "presence.json"),
   jobs:       path.join(DATA_DIR, "jobs.json"),
+  journalReceipts:path.join(DATA_DIR,"journal-receipts.json"),
   workplans:  path.join(DATA_DIR, "workplans"),
   todos:      path.join(DATA_DIR, "todos.json"),
   projUploads:path.join(DATA_DIR, "uploads", "projects"),
@@ -163,6 +164,7 @@ let presence  = readJSON(P.presence, []);
 // Deployment inspection proposes changes; startup never rewrites journals.
 const journalParsed=fs.existsSync(P.jobs)?require('./journal-migration').parseJobs(fs.readFileSync(P.jobs,'utf8')):{jobs:[],recovered:false};
 let jobs=journalParsed.jobs;
+let journalReceipts=readJSON(P.journalReceipts,{});
 let journalReminders;
 let leaves    = readJSON(P.leaves, []);
 let holidays  = readJSON(P.holidays, []);
@@ -429,15 +431,16 @@ function applyQtyDelta(material, delta, meta){
   return material;
 }
 
-function matsToMap(arr){
+function matsToMap(arr,resolve){
   const out = new Map();
   (arr || []).forEach(m => {
     if (m?.ownership === 'own') return;
     const name = normName(m?.name);
     if (!name) return;
     const uom = String(m?.uom || "kos").trim() || "kos";
-    const canonical=typeof findMaterialByName==='function'?findMaterialByName(name):null;
-    const key = `${normNameKey(canonical?.name||name)}|${canonical?.uom||uom}`;
+    const id=resolve?.(m);
+    const canonical=!id&&typeof findMaterialByName==='function'?findMaterialByName(name):null;
+    const key = id ? 'id|'+id : `${normNameKey(canonical?.name||name)}|${canonical?.uom||uom}`;
     const qty = toNum(m?.qty);
     out.set(key, (out.get(key) || 0) + qty);
   });
@@ -446,8 +449,9 @@ function matsToMap(arr){
 
 // avtomatsko odĹˇtevanje iz dnevnikov: ob POST/PUT/DELETE /jobs
 function applyJobMaterialsDelta(oldMats, newMats, byEmail, source){
-  const oldMap = matsToMap(oldMats);
-  const newMap = matsToMap(newMats);
+  const resolve=journalDuplicates.resolver(materials,centralCatalog);
+  const oldMap = matsToMap(oldMats,resolve);
+  const newMap = matsToMap(newMats,resolve);
   const keys = new Set([...oldMap.keys(), ...newMap.keys()]);
 
   for (const key of keys){
@@ -459,7 +463,7 @@ function applyJobMaterialsDelta(oldMats, newMats, byEmail, source){
 
     // najdi material po imenu (ignoriraj uom pri matchu), in poskrbi, da obstaja
     const name = (newMats || oldMats || []).find(x => normNameKey(x?.name) === nameKey)?.name || nameKey;
-    const mat = upsertMaterialCore({ name, uom });
+    const mat = (nameKey==='id'&&findMaterialById(key.slice(3)))||upsertMaterialCore({ name, uom });
     // poraba => zaloga minus
     applyQtyDelta(mat, -deltaUsed, {
       type: "auto",
@@ -1690,10 +1694,10 @@ function computePresenceHours(records){
 }
 
 function visibleDuplicateConflicts(req,conflicts){
-  if(!teamPolicy.leaderRole(req.user))return conflicts;
-  return conflicts.map(c=>({...c,matches:c.matches.map(match=>{
-    const row=jobs.find(j=>j.id===match.jobId);
-    return row&&teamAccess.journal(req.user,row)?match:{employee:'Drug sodelavec',name:match.name,qty:match.qty,uom:match.uom,date:match.date};
+  return conflicts.map(c=>({...c,matches:c.matches.map(({jobId,sourceKey,...match})=>{
+    const row=jobs.find(j=>j.id===jobId);
+    if(row&&hasManagerRole(req.user)&&teamAccess.journal(req.user,row))return {...match,jobId};
+    return {...match,employee:'Drug sodelavec'};
   })}));
 }
 
@@ -2675,9 +2679,49 @@ function isProjectLocked(projectId){
   return !!(p && p.locked);
 }
 
-function companyJournalPrice(m){
-  const hit=findMaterialById(m.id)||findMaterialByName(m.name);
-  return hit?catalogMaterial(hit).price:0;
+const journalWrite=require('./journal-write');
+function replayJournal(res,req,receipt){
+  const found=receipt&&journalReceipts[receipt.key];
+  if(!found)return false;
+  const row=jobs.find(j=>j.id===found.id);
+  if(!row||found.payload!==receipt.payload){
+    res.status(409).json({error:'Zahteva je bila že shranjena. Osveži dnevnike in preveri spremembe.'});
+  }else if((row.email!==req.user.email&&!hasManagerRole(req.user))||
+    (isProjectLocked(row.projectId)&&!canAccessLockedProject(req.user,row.projectId))){
+    res.status(403).json({error:'Ni dovoljenja za ogled dnevnika.'});
+  }else res.status(200).json(row);
+  return true;
+}
+
+// Stage all writes synchronously. A failed inventory change must also cancel
+// the corresponding journal entry and leave the request key available.
+function commitJournal(next,prev,actor,receipt){
+  const row=next||prev;
+  const before={jobs,materials,materialTx,journalReceipts};
+  if(inboundWrites)throw Error('Zapis že poteka.');
+  inboundWrites=new Map();
+  try{
+    if(next!==prev){
+      jobs=prev?(next?jobs.map(j=>j.id===prev.id?next:j):jobs.filter(j=>j.id!==prev.id)):[...jobs,next];
+      saveJobs();
+      if(prev?.materials?.length||next?.materials?.length){
+        materials=materials.map(m=>({...m}));
+        materialTx=materialTx.slice();
+        upsertMaterialsFromLogs(next?.materials);
+        applyJobMaterialsDelta(prev?.materials||[],next?.materials||[],actor,{
+          jobId:row.id,projectId:row.projectId,action:!next?'delete':prev?'update':'create'
+        });
+      }
+    }
+    if(receipt){
+      journalReceipts={...journalReceipts,[receipt.key]:{payload:receipt.payload,id:row.id}};
+      writeJSON(P.journalReceipts,journalReceipts);
+    }
+    importTx.commit(DATA_DIR,inboundWrites,durable.recordGroup);
+  }catch(error){
+    ({jobs,materials,materialTx,journalReceipts}=before);
+    throw error;
+  }finally{inboundWrites=null;}
 }
 function upsertMaterialsFromLogs(mats){
   if (!Array.isArray(mats)) return;
@@ -2687,7 +2731,7 @@ function upsertMaterialsFromLogs(mats){
     const name = String(m?.name||"").trim();
     if (!name) return;
     const uom  = String(m?.uom||"kos").trim() || "kos";
-    const hit = findMaterialById(m.id)||findMaterialByName(name);
+    const hit = findMaterialById(m.materialId||m.id)||findMaterialByName(name);
     if (!hit){
       materials.push(ensureMaterialShape({ id: crypto.randomUUID(), name, uom, qty:0 }));
       changed = true;
@@ -2724,7 +2768,7 @@ app.post("/jobs", authRequired, (req, res) => {
   // NOTE: dateISO omogoÄŤa vnos za pretekli datum (YYYY-MM-DD)
   thumbnails.stripClientThumbs(req.body);
   let fields;
-  try { fields = journalFields(prepareJournalMaterials(req.body || {}, {email:req.user.email,canUseOwn:contractor(req.user),companyPrice:companyJournalPrice}), projects); }
+  try { fields = journalFields(prepareJournalMaterials(req.body || {}, {email:req.user.email,canUseOwn:contractor(req.user),companyLine:journalWrite.companyLine(materials,centralCatalog,catalogMaterial)}), projects); }
   catch(e){ return res.status(400).json({error:e.message}); }
   const { projectId, hours, photos: photosBody, timeFrom, timeTo } = req.body || {};
   const { objectId, activity } = fields;
@@ -2737,13 +2781,16 @@ app.post("/jobs", authRequired, (req, res) => {
 
   const email = req.user.email;
   const employee = users[email]?.name || email;
+  const receipt=journalWrite.receipt(req);
+  if(replayJournal(res,req,receipt))return;
 
   // omogoÄŤi vnos za pretekli datum (YYYY-MM-DD). ÄŚe ni podan, uporabimo Date.now().
   let tsVal = Date.now();
   const dateISO = (req.body && typeof req.body.dateISO === "string") ? req.body.dateISO.trim() : "";
   if(dateISO){if(!validDate(dateISO))return res.status(400).json({error:'Neveljaven datum dnevnika.'});tsVal=workTimestamp(dateISO);}
 
-  const duplicateReview=journalDuplicates.review({fields,projectId,email,jobs,decisions:req.body.materialDuplicateDecisions});
+  const slot={dateISO:dateISO||journalDay({ts:tsVal}),ts:tsVal,timeFrom:String(timeFrom||'').trim(),timeTo:String(timeTo||'').trim()};
+  const duplicateReview=journalDuplicates.review({fields,projectId,email,jobs,slot,materials,catalog:centralCatalog,actor:email,decisions:req.body.materialDuplicateDecisions});
   if(duplicateReview.conflicts.length)return res.status(409).json({error:'Drug sodelavec je za ta objekt že vpisal enak ali podoben material. Preveri porabo.',code:'JOURNAL_MATERIAL_REVIEW_REQUIRED',conflicts:visibleDuplicateConflicts(req,duplicateReview.conflicts)});
   fields=duplicateReview.fields;
   const mats=fields.materials;
@@ -2760,10 +2807,9 @@ app.post("/jobs", authRequired, (req, res) => {
     objectId: String(objectId || ""),
     activity: String(activity).trim(),
     hours: Number(hours || 0),
-    timeFrom: String(timeFrom || ""),
-    timeTo: String(timeTo || ""),
-    serviceCatalogId:service?.id||'',serviceName:service?.name||'',serviceRate:Number.isFinite(Number(service?.activePrice))?Number(service.activePrice):null,serviceVat:service?.vat??22,
-    materials: Array.isArray(mats) ? mats.map(m=>{if(m.ownership==='own')return m;const hit=materials.find(x=>x.id===m.id||x.name===m.name);const listed=m.price??(hit?catalogMaterial(hit).price:undefined);return {...m,price:Number.isFinite(Number(listed))?Number(listed):null};}) : [],
+    timeFrom:slot.timeFrom,timeTo:slot.timeTo,
+    serviceCatalogId:service?.id||'',serviceName:service?.name||'',serviceRate:service?.activePrice!=null&&Number.isFinite(Number(service.activePrice))?Number(service.activePrice):null,serviceVat:service?.vat??22,
+    materials:mats,
     photos,
     email,
     employee,
@@ -2774,21 +2820,14 @@ app.post("/jobs", authRequired, (req, res) => {
   const protectedIds=new Set([...finDocs,...workSettlements].flatMap(d=>d.sourceJobIds||[]));
   const grouping=journalGrouping.planAppend(item,jobs,projects,protectedIds);
   if(grouping.action==='conflict')return res.status(409).json({error:grouping.error,code:'JOURNAL_INTERVAL_EXISTS',jobIds:grouping.ids});
-  if(grouping.action==='unchanged')return res.status(200).json(grouping.job);
   const savedItem=grouping.job;
-  if(grouping.action==='append')jobs[jobs.findIndex(j=>j.id===savedItem.id)]=savedItem;
-  else jobs.push(savedItem);
-  saveJobs();
-  upsertMaterialsFromLogs(savedItem.materials);
-
-  // samodejno odĹˇtej zalogo na podlagi materialov v dnevniku
-  try {
-    applyJobMaterialsDelta(grouping.previous?.materials||[], savedItem.materials, email, { jobId: savedItem.id, projectId: savedItem.projectId });
-  } catch (e) {
-    console.error("applyJobMaterialsDelta POST", e);
+  try{
+    commitJournal(savedItem,grouping.action==='unchanged'?savedItem:grouping.previous,email,receipt);
+  }catch(e){
+    console.error('POST /jobs',e);
+    return res.status(500).json({error:'Dnevnik in zaloga nista bila shranjena. Poskusi znova.'});
   }
-
-  res.status(grouping.action==='append'?200:201).json(savedItem);
+  res.status(grouping.action==='create'?201:200).json(savedItem);
 });
 
 app.get("/jobs", authRequired, (req, res) => {
@@ -2830,7 +2869,8 @@ app.put("/jobs/:id", authRequired, (req, res) => {
     const idx = jobs.findIndex(j => j.id === id);
     if (idx === -1) return res.status(404).json({ error: "Dnevnik ne obstaja" });
 
-    const j = jobs[idx];
+    const baseline=jobs[idx];
+    const j={...baseline};
     const admin = hasManagerRole(req.user);
     const owner = j.email === req.user.email;
     if (!admin && !owner) return res.status(403).json({ error: "Ni dovoljenja" });
@@ -2843,17 +2883,19 @@ app.put("/jobs/:id", authRequired, (req, res) => {
       const unlocked=projects.some(p=>p.id===nextId&&p.locked!==true);
       if(!teamAccess.project(req.user,nextId)&&!(owner&&unlocked))return res.status(403).json({error:'Projekt ni dodeljen tvoji ekipi.'});
     }
+    const receipt=journalWrite.receipt(req);
+    if(replayJournal(res,req,receipt))return;
+    if(hours!==undefined&&(!Number.isFinite(Number(hours))||Number(hours)<=0||Number(hours)>24))return res.status(400).json({error:'Vnesi veljavno število ur (več kot 0 in največ 24).'});
     if(dateISO&&!validDate(dateISO.trim()))return res.status(400).json({error:'Neveljaven datum dnevnika.'});
     let fields;
-    try { fields = journalFields(prepareJournalMaterials({...j,...req.body}, {email:j.email,canUseOwn:contractor(users[j.email])||(j.materials||[]).some(m=>m.ownership==='own'),companyPrice:companyJournalPrice}), projects, { allowHistoricalProject: !projectId || projectId === j.projectId }); }
+    try { fields = journalFields(prepareJournalMaterials({...j,...req.body}, {email:j.email,canUseOwn:contractor(users[j.email])||(j.materials||[]).some(m=>m.ownership==='own'),companyLine:journalWrite.companyLine(materials,centralCatalog,catalogMaterial,baseline)}), projects, { allowHistoricalProject: !projectId || projectId === j.projectId }); }
     catch(e){ return res.status(400).json({error:e.message}); }
-    const oldMats = Array.isArray(j.materials) ? JSON.parse(JSON.stringify(j.materials)) : [];
-
-    const updatedSlot={...j,...req.body,email:j.email,projectId:projectId||j.projectId};
+    const updatedSlot={...j,projectId:projectId?.trim()||j.projectId,dateISO:dateISO?.trim()||journalDay(j),
+      timeFrom:typeof timeFrom==='string'?timeFrom.trim():j.timeFrom,timeTo:typeof timeTo==='string'?timeTo.trim():j.timeTo};
     const collision=jobs.find(other=>other.id!==j.id&&journalGrouping.sameInterval(updatedSlot,other));
     if(collision)return res.status(409).json({error:'Za isti projekt, datum in termin že obstaja drug dnevnik tega zaposlenega. Uredi obstoječi dnevnik.',code:'JOURNAL_INTERVAL_EXISTS',jobIds:[collision.id]});
 
-    const duplicateReview=journalDuplicates.review({fields,projectId:projectId||j.projectId,email:j.email,jobs,baseline:j,decisions:req.body.materialDuplicateDecisions});
+    const duplicateReview=journalDuplicates.review({fields,projectId:updatedSlot.projectId,email:j.email,jobs,baseline,slot:updatedSlot,materials,catalog:centralCatalog,actor:req.user.email,decisions:req.body.materialDuplicateDecisions});
     if(duplicateReview.conflicts.length)return res.status(409).json({error:'Drug sodelavec je za ta objekt že vpisal enak ali podoben material. Preveri porabo.',code:'JOURNAL_MATERIAL_REVIEW_REQUIRED',conflicts:visibleDuplicateConflicts(req,duplicateReview.conflicts)});
     fields=duplicateReview.fields;
 
@@ -2873,10 +2915,7 @@ app.put("/jobs/:id", authRequired, (req, res) => {
     }
 
     j.dateISO ||= journalDay(j);j.updatedAt=Date.now();
-    saveJobs();
-    upsertMaterialsFromLogs(j.materials);
-    // samodejno uskladi zalogo (delta glede na prejĹˇnji zapis)
-    try{ applyJobMaterialsDelta(oldMats, j.materials, req.user.email, { jobId: j.id, projectId: j.projectId, action: 'update' }); } catch(e){ console.error('applyJobMaterialsDelta PUT', e); }
+    commitJournal(j,baseline,req.user.email,receipt);
     res.json(j);
   } catch (e) {
     console.error("PUT /jobs/:id error:", e);
@@ -2896,12 +2935,7 @@ app.delete("/jobs/:id", authRequired, (req, res) => {
     if (!admin && !owner) return res.status(403).json({ error: "Ni dovoljenja" });
     if(isProjectLocked(j.projectId)&&!canAccessLockedProject(req.user,j.projectId))return res.status(403).json({error:'PROJECT_LOCKED'});
 
-    const oldMats = Array.isArray(j.materials) ? JSON.parse(JSON.stringify(j.materials)) : [];
-
-    jobs.splice(idx, 1);
-    saveJobs();
-    // brisanje dnevnika => vrni zalogo
-    try{ applyJobMaterialsDelta(oldMats, [], req.user.email, { jobId: j.id, projectId: j.projectId, action: 'delete' }); } catch(e){ console.error('applyJobMaterialsDelta DEL', e); }
+    commitJournal(null,j,req.user.email);
     res.status(204).end();
   } catch (e) {
     console.error("DELETE /jobs/:id error:", e);

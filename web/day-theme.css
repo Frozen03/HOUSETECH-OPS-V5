@@ -304,16 +304,27 @@ body.auto-theme .topbar{padding:.8rem 1rem;border:1px solid rgba(35,31,28,.72);b
 .dark-mode .project-edit-error{color:#fca5a5}
 .project-edit-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.75rem;padding:1rem 1.5rem;border-top:1px solid var(--border);background:var(--panel)}
 .project-edit-dialog button:disabled{opacity:.6;cursor:wait}
+#qjModal .card.relative,#qjModal .card.relative h3{background:var(--bg)!important}
+#qjModal .card.relative h3{padding-left:.2rem;padding-right:2.5rem}
+#qjHoursView{margin-top:.25rem;font-weight:600}
 .journal-material-dialog{max-width:660px}
-.journal-material-conflicts{display:grid;gap:1rem;padding:1.5rem}
+.journal-material-dialog form{display:flex;flex-direction:column;max-height:calc(100dvh - 2.25rem)}
+.journal-material-conflicts{display:grid;gap:1rem;padding:1.25rem 1.5rem;overflow:auto;overscroll-behavior:contain}
 .journal-material-conflict{min-width:0;margin:0;padding:1rem;border:1px solid var(--border);border-radius:.8rem}
 .journal-material-conflict legend{max-width:100%;padding:0 .4rem;font-weight:650;font-size:.95rem;overflow-wrap:anywhere}
 .journal-material-object{font-size:.8rem;color:var(--muted);margin:0 0 .6rem}
 .journal-material-history{max-height:180px;overflow-y:auto;background:var(--panel);padding:.75rem;border-radius:.6rem;font-size:.8rem;line-height:1.6;overflow-wrap:anywhere}
 .journal-material-history p+p{margin-top:.6rem}
-.journal-material-question{margin:1rem 0 .5rem;font-size:.9rem;font-weight:600}
-.journal-material-choice{display:flex;align-items:flex-start;gap:.6rem;padding:.75rem 0;cursor:pointer}
-.journal-material-choice input[type="radio"]{appearance:auto;width:18px;height:18px;min-height:18px;flex:0 0 18px;padding:0;margin-top:.2rem;accent-color:var(--primary)}
+.journal-material-history strong{font-size:.92rem}
+.journal-material-choice{display:flex;align-items:flex-start;gap:.6rem;padding:.75rem 0 0;cursor:pointer}
+.journal-material-choice input[type="checkbox"]{appearance:auto;width:18px;height:18px;min-height:18px;flex:0 0 18px;padding:0;margin-top:.2rem;accent-color:var(--primary)}
+.journal-material-dialog .project-edit-footer{flex-shrink:0}
+.journal-material-dialog .project-edit-footer button{min-height:44px;white-space:normal}
+@media(max-width:500px){
+  .journal-material-dialog .project-edit-header{padding:1rem 1rem 0}
+  .journal-material-conflicts,.journal-material-dialog .project-edit-footer{padding:1rem}
+  .journal-material-conflict{padding:.75rem}
+}
 .journal-material-choice strong{display:block;font-size:.85rem}
 .journal-material-choice small{display:block;margin-top:.2rem;color:var(--muted);font-size:.8rem;line-height:1.5}
 @media(max-width:400px){.project-edit-footer .btn{flex:1 1 100%}.project-edit-footer .btn-primary{order:-1}}

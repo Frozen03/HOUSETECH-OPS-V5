@@ -545,7 +545,7 @@ body.tv-kiosk-active #appRoot{display:none !important}
 .tv-kiosk-empty{margin:.4rem 0 0;color:var(--muted);font-size:1.15rem}
 body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 </style>
-<link rel="stylesheet" href="./day-theme.css?v=sky-initial">
+<link rel="stylesheet" href="./day-theme.css?v=evi-dne">
 <script src="./app-session.js?v=opt04"></script><script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js?v=sky-initial"></script>
 <style>#projectScheduleCreate,#projectEditPriority,#projectEditDeadline,#projectEditRequiredCrew,label[for="projectEditPriority"],label[for="projectEditDeadline"],label[for="projectEditRequiredCrew"],#projectEditForm .team-plan-hint{display:none!important}.plan-calendar-scroll{overflow-x:auto;max-width:100%}.plan-calendar-scroll #calGrid{grid-template-columns:42px repeat(7,minmax(125px,1fr))!important;min-width:960px}.plan-calendar-scroll .cal-wn{display:flex!important}.plan-calendar-scroll .cal-cell{min-width:0;gap:6px;opacity:1}.plan-calendar-scroll .cal-item{border-style:solid;border-left-width:3px;padding:.5rem;overflow-wrap:anywhere;white-space:normal}.plan-project-name{white-space:normal;overflow-wrap:anywhere}.plan-calendar-scroll .cal-cell.cal-out{opacity:.35}#projPreview{z-index:1000!important}.tv-kiosk-active #tvOverlay{z-index:1000!important}</style></head>
 <body>
@@ -813,16 +813,16 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 </section>
   
 
-<dialog id="journalMaterialDialog" class="project-edit-dialog journal-material-dialog" aria-labelledby="journalMaterialTitle">
+<dialog id="journalMaterialDialog" class="project-edit-dialog journal-material-dialog" aria-labelledby="journalMaterialTitle" aria-describedby="journalMaterialHint">
   <form id="journalMaterialForm">
     <header class="project-edit-header">
       <h2 id="journalMaterialTitle">Preveri porabo materiala</h2>
-      <p>Drug sodelavec je na istem objektu že vpisal enak ali podoben material. Preveri tudi datum prejšnjega vpisa.</p>
+      <p id="journalMaterialHint">Sodelavec je v tem času na istem objektu že vpisal material. Dodaj samo dodatno porabo. Preklic ohrani vnos v obrazcu.</p>
     </header>
     <div id="journalMaterialConflicts" class="journal-material-conflicts"></div>
     <footer class="project-edit-footer">
-      <button type="button" class="btn btn-outline" onclick="document.getElementById('journalMaterialDialog').close()">Prekliči shranjevanje</button>
-      <button type="submit" class="btn btn-primary">Potrdi in shrani dnevnik</button>
+      <button type="button" class="btn btn-outline" autofocus onclick="document.getElementById('journalMaterialDialog').close()">Prekliči</button>
+      <button type="submit" id="journalMaterialSubmit" class="btn btn-primary">Dodaj vseeno</button>
     </footer>
   </form>
 </dialog>
@@ -1210,6 +1210,10 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
             <label class="block text-sm font-medium mb-1">Objekti</label>
             <div id="qjObjectPicker" class="space-y-1 text-sm"></div>
             <select id="qjObject" class="hidden"><option value=""></option></select>
+          </div>
+          <div class="md:col-span-2">
+            <label for="qjDate" class="block text-sm font-medium mb-1">Datum vpisa</label>
+            <input id="qjDate" type="date">
           </div>
 <div class="md:col-span-3">
   <label class="block text-sm font-medium mb-1">Čas</label>
@@ -1920,9 +1924,10 @@ function toast(message, isError=false) {
   showSaveNotification(message, !isError);
 }
 
-async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toastError=true } = {}) {
+async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toastError=true, journalForm, attachments } = {}) {
+  if(journalForm)return saveJournalEntry(journalForm,url,method,body,attachments);
   const h = applyAuthHeader({ ...headers }, auth);
-  // Only these two create routes opt in to server-side replay protection.
+  // Journal keys are tied to the submitted draft in saveJournalEntry.
   if(method==='POST'&&(/^\/projects$/.test(url)||/^\/projects\/[^/]+\/todos$/.test(url)))h['Idempotency-Key']=h['Idempotency-Key']||HTSaveGuard.key();
   let b = body;
   if (b && !(b instanceof FormData)) {
@@ -1957,11 +1962,6 @@ async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toast
     catch { data = { raw: text }; }
   }
 
-  if (res.status===409 && data.code==='JOURNAL_MATERIAL_REVIEW_REQUIRED') {
-    const decisions=await confirmJournalMaterials(data.conflicts);
-    if(!decisions)throw new Error('Shranjevanje preklicano. Dnevnik ni shranjen.');
-    return fetchJSON(url,{method,headers,auth,toastError,body:{...body,materialDuplicateDecisions:{...(body.materialDuplicateDecisions||{}),...decisions}}});
-  }
   if (!res.ok) {
     const err = new Error(data.error || data.message || res.statusText || ('HTTP ' + res.status));
     err.status = res.status;
@@ -1973,32 +1973,93 @@ async function fetchJSON(url, { method='GET', headers={}, body, auth=true, toast
   return data;
 }
 
-function confirmJournalMaterials(conflicts){
+// One pending submission per form, kept only in the active session. Keep the
+// exact decision tokens and uploaded URLs if the user retries a lost reply.
+const journalWrites=new Map();
+async function saveJournalEntry(prefix,url,method,body,attachments){
+  const files=Array.from(attachments||[]);
+  const signature=JSON.stringify([HTSession.scope(me),url,method,body]);
+  let write=journalWrites.get(prefix);
+  const sameFiles=write && files.length===write.files.length && files.every((file,i)=>file===write.files[i]);
+  if(!sameFiles || signature!==write.signature){
+    write={signature,files,key:HTSaveGuard.key(),data:structuredClone(body),uploads:sameFiles?write.uploads:null};
+    journalWrites.set(prefix,write);
+  }
+  const active=()=>journalWrites.get(prefix)===write && !HTSession.signal?.aborted;
+  if(files.length){
+    if(!write.uploads){
+      const fd=new FormData();
+      await appendOptimizedFiles(fd,'photos',files);
+      if(!active())throw new DOMException('Prekinjena seja','AbortError');
+      const upload=await fetchJSON('/upload',{method:'POST',body:fd,toastError:false});
+      if(!Array.isArray(upload.files)||!upload.files.length)throw Error('Prilog ni bilo mogoče naložiti.');
+      write.uploads=upload.files;
+    }
+    write.data.photos=[...(body.photos||[]),...write.uploads];
+  }
+  while(active()){
+    try{
+      const saved=await fetchJSON(url,{method,body:write.data,headers:{'Idempotency-Key':write.key},toastError:false});
+      if(!saved?.id)throw Error('Manjka potrdilo strežnika.');
+      if(!active())break;
+      journalWrites.delete(prefix);
+      return saved;
+    }catch(error){
+      if(!active())break;
+      if(error.status===409 && error.data?.code==='JOURNAL_MATERIAL_REVIEW_REQUIRED'){
+        const decisions=await confirmJournalMaterials(error.data.conflicts,body.projectId);
+        if(!decisions){
+          delete write.data.materialDuplicateDecisions;
+          throw Object.assign(Error('Vnos je ostal v obrazcu.'),{cancelled:true});
+        }
+        write.data.materialDuplicateDecisions={...write.data.materialDuplicateDecisions,...decisions};
+        continue;
+      }
+      if(!error.status || error.status>=500){
+        throw Object.assign(Error('Shranitve ni mogoče potrditi. Znova pritisni gumb za shranjevanje brez spreminjanja vnosa.'),{uncertain:true});
+      }
+      throw error;
+    }
+  }
+  throw new DOMException('Prekinjena seja','AbortError');
+}
+
+function confirmJournalMaterials(conflicts,projectId){
   const dialog=document.getElementById('journalMaterialDialog');
   if(dialog.open)throw new Error('Najprej preveri material v že odprtem oknu.');
   const container=document.getElementById('journalMaterialConflicts');
+  const form=document.getElementById('journalMaterialForm');
+  const submit=document.getElementById('journalMaterialSubmit');
+  const project=projects.find(p=>p.id===projectId);
+  const history=match=>{
+    const time=[match.timeFrom,match.timeTo].filter(Boolean).join('–');
+    const date=match.date?leaveDateLabel(match.date):'Brez datuma';
+    return `<p><strong>Že vpisano: ${escapeHtml(match.qty)} ${escapeHtml(match.uom)}</strong> · ${escapeHtml(match.name)}<br>${escapeHtml(date)} · ${escapeHtml(time||'Brez ure')}${match.employee?' · '+escapeHtml(match.employee):''}</p>`;
+  };
   container.innerHTML=conflicts.map((conflict,i)=>{
-    const object=projects.find(p=>(p.objects||[]).some(o=>o.id===conflict.objectId))?.objects.find(o=>o.id===conflict.objectId);
+    const object=project?.objects?.find(o=>o.id===conflict.objectId);
     const material=conflict.material;
-    return `<fieldset class="journal-material-conflict"><legend>${escapeHtml(material.name)} · ${escapeHtml(String(material.qty))} ${escapeHtml(material.uom)}</legend>
-      <p class="journal-material-object">${escapeHtml(object?.name||'Celoten projekt')}</p>
-      <div class="journal-material-history">${conflict.matches.map(match=>`<p><strong>${escapeHtml(match.employee)}</strong> · ${escapeHtml(match.date||'Datum ni zabeležen')}<br>${escapeHtml(match.name)} · ${escapeHtml(String(match.qty))} ${escapeHtml(match.uom)}</p>`).join('')}</div>
-      <p class="journal-material-question">Je to dodatna poraba materiala?</p>
-      <label class="journal-material-choice"><input type="radio" name="material-${i}" value="yes" required><span><strong>Da, dodatna poraba</strong><small>Material ostane v mojem dnevniku in se dodatno odšteje od zaloge.</small></span></label>
-      <label class="journal-material-choice"><input type="radio" name="material-${i}" value="no" required><span><strong>Ne, material je že vpisan</strong><small>Ta material se izpusti iz mojega dnevnika. Ure in opis dela ostanejo.</small></span></label>
+    return `<fieldset class="journal-material-conflict"><legend>${escapeHtml(material.name)} · dodajaš ${escapeHtml(material.qty)} ${escapeHtml(material.uom)}</legend>
+      <p class="journal-material-object">${escapeHtml([project?.name,object?.name||'Brez objekta'].filter(Boolean).join(' · '))}</p>
+      <div class="journal-material-history">${conflict.matches.map(history).join('')}</div>
+      <label class="journal-material-choice"><input type="checkbox" data-omit-material="${i}"><span><strong>Izpusti to postavko</strong><small>Ure, opis dela in druge postavke ostanejo.</small></span></label>
     </fieldset>`;
   }).join('');
   return new Promise(resolve=>{
-    dialog.onclose=()=>{dialog.onclose=null;resolve(null);};
-    document.getElementById('journalMaterialForm').onsubmit=event=>{
+    const omit=[...container.querySelectorAll('[data-omit-material]')];
+    form.onchange=()=>{submit.textContent=omit.every(el=>el.checked)?'Shrani brez izpuščenih postavk':'Dodaj vseeno';};
+    form.onchange();
+    const finish=decisions=>{
+      dialog.onclose=form.onchange=form.onsubmit=null;
+      container.replaceChildren();
+      resolve(decisions);
+    };
+    dialog.onclose=()=>finish(null);
+    form.onsubmit=event=>{
       event.preventDefault();
-      const decisions={};
-      for(let i=0;i<conflicts.length;i++){
-        const selected=container.querySelector(`input[name="material-${i}"]:checked`);
-        if(!selected)return;
-        decisions[conflicts[i].token]=selected.value==='yes';
-      }
-      dialog.onclose=null;dialog.close();resolve(decisions);
+      if(!dialog.open || event.submitter!==submit)return;
+      finish(Object.fromEntries(conflicts.map((row,i)=>[row.token,!omit[i].checked])));
+      dialog.close();
     };
     dialog.showModal();
   });
@@ -4221,6 +4282,9 @@ function startUserRefresh(){
   },5*60*1000);
 }
 window.addEventListener('ht-session-end',()=>{
+  journalWrites.clear();
+  document.getElementById('journalMaterialDialog')?.close();
+  document.getElementById('journalMaterialConflicts')?.replaceChildren();
   clearInterval(userRefreshTimer);
   clearTimeout(materialLookupTimer);
   clearTimeout(houseThemeTimer);
@@ -4290,10 +4354,10 @@ function renderMaterials(){
   const hh = document.getElementById('logHours');
 
   // če česarkoli ni ali ni definirane funkcije, nehaj
-  if (!tf || !tt || !hv || !hh || typeof diffHoursRounded !== 'function') return;
+  if (!tf || !tt || !hv || !hh || typeof diffHours !== 'function') return;
 
   const recalc = () => {
-    const h = diffHoursRounded(tf.value, tt.value);   // vrne 0.25-korak
+    const h = diffHours(tf.value, tt.value) ?? 0;
     hv.textContent = (Math.round(h*100)/100).toString().replace(/\.00$/, '');
     hh.value = String(h);                              // skriti numerični value
   };
@@ -4315,7 +4379,18 @@ const journalTodoPages={log:{projectId:'',items:[]},qj:{projectId:'',items:[]}};
 function journalEntries(prefix){
   const ids=selectedObjectIds(prefix);
   return (ids.length?ids:['']).map(objectId=>({objectId,...objStore(prefix)[objectId]}))
-    .filter(e=>(e.activity||'').trim()).map(e=>({...e,activity:e.activity.trim(),materials:(e.materials||[]).filter(m=>(m.name||'').trim()||Number(m.qty)>0)}));
+    .filter(e=>(e.activity||'').trim()).map(e=>({...e,activity:e.activity.trim(),
+      materials:(e.materials||[]).filter(m=>(m.name||'').trim()||Number(m.qty)>0).map(material=>{
+        const row={...material};
+        if(row.ownership!=='own'){
+          delete row.price;
+          if(!row.materialId&&!row.catalogId&&!row.id){
+            const info=materialsCatalog[row.name];
+            if(info?.id && info.uom===row.uom)row.materialId=info.id;
+          }
+        }
+        return row;
+      })}));
 }
 function freshObjEntry(){ return {activity:'', materials:[{name:'',qty:'',uom:'kos'}]}; }
 function selectedObjectIds(prefix){ return [...document.querySelectorAll(`#${prefix}ObjectPicker input:checked`)].map(x=>x.value); }
@@ -4353,16 +4428,33 @@ function canUseOwnMaterial(prefix){
 function objectMaterialRow(prefix,oid,m,idx){
   const own=m.ownership==='own';
   return `<div class="p-2 rounded-lg" style="border:1px solid var(--border)"><div class="grid grid-cols-1 md:grid-cols-12 gap-2">
-    <input ${own?'':'list="materialsCatalog"'} class="md:col-span-6" placeholder="Naziv materiala" value="${escapeHtml(m.name||'')}" oninput="updateObjectMaterial('${prefix}','${oid}',${idx},'name',this.value)">
+    <input ${own?'':'list="materialsCatalog"'} class="md:col-span-6" placeholder="Naziv materiala" value="${escapeHtml(m.name||'')}" oninput="updateObjectMaterial('${prefix}','${oid}',${idx},'name',this.value,this)">
     <input type="number" min="0" step="0.01" class="md:col-span-3" placeholder="Količina" value="${escapeHtml(m.qty||'')}" oninput="updateObjectMaterial('${prefix}','${oid}',${idx},'qty',this.value)">
     <select class="md:col-span-2" onchange="updateObjectMaterial('${prefix}','${oid}',${idx},'uom',this.value)">${[...new Set(['kos','m','m²','m³','kg','l','kpl','h',m.uom||'kos'])].map(u=>`<option ${m.uom===u?'selected':''}>${escapeHtml(u)}</option>`).join('')}</select>
     <button type="button" class="btn btn-outline !py-2 !px-3" onclick="removeObjectMaterial('${prefix}','${oid}',${idx})"><i class="fas fa-times"></i></button></div>
     ${canUseOwnMaterial(prefix)?`<label class="flex items-center gap-2 mt-2 text-sm"><input type="checkbox" ${own?'checked':''} onchange="updateObjectMaterial('${prefix}','${oid}',${idx},'ownership',this.checked?'own':'company')"> moj material</label>`:''}</div>`;
 }
-function updateObjectMaterial(prefix,oid,idx,key,val){
-  const m=objStore(prefix)[oid].materials[idx]; m[key]=val;
-  if(key==='name'&&m.ownership!=='own'&&materialsCatalog[val]?.uom)m.uom=materialsCatalog[val].uom;
-  if(key==='ownership'){ delete m.price; syncObjectEntryCards(prefix); }
+function updateObjectMaterial(prefix,oid,idx,key,val,field){
+  const m=objStore(prefix)[oid].materials[idx];
+  if(m[key]===val)return;
+  m[key]=val;
+  if(key==='name'||key==='ownership'){
+    delete m.materialId;
+    delete m.id;
+    delete m.catalogId;
+    delete m.price;
+    const info=m.ownership!=='own' && materialsCatalog[m.name];
+    if(info?.id){
+      m.materialId=info.id;
+      m.uom=info.uom;
+      const units=field?.parentElement.querySelector('select');
+      if(units){
+        if(![...units.options].some(o=>o.value===m.uom))units.add(new Option(m.uom,m.uom));
+        units.value=m.uom;
+      }
+    }
+    if(key==='ownership')syncObjectEntryCards(prefix);
+  }
 }
 function journalMaterialLabel(m){ return `${escapeHtml(m.name)} (${escapeHtml(m.qty||0)} ${escapeHtml(m.uom||'')})${m.ownership==='own'?' — lastni material':''}`; }
 function addObjectMaterial(prefix,oid){ objStore(prefix)[oid].materials.push({name:'',qty:'',uom:'kos'}); syncObjectEntryCards(prefix); }
@@ -5703,7 +5795,8 @@ function qjOpen(projectId, activity){
   const sel = document.getElementById('qjProject');
   fillProjectChoices(sel, 'Izberi projekt');
   sel.value = projectId || '';
-  qjObjectData={}; renderObjectPicker('qj', sel.value);
+  qjObjectData=activity?{'':{...freshObjEntry(),activity}}:{};
+  renderObjectPicker('qj', sel.value);
 
   qjTodoSelectedIds = [];
   journalTodoInsertions.qj.clear();
@@ -5712,6 +5805,10 @@ function qjOpen(projectId, activity){
   
   document.getElementById('qjActivity').value = activity || '';
   document.getElementById('qjHours').value = '';
+  document.getElementById('qjDate').value = '';
+  document.getElementById('qjTimeFrom').value = '';
+  document.getElementById('qjTimeTo').value = '';
+  document.getElementById('qjHoursView').textContent = '0 h';
 
   qjMaterials = [{name:'',qty:'',uom:'kos'}];
   qjRenderMaterials();
@@ -5729,8 +5826,8 @@ const hv = document.getElementById('qjHoursView');
 const hh = document.getElementById('qjHours');
 
 function qjRecalc(){
-  const h = diffHoursRounded(tf.value, tt.value);
-  hv.textContent = h.toFixed(2).replace('.00','');
+  const h = diffHours(tf.value, tt.value) ?? 0;
+  hv.textContent = h.toLocaleString('sl-SI')+' h';
   hh.value = String(h);
 }
 ['input','change'].forEach(ev => {
@@ -5887,18 +5984,9 @@ async function qjSave(){
     const selectedTodoIds=qjTodoSelectedIds.slice();
     if(!pid || !entries.length) return alert('Vnesi aktivnost.');
 
-    // upload (ista pot /upload)
-    const mediaInput = document.getElementById('qjMedia');
-    let newFiles = [];
-    if(mediaInput && mediaInput.files && mediaInput.files.length){
-      const fd = new FormData();
-      await appendOptimizedFiles(fd, 'photos', mediaInput.files);
-      const j = await fetchJSON('/upload', { method:'POST', body:fd });
-      newFiles = j.files || [];
-    }
-
-    // POST /jobs (enako kot glavni obrazec)
-    await fetchJSON('/jobs',{method:'POST',body:{projectId:pid,objectEntries:entries,hours,photos:newFiles,timeFrom:document.getElementById('qjTimeFrom')?.value||'',timeTo:document.getElementById('qjTimeTo')?.value||''}});
+    await fetchJSON('/jobs',{method:'POST',journalForm:'qj',attachments:document.getElementById('qjMedia')?.files,
+      body:{projectId:pid,objectEntries:entries,hours,photos:[],dateISO:document.getElementById('qjDate')?.value||undefined,
+        timeFrom:document.getElementById('qjTimeFrom')?.value||'',timeTo:document.getElementById('qjTimeTo')?.value||''}});
     let todoFailed=false;
     try{await markTodosDone(pid, selectedTodoIds);}catch{todoFailed=true;}
     qjTodoSelectedIds = [];
@@ -5906,6 +5994,8 @@ async function qjSave(){
     showSaveNotification(todoFailed?'Dnevnik shranjen. To-Do nalog ni bilo mogoče posodobiti.':'Dnevnik uspešno shranjen!', true);
     try{ renderJobLogs(); }catch{}
   }catch(e){
+    if(e.cancelled || e.name==='AbortError')return;
+    if(e.uncertain)return showSaveNotification(e.message,false);
     showSaveNotification('Dnevnik ni shranjen: '+(e.message||'Napaka pri shranjevanju.'), false);
   }finally{
     if(saveButton)saveButton.disabled=false;
@@ -5920,21 +6010,7 @@ let editingPhotos = [];            // obstoječe fotke iz vnosa (če urejamo)
 let logTodoSelectedIds = [];
 
 // helper: reset obrazca v “dodajanje”
-function parseHM(hm){ // "HH:MM" -> minute
-  if(!hm) return null;
-  const m = hm.match(/^(\d{1,2}):(\d{2})$/);
-  if(!m) return null;
-  return (+m[1])*60 + (+m[2]);
-}
-function diffHoursRounded(hmFrom, hmTo){
-  const a = parseHM(hmFrom), b = parseHM(hmTo);
-  if(a==null || b==null) return 0;
-  let mins = b - a;
-  if(mins < 0) mins += 24*60;            // prehod čez polnoč
-  const hrs = mins / 60;
-  return Math.round(hrs*2)/2;            // zaokroži na 0,25h
-}
-
+// Oba obrazca prikazujeta in shranjujeta ure v enakih 15-minutnih korakih.
 function parseHHMM(v){ // "06:30" -> 6.5
   if(!v || !/^\d{2}:\d{2}$/.test(v)) return null;
   const [h,m]=v.split(':').map(Number);
@@ -6028,34 +6104,22 @@ if (calc !== null) {
   if(saveBtn?.disabled) return;
   if(saveBtn) saveBtn.disabled=true;
   try {
-  // upload more media (če so izbrani)
-  const mediaInput = document.getElementById('logMedia');
-  let newFiles = [];
-  if(mediaInput && mediaInput.files && mediaInput.files.length){
-    const fd = new FormData();
-    await appendOptimizedFiles(fd, 'photos', mediaInput.files);
-    const j = await fetchJSON('/upload', { method:'POST', body:fd }); newFiles = j.files || [];
-  }
-
-  if(!editingLogId){
-    /* === DODAJANJE === */
-    await fetchJSON('/jobs',{method:'POST',body:{projectId:pid,objectEntries:multiEntries,hours,photos:newFiles,dateISO:dateISO||undefined,timeFrom:tf,timeTo:tt}});
-  }else{
-    /* === UREJANJE === */
-    // obstoječe fotke (editingPhotos) + novouložene
-    const photos = [...editingPhotos, ...newFiles];
-    await fetchJSON('/jobs/'+encodeURIComponent(editingLogId), { method:'PUT', body:{ projectId:pid, objectEntries:multiEntries, hours, photos, dateISO: dateISO||undefined, timeFrom:tf, timeTo:tt } });
-  }
+  await fetchJSON(editingLogId?'/jobs/'+encodeURIComponent(editingLogId):'/jobs',{
+    method:editingLogId?'PUT':'POST',journalForm:'log',attachments:document.getElementById('logMedia')?.files,
+    body:{projectId:pid,objectEntries:multiEntries,hours,photos:editingLogId?editingPhotos:[],dateISO:dateISO||undefined,timeFrom:tf,timeTo:tt}
+  });
 
   // The journal is already saved; a To-Do refresh failure must not invite a duplicate save.
   let todoFailed=false;
   try { await markTodosDone(pid, selectedTodoIds); } catch { todoFailed=true; }
   logTodoSelectedIds = [];
   resetLogForm();
-  await renderJobLogs();
+  try { await renderJobLogs(); } catch { return showSaveNotification('Dnevnik je shranjen. Za prikaz osveži seznam.',true); }
   try { await refreshLogTodos(); } catch {}
   showSaveNotification(todoFailed ? "Dnevnik shranjen. To-Do nalog ni bilo mogoče posodobiti." : "Dnevnik uspešno shranjen!", true);
   } catch(e) {
+    if(e.cancelled || e.name==='AbortError')return;
+    if(e.uncertain)return showSaveNotification(e.message,false);
     showSaveNotification('Dnevnik ni shranjen: '+(e.message||'Napaka pri shranjevanju.'), false);
   } finally {
     if(saveBtn) saveBtn.disabled=false;
@@ -6976,7 +7040,16 @@ window.updatePersonalStatus=HTSaveGuard.wrap(async(dayKey,id,val,select)=>{
     if(!it||!(it.people||[]).includes(me.email))throw new Error('Postavka plana se je spremenila. Osveži plan.');
     it.statuses||={};it.statuses[me.email]=val;
     await fetchJSON('/workplan/month',{method:'PUT',body:{start,days:month.days}});
-    if(val==='Opravljeno')qjOpen(it.projectId||'',(it.note||it.category||'').trim());
+    if(val==='Opravljeno'){
+      qjOpen(it.projectId||'',(it.note||it.category||'').trim());
+      const date=document.getElementById('qjDate');
+      if(date)date.value=dayKey;
+      if(it.objectId && projectObjects(it.projectId).some(o=>o.id===it.objectId)){
+        qjObjectData[it.objectId]=qjObjectData[''];
+        delete qjObjectData[''];
+        renderObjectPicker('qj',it.projectId,[it.objectId]);
+      }
+    }
   }catch(e){toast(e.message,true);}
   finally{await renderWeek();}
 },'ops:personal-plan-status');
