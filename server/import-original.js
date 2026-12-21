@@ -43,4 +43,4 @@ function restore(root,name,data){
  }finally{fs.rmSync(tmp,{force:true});}
  return true;
 }
-module.exports={Pending,restore};
+module.exports={Pending,restore,read,verify};

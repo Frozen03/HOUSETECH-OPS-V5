@@ -17,5 +17,41 @@
   return new Blob([...local,...central,end],{type:'application/zip'});
  }
  function save(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
- return {zip,save};
+
+ async function downloadDocuments(api,filters,format,progress){
+  const {from,to}=filters;
+  if(!from||!to||from>to)throw Error('Izberi začetni in končni datum. Začetek mora biti pred koncem obdobja ali na isti dan.');
+  const filename='Dokumenti-'+from+'-'+to;
+  if(format==='xlsx'){
+   progress('Pripravljam Excel …');
+   const workbook=await api.download('/finance/v5/exports/excel',filters);
+   await checkWorkbook(workbook);
+   save(workbook,filename+'.xlsx');
+   progress('Excel je pripravljen.');
+   return;
+  }
+  const {documents,exportId}=await api.fetchJSON('/finance/v5/exports/documents',{method:'POST',body:filters});
+  const report=completed=>api.fetchJSON('/finance/v5/exports/'+encodeURIComponent(exportId)+'/result',{method:'POST',body:{completed}});
+  try{
+   if(!documents.length)throw Error('Ni dokumentov v izbranem obdobju.');
+   const files=[];
+   let total=0;
+   for(const [i,d] of documents.entries()){
+    progress('Pripravljam PDF '+(i+1)+' / '+documents.length);
+    const blob=await api.download('/finance/docs/'+encodeURIComponent(d.id)+'/pdf');
+    total+=blob.size;
+    if(total>max)throw Error('ZIP presega 24 MB. Izberi krajše obdobje.');
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')throw Error('Dokument ni PDF · '+d.name);
+    files.push({name:d.name,bytes});
+   }
+   save(zip(files),filename+'.zip');
+  }catch(error){await report(false).catch(()=>{});throw error;}
+  try{await report(true);progress('Izvoz pripravljen · '+documents.length+' PDF');}
+  catch{progress('ZIP je pripravljen. Dogodka ni bilo mogoče shraniti.');}
+ }
+ async function checkWorkbook(blob){
+  if(!blob?.size||await blob.slice(0,2).text()!=='PK')throw Error('Prenos ne vsebuje veljavnega dokumenta Excel.');
+ }
+ return {zip,save,downloadDocuments,checkWorkbook};
 });

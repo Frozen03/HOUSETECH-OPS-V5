@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>HOUSETECH Ops V5.0 · Finance Pro</title>
   <link rel="stylesheet" href="./vendor/fontawesome/css/all.min.css">
-  <link rel="stylesheet" href="./finance.css?v=mat-03" />
+  <link rel="stylesheet" href="./finance.css?v=io-02" />
+  <link rel="stylesheet" href="./import-review.css?v=io-02" />
 <link rel="stylesheet" href="./day-theme.css?v=sky-initial">
 <script src="./day-theme.js?v=sky-initial"></script>
 </head>
@@ -174,16 +175,100 @@
 
 
       <div id="linkedFolderViews"></div>
-      <section id="view-imports" class="view"><div class="panel"><h2>Izvoz izdanih dokumentov</h2><div class="filters"><label class="field"><span>Od</span><input id="exportFrom" type="date"></label><label class="field"><span>Do</span><input id="exportTo" type="date"></label><label class="field"><span>Vrsta</span><select id="exportType"><option value="all">Vse vrste</option><option value="offer">Ponudbe</option><option value="proforma">Predračuni</option><option value="invoice">Računi</option><option value="advance">Avansni računi</option><option value="credit">Dobropisi</option><option value="internal">Obračuni</option></select></label></div><div class="row-actions"><button id="exportZip" class="btn">PDF (.zip)</button><button id="exportExcel" class="btn">Excel (.xlsx)</button></div><p id="exportStatus" role="status" class="muted"></p><h3>Izvoz podatkov</h3><div class="row-actions"><button class="btn" data-export-data="customers">Stranke (CSV)</button><button class="btn" data-export-data="materials">Material (CSV)</button><button class="btn" data-export-data="catalog">Cenik (CSV)</button><button class="btn" data-workbook="customers">Stranke (Excel)</button><button class="btn" data-workbook="materials">Material (Excel)</button><button class="btn" data-workbook="catalog">Cenik (Excel)</button></div></div><div class="panel"><h2>Uvoz dokumentov</h2><p class="muted">E-računi · Za prejete račune izberi UBL XML. Za izdani račun v EUR odpri Dokumenti → Računi → XML. Lokalni pregled strukture in zneskov ne vključuje pošiljanja po e-poti.</p><div class="filters"><label class="field"><span>Namen uvoza</span><select id="localImportPurpose"><option value="received">Prejeti računi (PDF / UBL XML / ZIP)</option><option value="issued-documents">Izdani dokumenti (PDF / ZIP)</option><option value="customers">Stranke (Excel / CSV)</option><option value="materials">Material brez spremembe zaloge (Excel / CSV / ZIP)</option><option value="catalog">Cenik in materiali (PDF / Excel / CSV / ZIP)</option></select></label><label class="field"><span>Datoteka</span><input id="localImportFile" type="file" accept=".pdf,.xml,.zip"></label><button id="localImportStart" class="btn btn-primary">Pripravi pregled</button></div><p class="muted">Največ 8 MB na dokument ali ZIP do 12 MB, 30 vnosov in 24 MB razpakirano. XML UBL do 4 MB. Lokalni OCR podpira skene do treh strani. Izvirnike računov varnostno kopiraj tudi zunaj aplikacije.</p></div><div class="panel"><h2>Pregled in zgodovina uvoza</h2>
-<div class="filters">
-<label class="field"><span>Vrsta</span><select id="historyPurpose"><option value="">Vse vrste</option><option value="received">Prejeti računi</option><option value="issued-documents">Izdani dokumenti</option><option value="customers">Stranke</option><option value="catalog">Cenik in materiali</option></select></label>
-<label class="field"><span>Stanje</span><select id="historyState"><option value="">Vsa stanja</option><option value="open">Za pregled</option><option value="draft">Moji osnutki</option><option value="closed">Zaključeno</option><option value="error">Z napakami</option><option value="rejected">Z zavrnitvami</option></select></label>
-<label class="field"><span>Od</span><input type="date" id="historyFrom"></label>
-<label class="field"><span>Do</span><input type="date" id="historyTo"></label>
-<button class="btn" type="button" id="historyClear">Počisti filtre</button>
-</div><small id="historyCount" role="status"></small><p id="inboundProgress" role="status"></p><label class="field"><span>Paket</span><select id="inboundBatch"><option value="">Izberi paket za pregled</option></select></label><div id="inboundPurposeQuestion"></div><div id="inboundPreview"></div>
-<details id="transferHistory"><summary>Zgodovina uvoza in izvoza · zadnjih 200 dogodkov</summary>
-<div id="transferEvents" class="table-wrap"></div></details></div></section><section id="view-customers" class="view"><div class="panel"><div class="panel-head"><h2>Stranke</h2><button id="addCustomerBtn" class="btn btn-primary"><i class="fa-solid fa-plus"></i> Stranka</button></div><div class="filters"><input id="customerSearch" placeholder="Išči stranke..." /></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Naziv</th><th>Naslov</th><th>DDV ID</th><th>Zavezanec</th><th></th></tr></thead><tbody id="customersBody"></tbody></table></div></div></section>
+      <section id="view-imports" class="view">
+        <div class="panel transfer-heading">
+          <div class="transfer-tabs" role="tablist" aria-label="Uvoz in izvoz">
+            <button role="tab" id="transferTab-import" type="button" aria-controls="transferPanel-import" aria-selected="true" tabindex="0" data-transfer-tab="import">Uvoz</button>
+            <button role="tab" id="transferTab-review" type="button" aria-controls="transferPanel-review" aria-selected="false" tabindex="-1" data-transfer-tab="review">Za pregled <span id="openBatchBadge"></span></button>
+            <button role="tab" id="transferTab-export" type="button" aria-controls="transferPanel-export" aria-selected="false" tabindex="-1" data-transfer-tab="export">Izvoz</button>
+            <button role="tab" id="transferTab-history" type="button" aria-controls="transferPanel-history" aria-selected="false" tabindex="-1" data-transfer-tab="history">Zgodovina</button>
+          </div>
+          <div id="inboundProgress" role="status" aria-live="polite"></div>
+        </div>
+        <div id="transferPanel-import" role="tabpanel" data-transfer-panel="import" aria-labelledby="transferTab-import">
+          <div class="panel transfer-upload">
+            <div>
+              <h2>Uvozi datoteko</h2>
+              <label class="field"><span>Namen uvoza</span><select id="localImportPurpose"><option value="received">Prejeti računi</option><option value="issued-documents">Že izdani dokumenti</option><option value="customers">Stranke</option><option value="materials">Material brez spremembe zaloge</option><option value="catalog">Cenik in materiali</option></select></label>
+              <p id="uploadHint"></p>
+              <p id="uploadLimits" class="muted"></p>
+            </div>
+            <div>
+              <label class="transfer-drop" id="transferDrop">
+                <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
+                <b id="uploadFileName">Izberi datoteko ali jo odloži tukaj</b>
+                <small id="uploadFormats"></small>
+                <input id="localImportFile" type="file" accept=".pdf,.xml,.zip" aria-label="Izberi datoteko" aria-describedby="uploadLimits uploadFileName">
+              </label>
+              <div class="row-actions">
+                <button id="clearImportFile" class="btn" type="button" hidden>Odstrani datoteko</button>
+                <button id="localImportStart" class="btn btn-primary" type="button">Pripravi pregled</button>
+              </div>
+            </div>
+          </div>
+          <div class="panel" id="resumeImport" hidden></div>
+          <details class="panel" id="transferFolders" hidden>
+            <summary>Povezane mape</summary>
+            <div id="linkedFolderNav" class="row-actions"></div>
+            <label class="field"><span>Mapa</span><select id="inboundFolder"></select></label>
+            <p id="inboundFolderNote" class="muted"></p>
+            <div class="row-actions"><button class="btn" id="inboundScan">Osveži seznam</button><button class="btn" id="inboundSelectFiles">Označi datoteke</button></div>
+            <div id="inboundFiles"></div>
+            <button type="button" id="inboundAnalyze" class="btn btn-primary">Preglej izbrane datoteke</button>
+            <div id="inboundPurposeQuestion"></div>
+            <details id="addLinkedFolder" hidden><summary>Dodaj mapo</summary>
+              <label class="field"><span>Ime mape</span><input id="inboundName"></label>
+              <label class="field"><span>Povezava do mape</span><input id="inboundLink" type="url"></label>
+              <label class="field"><span>Namen mape</span><select id="inboundPurpose">
+                <option value="auto">Predlagaj namen</option><option value="received">Prejeti računi</option><option value="issued">Izdani računi</option>
+                <option value="customers">Stranke</option><option value="catalog">Cenik in materiali</option><option value="archive">Drugi dokumenti</option>
+              </select></label>
+              <button type="button" id="inboundSaveFolder" class="btn">Dodaj mapo</button>
+            </details>
+          </details>
+        </div>
+        <div id="transferPanel-review" role="tabpanel" data-transfer-panel="review" aria-labelledby="transferTab-review" hidden>
+          <div class="panel transfer-picker">
+            <label class="field"><span id="openBatchCount">Odprti paketi</span><select id="inboundBatch"><option value="">Izberi paket za pregled</option></select></label>
+            <button type="button" class="btn" id="refreshImports">Osveži seznam</button>
+          </div>
+          <div id="inboundPreview"></div>
+        </div>
+        <div id="transferPanel-export" role="tabpanel" data-transfer-panel="export" aria-labelledby="transferTab-export" hidden>
+          <div class="panel">
+            <h2>Izvoz izdanih dokumentov</h2>
+            <div class="transfer-filters">
+              <label class="field"><span>Od</span><input id="exportFrom" type="date"></label>
+              <label class="field"><span>Do</span><input id="exportTo" type="date"></label>
+              <label class="field"><span>Vrsta</span><select id="exportType"><option value="all">Vse vrste</option><option value="offer">Ponudbe</option><option value="proforma">Predračuni</option><option value="invoice">Računi</option><option value="advance">Avansni računi</option><option value="credit">Dobropisi</option><option value="internal">Obračuni</option></select></label>
+              <label class="field"><span>Oblika</span><select id="exportFormat"><option value="zip">PDF v ZIP</option><option value="xlsx">Excel (.xlsx)</option></select></label>
+            </div>
+            <p class="muted" id="exportLimit"></p>
+            <button id="downloadDocuments" class="btn btn-primary" type="button">Prenesi izbrano obliko</button>
+            <p id="exportStatus" role="status"></p>
+          </div>
+          <div class="panel">
+            <h2>Izvoz seznamov</h2><p class="muted">Datumski filter velja samo za izdane dokumente.</p>
+            <div class="transfer-list"><b>Stranke</b><button type="button" class="btn" data-export-data="customers" aria-label="Stranke CSV">CSV</button><button type="button" class="btn" data-workbook="customers" aria-label="Stranke Excel">Excel</button></div>
+            <div class="transfer-list"><b>Material</b><button type="button" class="btn" data-export-data="materials" aria-label="Material CSV">CSV</button><button type="button" class="btn" data-workbook="materials" aria-label="Material Excel">Excel</button></div>
+            <div class="transfer-list"><b>Cenik</b><button type="button" class="btn" data-export-data="catalog" aria-label="Cenik CSV">CSV</button><button type="button" class="btn" data-workbook="catalog" aria-label="Cenik Excel">Excel</button></div>
+          </div>
+        </div>
+        <div id="transferPanel-history" class="panel" role="tabpanel" data-transfer-panel="history" aria-labelledby="transferTab-history" hidden>
+          <h2>Zgodovina uvoza in izvoza</h2>
+          <div class="transfer-filters">
+            <label class="field"><span>Iskanje</span><input type="search" id="historySearch" placeholder="Datoteka ali uporabnik"></label>
+            <label class="field"><span>Od</span><input type="date" id="historyFrom"></label>
+            <label class="field"><span>Do</span><input type="date" id="historyTo"></label>
+            <label class="field"><span>Smer</span><select id="historyDirection"><option value="">Obe smeri</option><option value="import">Uvoz</option><option value="export">Izvoz</option></select></label>
+            <label class="field"><span>Vrsta</span><select id="historyPurpose"><option value="">Vse vrste</option><option value="received">Prejeti računi</option><option value="issued-documents">Že izdani dokumenti</option><option value="customers">Stranke</option><option value="materials">Material brez spremembe zaloge</option><option value="catalog">Cenik in materiali</option><option value="zip">Dokumenti PDF v ZIP</option><option value="excel">Dokumenti Excel</option></select></label>
+            <label class="field"><span>Stanje</span><select id="historyState"><option value="">Vsa stanja</option><option value="open">Za pregled</option><option value="draft">Osnutek</option><option value="closed">Zaključeno</option><option value="error">Z napakami</option><option value="rejected">Zavrnjeno</option></select></label>
+            <button class="btn" type="button" id="historyClear">Počisti filtre</button>
+          </div>
+          <p id="historyCount" role="status"></p>
+          <div id="transferEvents" class="table-wrap"></div>
+        </div>
+      </section><section id="view-customers" class="view"><div class="panel"><div class="panel-head"><h2>Stranke</h2><button id="addCustomerBtn" class="btn btn-primary"><i class="fa-solid fa-plus"></i> Stranka</button></div><div class="filters"><input id="customerSearch" placeholder="Išči stranke..." /></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Naziv</th><th>Naslov</th><th>DDV ID</th><th>Zavezanec</th><th></th></tr></thead><tbody id="customersBody"></tbody></table></div></div></section>
       <section id="view-catalog" class="view"><details class="panel" id="learningPanel"><summary>Potrjeni popravki predlogov</summary><p class="muted">Poveži izraz iz popisa z obstoječo postavko cenika. Pravilo velja za prihodnje predloge in ga lahko razveljaviš.</p><div class="filters"><label class="field"><span>Izraz iz popisa</span><input id="learningAlias" maxlength="200"></label><label class="field"><span>Iskanje po ceniku</span><input id="learningSearch" placeholder="Naziv postavke"></label><label class="field"><span>Postavka</span><select id="learningTarget"></select></label><label class="field"><span>Izvor potrditve</span><input id="learningSource" maxlength="500" placeholder="Npr. pregled ponudbe"></label></div><label class="v5-confirm"><input id="learningConfirm" type="checkbox"> Potrjujem pravilno povezavo.</label><button id="learningSave" class="btn">Shrani pravilo</button><div id="learningHistory"></div></details><details id="catalogCleanup" class="panel hidden"><summary>Združevanje storitev in povrnitev kopije</summary><p class="muted">Izberi dve storitvi. Za združevanje materiala odpri artikel v Manager PRO.</p><p id="catalogCleanupStatus" class="muted"></p><label class="field"><span>Iz postavke</span><select id="cleanupFrom"></select></label><label class="field"><span>V postavko</span><select id="cleanupTo"></select></label><div class="row-actions"><button type="button" id="cleanupPreview" class="btn">Predogled</button><button type="button" id="cleanupApprove" class="btn">Odobri</button><button type="button" id="cleanupApply" class="btn">Izvedi</button><button type="button" id="cleanupRollback" class="btn">Povrni zadnjo kopijo cenika</button></div><p id="cleanupReport" role="status"></p></details><div class="subnav" id="catalogTabs"><button type="button" class="subnav-btn active" data-catalog-tab="stock">Material in storitve</button><button type="button" class="subnav-btn" data-catalog-tab="recipes">Sestave materiala in dela</button><button type="button" class="subnav-btn" data-catalog-tab="reference">Referenčni predlogi</button></div><div data-catalog-pane="stock">
         <div id="catalogChangeNotice" class="panel hidden" role="status">
           <span id="catalogChangeStatus">Cenik materiala se je spremenil. Osveži ga pred urejanjem.</span>
@@ -265,8 +350,8 @@
   <script src="./billable-settlements.js?v=opt-03a"></script>
   <script src="./settlements.js?v=opt-03a"></script>
   <script src="./app-session.js?v=mat-03"></script>
-<script src="./save-guard.js"></script><script src="./task-priority.js"></script><script src="./v5.js?v=mat-03"></script><script src="./document-export.js"></script><script src="./finance-fx.js?v=fin-x03"></script><script src="./inbound.js?v=mat-03"></script>
+<script src="./save-guard.js"></script><script src="./task-priority.js"></script><script src="./v5.js?v=mat-03"></script><script src="./document-export.js?v=io-02"></script><script src="./finance-fx.js?v=fin-x03"></script><script src="./transfer-ui.js?v=io-02"></script><script src="./import-review.js?v=io-02"></script><script src="./inbound.js?v=io-02"></script>
   <script src="./finance-calc.js"></script>
-  <script src="./document-items.js?v=fin-f3-20261220"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=opt-03a"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./finance.js?v=mat-03"></script>
+  <script src="./document-items.js?v=fin-f3-20261220"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=opt-03a"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./finance.js?v=io-02"></script>
 </body>
 </html>

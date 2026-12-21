@@ -25,8 +25,15 @@ function key(r){
  return [r.type,no,str(r.date).slice(0,4)].join('|');
 }
 function canAttach(document,row){
- const totals=document.totals||{},same=(a,b)=>a!=null&&b!=null&&Math.round(Math.abs(Number(a))*100)===Math.round(Math.abs(Number(b))*100);
- return key(document)===key(row)&&document.date===row.date&&str(document.customer?.name).toLowerCase()===str(row.customerName).toLowerCase()
+ if(/^(osnutek|draft)$/i.test(document.status||''))return false;
+ const taxId=v=>str(v).toUpperCase().replace(/\s/g,'').replace(/^SI/,'');
+ if(taxId(row.customerVatId)&&taxId(document.customer?.vatId)&&taxId(row.customerVatId)!==taxId(document.customer.vatId))return false;
+ const totals=document.totals||{},sign=row.type==='credit'&&amount(row.amount)<0?-1:1;
+ function same(a,b){
+  const actual=amount(a),source=amount(b);
+  return actual!=null&&source!=null&&Math.round(actual*100)===Math.round(sign*source*100);
+ }
+ return !!row.no&&!!row.date&&!!str(row.customerName)&&key(document)===key(row)&&document.date===row.date&&str(document.customer?.name).toLowerCase()===str(row.customerName).toLowerCase()
    &&same(totals.gross,row.amount)&&same(totals.net,row.net)&&same(totals.vat,row.vatAmount);
 }
 module.exports={TYPES,parse,clean,key,canAttach};

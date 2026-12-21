@@ -16,6 +16,12 @@ function cleanDraft(batch,body){
   if(batch.purpose==='issued-documents'&&Object.hasOwn(values,'items')){if(!Array.isArray(values.items)||values.items.length>500)throw new Error('Neveljavne postavke dokumenta.');row.items=values.items.map(x=>Object.fromEntries(['desc','uom','qty','price','vat','discount'].map(k=>{const v=x?.[k]??'';if(!['string','number'].includes(typeof v)||String(v).length>500)throw new Error('Neveljavna vrednost postavke.');return [k,v];})));}
   edits[id]=row;
  }
- return {selectedIds,edits};
+ if(body.skippedIds!==undefined&&(!Array.isArray(body.skippedIds)||body.skippedIds.length>5000))
+  throw Error('Neveljaven seznam preskočenih vrstic.');
+ const marked=new Set(selectedIds);
+ const skippedIds=[...new Set(body.skippedIds||[])].filter(id=>rows.has(id)&&!marked.has(id));
+ const activeRowId=rows.has(body.activeRowId)?body.activeRowId:null;
+ return {selectedIds,edits,skippedIds,activeRowId};
 }
-module.exports={cleanDraft};
+const hasDraft=d=>Boolean(d&&(d.selectedIds?.length||d.skippedIds?.length||Object.keys(d.edits||{}).length));
+module.exports={cleanDraft,hasDraft};

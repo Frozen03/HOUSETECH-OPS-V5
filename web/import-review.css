@@ -1,0 +1,82 @@
+#inboundPreview.import-review {
+  --review-accent:var(--primary-700);
+  --review-warning:#874611;
+  --review-tint:color-mix(in srgb,var(--primary) 8%,transparent);
+  min-width:0;
+  overflow-wrap:anywhere;
+  line-height:1.45;
+}
+.dark-mode #inboundPreview.import-review{--review-accent:#a8cbff;--review-warning:#ffcf9c}
+.import-review :is([hidden],:empty[data-review-status],:empty[data-review-error],:empty[data-related-batches]){display:none!important}
+.import-review :is(button,input,select){min-height:44px;min-width:0;max-width:100%}
+.import-review button{white-space:normal;cursor:pointer}
+.import-review button:disabled{opacity:.55;cursor:default}
+.import-review :focus-visible{outline:3px solid var(--review-accent);outline-offset:2px}
+.import-review :is(p,h3,h4){margin:.4rem 0}
+.import-review small{display:block;color:var(--muted);font-size:.84rem}
+.import-review :is(#importReviewSummary,.ir-list,#importReviewDetail,[data-related-batches]){
+  color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:var(--radius-lg);
+  padding:1rem;min-width:0;
+}
+.import-review .ir-progress{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.import-review progress{height:.75rem;min-width:5rem;flex:1;accent-color:var(--primary)}
+.import-review .ir-counts{display:flex;flex-wrap:wrap;gap:.45rem 1.2rem;margin-top:.6rem;font-size:.86rem;color:var(--muted)}
+.import-review .ir-counts [data-count=imported]{font-weight:750;color:var(--text)}
+.import-review [data-review-status]{margin-top:.7rem;border-radius:.5rem;padding:.65rem .85rem;background:var(--card);color:var(--text)}
+.import-review .ir-layout{display:grid;grid-template-columns:minmax(16rem,1fr) minmax(0,2fr);gap:1rem;align-items:start;margin:1rem 0}
+.import-review .ir-list{display:grid;gap:.7rem}
+.import-review .ir-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}
+.import-review .ir-buttons .btn{flex:1 1 8rem;padding:.55rem .75rem;line-height:1.35}
+.import-review [data-selection-count]{margin:0;color:var(--muted);font-size:.875rem}
+.import-review [data-review-list]{max-height:58vh;overflow-y:auto;scrollbar-gutter:stable}
+.import-review .ir-row{display:flex;border-top:1px solid var(--border);border-left:4px solid transparent;gap:.1rem}
+.import-review .ir-row:hover{background:var(--review-tint)}
+.import-review .ir-row.is-current{background:var(--review-tint);border-left-color:var(--primary)}
+.import-review .ir-row:focus-within{box-shadow:inset 0 0 0 2px var(--review-accent)}
+.import-review .ir-row label{display:flex;flex:0 0 42px;justify-content:center;padding-top:.85rem;cursor:pointer}
+.import-review .ir-row [data-select]{width:19px;height:19px;min-height:19px;accent-color:var(--primary);margin:0}
+.import-review .ir-row [data-open-row]{flex:1;padding:.72rem .35rem;background:none;border:none;text-align:left;color:inherit;overflow-wrap:anywhere}
+.import-review .ir-row :is(strong,small){display:block;white-space:normal}
+.import-review .ir-state{display:inline-block;font-size:.79rem;letter-spacing:.01em;font-weight:700;color:var(--review-accent);margin-top:.35rem}
+.import-review .ir-warning{color:var(--review-warning)}
+.import-review .ir-effect{background:var(--review-tint);border-left:3px solid var(--primary);padding:.75rem .9rem;margin:.75rem 0}
+.import-review .ir-effect .btn{margin-top:.5rem}
+.import-review .ir-origin {display:flex;gap:.65rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.import-review .ir-origin span{font-size:.88rem;color:var(--muted);min-width:0;flex:1 1 9rem}
+.import-review .ir-advice{font-size:.92rem;margin-bottom:.75rem}
+.import-review .ir-error,.import-review [data-review-error]:not(:empty),.import-review [data-review-status].ir-error{
+  color:var(--review-warning);background:color-mix(in srgb,var(--warning) 14%,var(--card));
+  border-left:3px solid var(--warning);padding:.65rem .85rem
+}
+.import-review #importReviewDetail{scroll-margin:1rem}
+.import-review .ir-edit{border:0;min-width:0;margin:1rem 0 0;padding:0}
+.import-review legend{font-weight:800;margin-bottom:.65rem}
+.import-review .ir-fields,.import-review .ir-line{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.9rem 1rem}
+.import-review .field{min-width:0;margin:0}
+.import-review .field :is(input,select){width:100%;margin:0}
+.import-review .field span{font-size:.87rem;font-weight:700;color:var(--text)}
+.import-review .field small{margin:0}
+.import-review .ir-fields :is(.ir-name,.ir-duplicateAction){grid-column:1/-1}
+.import-review .ir-fx,.import-review .ir-line{padding:1rem;margin:1rem 0;border:1px solid var(--border);border-radius:.7rem;min-width:0}
+.import-review .ir-line .field:first-child{grid-column:1/-1}
+.import-review [data-fx-preview]{display:block;margin-top:.75rem}
+.import-review summary{font-weight:700;cursor:pointer;padding:.55rem 0}
+.import-review .ir-actions{border-top:1px solid var(--border);margin-top:1rem;padding-top:1rem}
+.import-review .ir-actions .btn-primary{flex:2 1 12rem}
+.import-review [data-review-back]{display:none}
+.import-review [data-related-batches] .btn{margin:.5rem .5rem 0 0}
+.import-review[aria-busy=true]{cursor:progress}
+.import-review[aria-busy=true] button{opacity:.65}
+@media(max-width:780px){
+  .import-review .ir-layout{grid-template-columns:minmax(0,1fr)}
+  .import-review.ir-detail-step .ir-list,.import-review:not(.ir-detail-step) #importReviewDetail{display:none}
+  .import-review.ir-detail-step [data-review-back]{display:inline-flex;margin-bottom:.75rem}
+  .import-review.ir-detail-step [data-review-status]{scroll-margin-top:1rem}
+  .import-review .ir-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem .5rem}
+  .import-review [data-review-list]{max-height:none;scrollbar-gutter:auto}
+  .import-review .ir-row [data-select]{width:22px;height:22px;min-height:22px}
+  .import-review .ir-row label{flex-basis:44px}
+  .import-review input,.import-review select{font-size:1rem}
+  .import-review .ir-actions .btn-primary{flex-basis:100%}
+  .import-review :is(.ir-list,#importReviewDetail,#importReviewSummary){padding:.8rem}
+}

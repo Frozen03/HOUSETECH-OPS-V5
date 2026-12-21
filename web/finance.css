@@ -192,7 +192,7 @@ details.panel[open]>summary{margin-bottom:1rem}details.panel p{line-height:1.55}
 .table-wrap{max-height:68vh;overflow:auto;overscroll-behavior:contain}.data-table thead th{position:sticky;top:0;z-index:1;background:var(--card)}
 .panel .row-actions{gap:.65rem}.panel:has(>summary){margin-bottom:1rem}
 #financeMenuToggle{display:none}
-.inbound-files{display:grid;gap:.4rem;max-height:280px;overflow:auto;margin:1rem 0}.inbound-file{display:flex;align-items:center;gap:.65rem;padding:.6rem;border:1px solid var(--border);border-radius:.6rem}.inbound-file small{display:block;color:var(--muted)}#inboundPanel>.filters{margin-top:1rem}#inboundPreview input:not([type=checkbox]){min-width:130px}#inboundPreview small{display:block;color:var(--muted);margin-top:.35rem}
+.inbound-files{display:grid;gap:.4rem;max-height:280px;overflow:auto;margin:1rem 0}.inbound-file{display:flex;align-items:center;gap:.65rem;padding:.6rem;border:1px solid var(--border);border-radius:.6rem}.inbound-file small{display:block;color:var(--muted)}#inboundPanel>.filters{margin-top:1rem}
 body.finance-pro.auto-theme:not(.dark-mode) :is(.panel,.kpi,.gate-card,.modal-card,.sidebar,.topbar){background:rgba(255,254,251,.97)!important;border-color:rgba(35,31,28,.45)!important;backdrop-filter:none;-webkit-backdrop-filter:none}
 #view-catalog>.split{grid-template-columns:minmax(0,1fr)}
 #view-catalog small{display:block;color:var(--muted);margin-top:.3rem}
@@ -721,40 +721,6 @@ body.dark-mode #billDialog{background:#111827}
   #billDialog .bill-footer .btn{flex:1 1 8rem;white-space:normal;min-height:44px}
 }
 
-/* Editable prices and text identifiers in the existing import review. */
-#inboundPreview.import-catalog .table-wrap{margin:.75rem 0}
-#inboundPreview.import-catalog .table-wrap:not(:has(tr:nth-child(4))){max-height:none}
-#inboundPreview.import-catalog .data-table{width:100%;min-width:0;table-layout:fixed}
-#inboundPreview.import-catalog>.btn{margin:0 .35rem .5rem 0}
-#inboundPreview.import-catalog .data-table :is(td,th){white-space:normal;overflow-wrap:anywhere;vertical-align:top}
-#inboundPreview.import-catalog .data-table :is(th,td):first-child{width:4.5rem}
-#inboundPreview.import-catalog .data-table :is(th,td):nth-child(2){width:23%}
-#inboundPreview.import-catalog .data-table :is(th,td):nth-child(4){width:6rem}
-#inboundPreview.import-catalog .data-table :is(th,td):last-child{width:23%}
-#inboundPreview.import-catalog [data-field]{width:100%;min-width:0}
-#inboundPreview.import-catalog [data-field=proposedPrice]{font-variant-numeric:tabular-nums;font-weight:650}
-#inboundPreview.import-catalog small.import-price-issue{color:var(--danger);font-weight:600}
-#inboundPreview.import-catalog [data-import-original]{display:block;margin-top:.35rem}
-.import-review-dialog{background:#fff;overflow-wrap:anywhere}
-body.dark-mode .import-review-dialog{background:#111827}
-.import-review-dialog::backdrop{background:rgba(15,23,42,.58)}
-@media(max-width:1150px){
-  #inboundPreview.import-catalog .table-wrap{border:0}
-  #inboundPreview.import-catalog :is(table,tbody){display:block}
-  #inboundPreview.import-catalog [data-import-row]{align-items:start}
-  #inboundPreview.import-catalog td:is(:nth-child(5),:nth-child(6))::before{min-height:2.8em}
-  #inboundPreview.import-catalog .data-table thead{display:none}
-  #inboundPreview.import-catalog [data-import-row]:not([hidden]){
-    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;
-    padding:.75rem;margin:.75rem 0;border:1px solid var(--border);border-radius:.75rem
-  }
-  #inboundPreview.import-catalog .data-table [data-import-row] td:nth-child(n){display:block;width:auto;border:0;padding:0;min-width:0}
-  #inboundPreview.import-catalog td:is(:first-child,:nth-child(2),:last-child){grid-column:1/-1}
-  #inboundPreview.import-catalog td[data-label]::before{content:attr(data-label);display:block;font-weight:600;margin-bottom:.3rem}
-  #inboundPreview.import-catalog td:first-child::after{content:' Uvozi'}
-  #inboundPreview.import-catalog [data-field]{min-height:44px}
-}
-
 /* Potrditev referenčnih predlogov cenika */
 dialog.v5-confirm{background:#121d2b;color:var(--text);overflow-wrap:anywhere}
 body.auto-theme:not(.dark-mode) dialog.v5-confirm{background:#fffefb}
@@ -766,11 +732,11 @@ dialog.v5-confirm::backdrop{background:rgba(9,17,29,.55)}
 #view-catalog [data-catalog-pane=stock] .data-table{min-width:0;width:100%}
 #view-catalog [data-catalog-pane=stock] :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:.6rem}
 #materialsBody [data-mat-price]{width:7.3rem;min-width:0}
-#materialsBody tr:focus-within,#inboundPreview [data-import-row]:focus-within{outline:2px solid var(--primary,#2868de);outline-offset:-2px}
+#materialsBody tr:focus-within{outline:2px solid var(--primary,#2868de);outline-offset:-2px}
 .material-manager-link{display:block;color:var(--primary,#3774ef);font-size:.875rem;line-height:1.45;margin:.35rem 0;text-decoration:underline;text-underline-offset:.18em}
 .material-manager-link:focus-visible,#openMaterialManager:focus-visible{outline:3px solid currentColor;outline-offset:3px}
-#openMaterialManager,.import-catalog [data-import-material]{white-space:normal;height:auto;min-height:44px;text-align:center}
-.import-catalog [data-import-material]{margin-top:.5rem}
+#openMaterialManager{white-space:normal;height:auto;min-height:44px;text-align:center}
+
 @media(max-width:1250px){
  #view-catalog [data-catalog-pane=stock] .split{grid-template-columns:minmax(0,1fr)}
 }
@@ -790,4 +756,63 @@ dialog.v5-confirm::backdrop{background:rgba(9,17,29,.55)}
  #servicesBody td:last-child{grid-column:2;grid-row:3/5}
  #servicesBody td:nth-child(4){grid-column:1}
  .material-manager-link{display:flex;align-items:center;gap:.5rem;min-height:44px;margin:0}
+}
+
+/* Finance PRO · Uvoz in izvoz */
+#view-imports [hidden]{display:none!important}
+#view-imports :is(.transfer-heading,[data-transfer-panel],.transfer-picker){min-width:0;max-width:100%;overflow-wrap:anywhere}
+#view-imports .transfer-heading{padding:.35rem .9rem;margin-bottom:.85rem}
+.transfer-tabs{display:flex;align-items:stretch;gap:1.3rem}
+.transfer-tabs button{font:inherit;font-weight:650;font-size:.95rem;background:none;color:var(--muted);border:0;border-bottom:3px solid transparent;padding:.75rem .45rem;cursor:pointer}
+.transfer-tabs button[aria-selected=true]{border-bottom-color:#3979ff;color:var(--text)}
+#view-imports :focus-visible{outline:2px solid #377ef0;outline-offset:3px}
+#inboundProgress:empty,#exportStatus:empty{display:none}
+#inboundProgress:not(:empty),#exportStatus:not(:empty){padding:.55rem .7rem;border-radius:.45rem;background:rgba(55,125,236,.15);margin:.65rem 0}
+#view-imports .transfer-error:not(:empty){background:#ffe5d9;color:#7f2a0a}
+#view-imports .transfer-upload{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.75rem;padding:1.35rem}
+.transfer-upload h2,.transfer-picker .field,#view-imports .transfer-filters .field{margin:0}
+.transfer-upload .field{margin-top:1rem}
+.transfer-upload :is(select,input),.transfer-picker select,.transfer-filters :is(input,select){min-width:0;width:100%;max-width:100%}
+.transfer-upload .row-actions{display:flex;align-items:center;justify-content:flex-end;gap:.55rem;flex-wrap:wrap;margin-top:.85rem}
+.transfer-drop{position:relative;display:grid;place-items:center;align-content:center;gap:.75rem;text-align:center;padding:1.4rem;min-height:12.5rem;cursor:pointer;border:2px dashed #7b99cb;border-radius:1rem;background:rgba(55,125,236,.06)}
+.transfer-drop :is(b,small){min-width:0;max-width:100%;overflow-wrap:anywhere}
+.transfer-drop small{color:var(--muted)}
+.transfer-drop i{font-size:1.9rem;color:var(--primary)}
+.transfer-drop input[type=file]{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.transfer-drop:focus-within,.transfer-drop.over{border-color:#347aff;background:rgba(55,125,236,.15);outline:2px solid #347aff;outline-offset:2px}
+#view-imports .transfer-picker{display:flex;align-items:flex-end;gap:.8rem;margin-bottom:.85rem}
+.transfer-picker .field{flex:1;min-width:0}
+.transfer-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.8rem;align-items:end;margin:.85rem 0}
+#transferPanel-history .transfer-filters{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.transfer-filters .field{min-width:0}
+.transfer-list{display:flex;align-items:center;gap:.65rem;padding:.75rem 0;border-top:1px solid var(--border)}
+.transfer-list b{margin-right:auto;min-width:0}
+#transferEvents .data-table{width:100%;min-width:0;table-layout:fixed}
+#transferEvents .data-table :is(td,th){white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+#transferEvents .data-table :is(td,th):nth-child(2){width:11%}
+#transferEvents .data-table small{display:block;margin-top:.4rem;color:var(--muted)}
+#transferEvents .btn,.transfer-list button,#view-imports .transfer-filters button{max-width:100%;height:auto;white-space:normal}
+#inboundFiles{display:grid;max-height:18rem;overflow:auto;gap:.4rem;margin:1rem 0}
+#transferFolders summary{cursor:pointer;font-weight:600}
+@media(max-width:1000px){
+ #view-imports .transfer-upload{grid-template-columns:1fr;gap:.65rem}
+ .transfer-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #transferEvents .data-table,#transferEvents tbody{display:block}
+ #transferEvents thead{display:none}
+ #transferEvents tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;padding:1rem;border-bottom:1px solid var(--border)}
+ #transferEvents .data-table tr td:nth-child(n){display:block;width:auto;border:0;padding:0;min-width:0}
+ #transferEvents td:last-child{grid-column:1/-1}
+ #transferEvents td:not(:last-child)::before{content:attr(data-label);display:block;color:var(--muted);font-size:.82rem;margin-bottom:.25rem}
+}
+@media(max-width:620px){
+ #view-imports .transfer-heading{padding:.35rem .6rem}
+ .transfer-tabs{gap:0;justify-content:space-between}
+ .transfer-tabs button{padding:.7rem .16rem;font-size:.85rem}
+ .transfer-filters,#transferPanel-history .transfer-filters{grid-template-columns:minmax(0,1fr)}
+ #view-imports .transfer-upload{padding:.95rem}
+ .transfer-drop{min-height:10rem;padding:.8rem}
+ #view-imports .transfer-picker{flex-direction:column;align-items:stretch}
+ .transfer-upload .row-actions button,#downloadDocuments{width:100%}
+ #resumeImport .transfer-list{display:grid;grid-template-columns:1fr}
+ .transfer-list{flex-wrap:wrap}
 }
