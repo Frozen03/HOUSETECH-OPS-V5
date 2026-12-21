@@ -16,7 +16,64 @@ async function fetchJSON(url,{method='GET',body,finance=true,signal}={}){
   if(!r.ok)throw Object.assign(new Error(result.error||result.message||'Napaka ('+r.status+')'),{status:r.status,data:result});
   return result;
 }
-async function adminReload(){if(!isOwnerOrCeo())return;[usersDir,projects]=await Promise.all([fetchJSON('/users'),fetchJSON('/projects')]);renderUsersAdmin();document.getElementById('userCount').textContent=Object.values(usersDir).filter(u=>!u.disabled).length;document.getElementById('projectCount').textContent=projects.length;for(const [id,max] of [['projectPreview',5],['projectList',Infinity]]){const el=document.getElementById(id);el.replaceChildren();if(!projects.length)el.textContent='Ni projektov.';projects.slice(0,max).forEach(p=>{const row=document.createElement('div');row.className='list-row';row.textContent=p.name||'Neimenovan projekt';el.appendChild(row);});}await loadAdminTeams();}
+// Share reads only while they are pending. A write invalidates an earlier directory read.
+const adminReads=new Map();
+let adminRevision=0;
+function adminRead(path){
+  if(adminReads.has(path))return adminReads.get(path);
+  const request=fetchJSON(path).finally(()=>{
+    if(adminReads.get(path)===request)adminReads.delete(path);
+  });
+  adminReads.set(path,request);
+  return request;
+}
+async function adminReload(view='users',afterSave=false){
+  if(!isOwnerOrCeo())return;
+  if(afterSave){
+    adminReads.delete('/users');
+    view=document.querySelector?.('#sideNav [aria-current="page"]')?.dataset.view||view;
+    if(!['dashboard','projects','users','teams'].includes(view))return;
+  }
+  const revision=++adminRevision;
+  const editor=view==='teams'?'adminAddTeam':view==='users'?'admNewUser':null;
+  const panel=editor&&document.getElementById(view==='teams'?'adminTeamList':'admUserList');
+  if(editor){
+    document.getElementById(editor).disabled=true;
+    panel.textContent=view==='teams'?'Nalagam ekipe …':'Nalagam uporabnike …';
+  }
+  let directory,list,teams;
+  try{
+    [directory,list,teams]=await Promise.all([
+      view==='projects'?null:adminRead('/users'),
+      view==='users'?null:adminRead('/projects'),
+      view==='teams'?adminRead('/teams'):null
+    ]);
+  }catch(error){
+    if(revision!==adminRevision)return;
+    if(panel)panel.textContent='Nalaganje ni uspelo. Za ponovni poskus znova odpri zavihek.';
+    throw error;
+  }
+  if(revision!==adminRevision||!isOwnerOrCeo())return;
+  if(directory)usersDir=directory;
+  if(list)projects=list;
+  if(editor)document.getElementById(editor).disabled=false;
+  if(view==='teams')return loadAdminTeams(teams);
+  if(view==='users')return renderUsersAdmin();
+  if(view==='dashboard'){
+    document.getElementById('userCount').textContent=Object.values(usersDir).filter(u=>!u.disabled).length;
+    document.getElementById('projectCount').textContent=projects.length;
+  }
+  const preview=view==='dashboard';
+  const el=document.getElementById(preview?'projectPreview':'projectList');
+  el.replaceChildren();
+  if(!projects.length)el.textContent='Ni projektov.';
+  for(const p of preview?projects.slice(0,5):projects){
+    const row=document.createElement('div');
+    row.className='list-row';
+    row.textContent=p.name||'Neimenovan projekt';
+    el.appendChild(row);
+  }
+}
 let editingUser=null,savingUser=false;
 function renderUsersAdmin(){
   function node(tag,className,text){
@@ -62,6 +119,10 @@ function renderUsersAdmin(){
     ul.appendChild(row);
   }
 }
+const userRoleFields={
+  roleOwner:['Owner'],roleCEO:['CEO'],roleManager:['vodja'],roleEmployee:['zaposlen','zaposleni'],
+  roleStudent:['študent','student'],roleContractor:['sp','s.p.'],roleAccountant:['racunovodja','računovodja']
+};
 function admEditUser(email=null){
   if(!isOwnerOrCeo()||savingUser)return;
   editingUser=email;
@@ -72,14 +133,12 @@ function admEditUser(email=null){
   document.getElementById('roleTvZaslon').checked=(u.roles||[]).some(role=>['tv','tv zaslon'].includes(String(role).trim().toLowerCase()));
   document.getElementById('admUserEmail').value=email||'';
   document.getElementById('admUserName').value=u.name||'';
-  document.getElementById('roleOwner').checked   =(u.roles||[]).includes('Owner');
-  document.getElementById('roleCEO').checked     =(u.roles||[]).includes('CEO');
-  document.getElementById('roleManager').checked =(u.roles||[]).includes('vodja');
-  document.getElementById('leaveApproval').checked=u.leaveApproval===true;document.getElementById('leaveApproval').disabled=!document.getElementById('roleManager').checked;
-  document.getElementById('roleEmployee').checked=(u.roles||[]).includes('zaposlen');
-  document.getElementById('roleStudent').checked =(u.roles||[]).includes('študent');
-  document.getElementById('roleContractor').checked =(u.roles||[]).some(r=>r==='sp'||r==='s.p.');
-  document.getElementById('roleAccountant').checked =(u.roles||[]).includes('racunovodja');
+  for(const [field,aliases] of Object.entries(userRoleFields)){
+    document.getElementById(field).checked=(u.roles||[]).some(r=>aliases.includes(r));
+  }
+  const approval=document.getElementById('leaveApproval');
+  approval.checked=u.leaveApproval===true;
+  approval.disabled=!document.getElementById('roleManager').checked;
   document.getElementById('admUserDialog').showModal();
   document.getElementById('admUserName').focus();
 }
@@ -87,7 +146,9 @@ document.getElementById('roleManager').onchange=e=>{const permission=document.ge
 document.getElementById('admNewUser').onclick=()=>admEditUser();
 document.getElementById('admCancelUser').onclick=()=>{if(!savingUser)document.getElementById('admUserDialog').close();};
 document.getElementById('admUserDialog').addEventListener('cancel',e=>{if(savingUser)e.preventDefault();});
-document.getElementById('admUserSearch').addEventListener('input',renderUsersAdmin);
+document.getElementById('admUserSearch').addEventListener('input',()=>{
+  if(!document.getElementById('admNewUser').disabled)renderUsersAdmin();
+});
 document.getElementById('admUserForm').addEventListener('submit',async e=>{
   e.preventDefault();if(savingUser)return;
   if(!isOwnerOrCeo()) return alert('Samo Owner/CEO');
@@ -95,28 +156,31 @@ document.getElementById('admUserForm').addEventListener('submit',async e=>{
   const name =document.getElementById('admUserName').value.trim();
   if(!email||!name) return alert('Vnesi email in ime');
 
-  const roles=[];
-  if(document.getElementById('roleTvZaslon').checked)roles.push('TV zaslon');
-  if(document.getElementById('roleOwner').checked) roles.push('Owner');
-  if(document.getElementById('roleCEO').checked) roles.push('CEO');
-  if(document.getElementById('roleManager').checked) roles.push('vodja');
-  if(document.getElementById('roleEmployee').checked) roles.push('zaposlen');
-  if(document.getElementById('roleStudent').checked) roles.push('študent');
-  if(document.getElementById('roleContractor').checked) roles.push('sp');
-  if(document.getElementById('roleAccountant').checked) roles.push('racunovodja');
-
   const error=document.getElementById('admEditorError');error.hidden=true;
   if(!editingUser&&usersDir[email]){error.textContent='Uporabnik že obstaja. Izberi Uredi.';error.hidden=false;return;}
   const oldRoles=usersDir[email]?.roles||[];
-  const known=['Owner','CEO','vodja','zaposlen','zaposleni','študent','student','sp','s.p.','racunovodja','računovodja','TV','TV zaslon'];
+  const known=['TV','TV zaslon'];
+  const roles=[];
+  if(document.getElementById('roleTvZaslon').checked){
+    // Combined accounts use the original TV permission for /tv/access.
+    if(oldRoles.includes('TV'))roles.push('TV');
+    if(!oldRoles.includes('TV')||oldRoles.includes('TV zaslon'))roles.push('TV zaslon');
+  }
+  for(const [field,aliases] of Object.entries(userRoleFields)){
+    known.push(...aliases);
+    if(!document.getElementById(field).checked)continue;
+    const retained=oldRoles.filter(r=>aliases.includes(r));
+    roles.push(...(retained.length?retained:[aliases[0]]));
+  }
   for(const r of oldRoles)if(!known.includes(r))roles.push(r);
   savingUser=true;document.getElementById('admAddUser').disabled=true;
   try{
-  if(!editingUser){await fetchJSON('/users',{method:'POST',body:{email,name}});editingUser=email;document.getElementById('admUserEmail').readOnly=true;}
-  await fetchJSON('/users/'+encodeURIComponent(email), { method:'PATCH', body:{ name, roles,leaveApproval:roles.includes('vodja')&&document.getElementById('leaveApproval').checked } });
-  document.getElementById('admUserDialog').close();
-  toast('Uporabnik je shranjen.');
-  await adminReload();
+    const body={name,roles,leaveApproval:roles.includes('vodja')&&document.getElementById('leaveApproval').checked};
+    if(editingUser)await fetchJSON('/users/'+encodeURIComponent(email),{method:'PATCH',body});
+    else await fetchJSON('/users',{method:'POST',body:{email,...body}});
+    document.getElementById('admUserDialog').close();
+    toast('Uporabnik je shranjen.');
+    await adminReload('users',true);
   }catch(e){error.textContent=e.message;error.hidden=false;toast(e.message,true);}
   finally{savingUser=false;document.getElementById('admAddUser').disabled=false;}
 });
@@ -129,6 +193,6 @@ async function admDelUser(email){
     if(e.status===403) return alert('Uporabnika z vlogo Owner ni mogoče izbrisati.');
     return alert('Napaka pri brisanju uporabnika: ' + e.message);
   }
-  await adminReload();
+  await adminReload('users',true);
 }
 

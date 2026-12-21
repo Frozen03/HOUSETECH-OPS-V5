@@ -193,7 +193,7 @@
     });
     admin.querySelector('summary').classList.toggle('active',isAdmin);
     if(isAdmin){admin.open=true;adminShowPage(view);}
-    if(isAdmin||view==='dashboard'||view==='projects')adminReload().catch(e=>toast(e.message,true));
+    if(isAdmin||view==='dashboard'||view==='projects')adminReload(view).catch(e=>toast(e.message,true));
     if(view==='payroll-settings')window.managerPayroll?.load();
     if(view==='compliance'){
       Promise.resolve().then(()=>window.managerCompliance?.load?.()).catch(e=>toast(e?.message||'Skladnosti ni mogoče naložiti.',true));

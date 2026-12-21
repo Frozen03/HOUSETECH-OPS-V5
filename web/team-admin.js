@@ -32,16 +32,13 @@
   }
   window.adminShowPage=function(page){
     el('tab-admin').classList.toggle('admin-show-teams',page==='teams');
-    for(const [id,active]of [['adminUsersTab',page==='users'],['adminTeamsTab',page==='teams']]){
-      el(id).classList.toggle('btn-primary',active);el(id).classList.toggle('btn-outline',!active);el(id).setAttribute('aria-pressed',String(active));
-    }
   };
-  window.loadAdminTeams=async function(){
+  window.loadAdminTeams=async function(loadedRows){
     if(!isOwnerOrCeo())return;
     const list=el('adminTeamList');
     list.textContent='Nalagam ekipe …';
     try{
-      rows=await fetchJSON('/teams');
+      rows=loadedRows??await fetchJSON('/teams');
       clear(list);
       if(!rows.length){
         list.appendChild(node('p','admin-team-note','Ni ekip. Dodaj prvo ekipo in ji dodeli projekte.'));
@@ -107,8 +104,6 @@
     try{await fetchJSON('/teams/'+encodeURIComponent(id),{method:'DELETE'});await loadAdminTeams();toast('Ekipa je izbrisana.');}catch(error){toast(error.message,true);}
   };
   document.addEventListener('DOMContentLoaded',()=>{
-    el('adminUsersTab').addEventListener('click',()=>adminShowPage('users'));
-    el('adminTeamsTab').addEventListener('click',()=>adminShowPage('teams'));
     el('adminAddTeam').addEventListener('click',()=>openTeamEditor());
     el('teamEditClose').addEventListener('click',()=>closeTeamEditor());
     el('teamEditCancel').addEventListener('click',()=>closeTeamEditor());

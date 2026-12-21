@@ -22,6 +22,23 @@ module.exports=function(app,c){
  for(const batch of space.batches)assertOwner(batch);
  const {event}=require('./transfer-log');
  const {hasDraft}=require('./import-review-draft');
+ // Reject and draft share one publication point. Always resolve the latest
+ // batch inside the storage lock so an older screen cannot replace a result.
+ function updateBatch(id,change){
+  return c.storage.mutate(()=>{
+   const current=space.batches.find(b=>b.id===id);
+   if(!current||sales.purchaseBatch(current))throw Error('Paket ni na voljo za pregled.');
+   const next=change(current);
+   c.writeJSON(file,{...space,batches:space.batches.map(b=>b===current?next:b)});
+   Object.assign(current,next);
+   return current;
+  });
+ }
+ function remainingDrafts(batch,done){
+  return (batch.drafts||[]).map(d=>({...d,...cleanDraft(batch,{
+   ...d,selectedIds:(d.selectedIds||[]).filter(id=>!done.has(id)),edits:d.edits||{}
+  })})).filter(hasDraft);
+ }
  const save=()=>c.writeJSON(file,space),wrap=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){
   if(c.transfer&&req.method==='POST'){
    const batch=space.batches.find(b=>b.id===(req.params?.id||req.body?.batchId)&&!sales.purchaseBatch(b));
@@ -251,28 +268,24 @@ module.exports=function(app,c){
   intelligence.confirm(req.body);
   const batch=space.batches.find(b=>b.id===req.params.id);
   if(!batch||sales.purchaseBatch(batch))return res.sendStatus(404);
-  await c.storage.mutate(()=>{
+  await updateBatch(batch.id,batch=>{
    const {selectedIds}=cleanDraft(batch,{selectedIds:req.body.selectedIds,edits:{}});
    if(!selectedIds.length)throw new Error('Najprej izberi predloge.');
    const ids=new Set(selectedIds);
    const next={...batch,rows:batch.rows.map(r=>ids.has(r.id)?{...r,rejected:true,rejectedBy:req.user.email,rejectedAt:Date.now()}:r)};
    next.events=[...(batch.events||[]),event(req.user.email,'rejected',{count:ids.size})];
-   next.drafts=(batch.drafts||[]).map(d=>({...d,...cleanDraft(next,{...d,selectedIds:d.selectedIds.filter(id=>!ids.has(id))})})).filter(hasDraft);
-   c.writeJSON(file,{...space,batches:space.batches.map(b=>b===batch?next:b)});
-   Object.assign(batch,next);
+   next.drafts=remainingDrafts(next,ids);
+   return next;
   });
   res.json(publicBatch(batch,req.user.email));
  }));
  router.post('/batches/:id/draft',wrap(async(req,res)=>{
-  const batch=space.batches.find(b=>b.id===req.params.id);if(!batch||sales.purchaseBatch(batch))throw new Error('Paket ne obstaja ali je iz prejetega računa.');
-  const draft=await c.storage.mutate(()=>{
+  const updated=await updateBatch(req.params.id,batch=>{
    const draft={...cleanDraft(batch,req.body),by:req.user.email,at:Date.now()};
-   const next={...batch,drafts:[...(batch.drafts||[]).filter(d=>d.by!==req.user.email),draft],
+   return {...batch,drafts:[...(batch.drafts||[]).filter(d=>d.by!==req.user.email),draft],
     events:[...(batch.events||[]),event(req.user.email,'draft',{count:draft.selectedIds.length})]};
-   c.writeJSON(file,{...space,batches:space.batches.map(b=>b===batch?next:b)});
-   Object.assign(batch,next);return draft;
   });
-  res.json({draft});
+  res.json({draft:updated.drafts.find(d=>d.by===req.user.email)});
  }));
  router.post('/customers',c.upload.single('file'),wrap(async(req,res)=>{if(!req.file||!['.xlsx','.xls','.csv'].includes(path.extname(req.file.originalname).toLowerCase()))throw new Error('Izberi Excel ali CSV seznam strank.');res.json(await stage([req.file],'customers',req.body.useAI==='true',req.user.email));}));
  router.post('/apply',wrap(async(req,res)=>{
@@ -370,7 +383,7 @@ module.exports=function(app,c){
   const done=new Set(rows.map(r=>r.id));
   batch.rows=batch.rows.map(r=>done.has(r.id)?{...r,importDecision:decisions.get(r.id)||r.importDecision,
    confirmedEdits:edits[r.id]||{},applied:true,appliedBy:req.user.email,appliedAt:Date.now()}:r);
-  batch.drafts=(batch.drafts||[]).map(d=>({...d,...cleanDraft(batch,{...d,selectedIds:d.selectedIds.filter(id=>!done.has(id))})})).filter(hasDraft);
+  batch.drafts=remainingDrafts(batch,done);
   batch.events=[...(batch.events||[]),event(req.user.email,'applied',{count:added,skipped})];
   c.writeJSON(file,next);
   const reply={added,skipped,batch:publicBatch(batch,req.user.email)};

@@ -162,7 +162,6 @@ body.auto-morning:not(.dark-mode){background:linear-gradient(145deg,#fff 0%,#fff
 body.auto-evening:not(.dark-mode){background:linear-gradient(145deg,#fff 0%,#fff9ed 48%,#fdf3e4 75%,#fff 100%) fixed}
 body:not(.dark-mode) .sidebar{background:rgba(255,254,250,.9)}
 .import-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin:.75rem 0}.import-summary>div{padding:.6rem;border:1px solid var(--border);border-radius:.7rem;background:var(--panel)}
-.catalog-table{min-width:1100px}.status-chip{font-size:.72rem;font-weight:900;border:1px solid var(--border);border-radius:999px;padding:.2rem .45rem;white-space:nowrap}
 body.auto-day:not(.dark-mode){background:linear-gradient(145deg,#fff 0%,#fffdf8 58%,#fbf7ef 100%) fixed}
 .theme-label{font-size:.78rem;white-space:nowrap}
 body:not(.dark-mode) .project-check:has(input:checked){outline:2px solid #34312d;outline-offset:2px;background:#f2efe9}
@@ -176,9 +175,9 @@ body:not(.dark-mode){--card:#fffefd;--panel:#f9f7f3;background:linear-gradient(1
 
 .settlement-all input[type="checkbox"]{width:18px!important;height:18px;min-width:18px;flex:0 0 18px;margin:0}.settlement-all{justify-content:flex-start!important;white-space:nowrap}
 
-#view-v5 details.panel{display:block}#view-v5 summary,.v5-builder-tax summary{font-weight:800;font-size:17px;cursor:pointer;padding:8px 0}#view-v5 .field{margin:10px 0}#view-v5 small{display:block;color:var(--muted);margin-top:6px}.v5-table td{vertical-align:top}.v5-table textarea{min-width:220px}.v5-table input[type=number]{min-width:90px}.v5-pre{white-space:pre-wrap}.v5-confirm{display:flex;gap:10px;align-items:center;margin:18px 0}.v5-builder-tax{margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:12px}#view-v5 input[type=checkbox],.v5-builder-tax input[type=checkbox]{width:18px!important;min-width:18px;height:18px;vertical-align:middle}#view-v5 details>div{margin-top:12px}#view-v5 .form-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.v5-builder-tax summary{font-weight:800;font-size:17px;cursor:pointer;padding:8px 0}.v5-confirm{display:flex;gap:10px;align-items:center;margin:18px 0}.v5-builder-tax{margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:12px}.v5-builder-tax input[type=checkbox]{width:18px!important;min-width:18px;height:18px;vertical-align:middle}
 
-.v5-table{table-layout:auto;min-width:1050px}.v5-table td:first-child{min-width:95px}.v5-table td:nth-child(6){min-width:170px}#view-v5 details .row-actions{flex-wrap:wrap}
+
 
 /* Task-focused navigation and compact secondary tools. Document print templates are separate. */
 .nav{gap:.15rem}.nav-btn{padding:.55rem .75rem}.nav-group{padding:.65rem .75rem .15rem}
@@ -217,7 +216,7 @@ body.finance-pro.auto-theme:not(.dark-mode) :is(.panel,.kpi,.gate-card,.modal-ca
  #docsBody td[colspan]{grid-column:1/-1;grid-row:1}
 }
 
-#view-planning small,#view-payroll td small{display:block;color:var(--muted);margin-top:.3rem}#view-planning .filters{gap:1rem;margin-top:1rem;align-items:end}#view-planning .field{display:flex;flex-direction:column;gap:.4rem}#v5Locations [data-find-address]{margin-top:.4rem}#payrollBody select{min-width:105px}#payrollBody td:first-child{min-width:150px;overflow-wrap:anywhere}#payrollBody td:nth-child(6){min-width:125px}#payrollBody td:nth-child(7){min-width:155px}
+#view-payroll td small{display:block;color:var(--muted);margin-top:.3rem}#payrollBody select{min-width:105px}#payrollBody td:first-child{min-width:150px;overflow-wrap:anywhere}#payrollBody td:nth-child(6){min-width:125px}#payrollBody td:nth-child(7){min-width:155px}
 
 .document-step>.field{max-width:440px}.document-step h2{margin-top:.4rem}
 .document-modes{border:0;padding:0;margin:1rem 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;min-width:0}

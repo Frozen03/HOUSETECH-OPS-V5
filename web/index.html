@@ -1865,10 +1865,9 @@ function selectTab(name){
   if(name==="leaves"){ refreshLeavesPanel(); }
 
   if(name==="reports"){ prepareReportFilters(); renderReports(); }
-  if(name==="material"){ try{ renderMaterialPanel(); }catch(e){} }
+  if(name==="material")refreshMaterialView();
   if(name==="plan"){ renderPlan(); }
   if(name==="journals"){ renderJournalsInit(); }
-  if(name==="material"){ renderMaterialPanel(); }
 }
 document.querySelectorAll(".tab-btn[data-tab]").forEach(btn=>btn.addEventListener("click",()=>selectTab(btn.getAttribute("data-tab"))));
 
@@ -3709,7 +3708,7 @@ document.getElementById('admAddProject')?.addEventListener('click', HTSaveGuard.
   document.getElementById('admProjectName').value='';
   fillProjectSchedule('admProject', { priority:2, deadline:null, requiredCrew:0 });
   await adminReload();
-},'ops:add-project',()=>[document.getElementById('admAddProject'),document.getElementById('prAddBtn')].filter(Boolean)));
+},'ops:add-project',()=>document.getElementById('admAddProject')));
 let projectEditId=null, projectEditSaving=false;
 function admEditProject(id){
   if (!isOwnerOrCeo() || projectEditSaving) return;
@@ -3776,7 +3775,7 @@ async function admDelProject(id){
   await adminReload();
 }
 async function adminReload(){
-  if(!accessToken) return;
+  if(!me||!(accessToken||sessionViaCookie)||isTvKioskUser(me)) return;
   usersDir = await fetchJSON('/users');
   projects = await fetchJSON('/projects');
   materialsCatalog = mapMaterialsToCatalog((await fetchJSON('/materials?page=1&limit=25')).items);
@@ -3883,7 +3882,27 @@ function renderMatSelectOptions(){
   });
 }
 
-async function loadMaterialStock(){const params=new URLSearchParams({category:document.getElementById('matCatFilter')?.value||'',q:document.getElementById('matSearch')?.value||''});matStock=await htPageRows('stock','/materials/stock?'+params,'matTbody',async()=>{await loadMaterialStock();renderMaterialTable();renderMatSelectOptions();});matStockAll=matStock.slice();window.__matCatsAll=(window.htPageMeta?.stock?.categories||[]).map(category=>({category}));window.__matCatsAllLoaded=true;return matStock;}
+let stockRequest=0;
+async function loadMaterialStock(){
+  const version=++stockRequest;
+  const params=new URLSearchParams({category:document.getElementById('matCatFilter')?.value||'',q:document.getElementById('matSearch')?.value||''});
+  const rows=await htPageRows('stock','/materials/stock?'+params,'matTbody',renderMaterialPanel);
+  // An older request can resolve with an empty result after a newer search.
+  if(version!==stockRequest)return null;
+  matStock=rows;
+  matStockAll=matStock.slice();
+  window.__matCatsAll=(window.htPageMeta?.stock?.categories||[]).map(category=>({category}));
+  window.__matCatsAllLoaded=true;
+  return matStock;
+}
+
+async function refreshMaterialView(){
+  try{await renderMaterialPanel();}
+  catch(error){
+    const hint=document.getElementById('matSelectionHint');
+    if(hint)hint.textContent=error.message||'Zaloge ni bilo mogoče osvežiti.';
+  }
+}
 
 function renderMaterialTable(){
   const tb = document.getElementById('matTbody');
@@ -3932,13 +3951,13 @@ async function renderMaterialPanel(){
   if(!matPanelInited){
     matPanelInited = true;
     document.getElementById('matRefresh')?.addEventListener('click', async ()=>{
-      await renderMaterialPanel();
+      await refreshMaterialView();
       refreshAuthKpis();
     });
-    document.getElementById('matCatFilter')?.addEventListener('change', ()=>renderMaterialPanel());
+    document.getElementById('matCatFilter')?.addEventListener('change', refreshMaterialView);
     document.getElementById('matSearch')?.addEventListener('input', ()=>{
       clearTimeout(window.__matSearchT);
-      window.__matSearchT = setTimeout(()=>renderMaterialPanel(), 250);
+      window.__matSearchT = setTimeout(refreshMaterialView, 250);
     });
 
     document.getElementById('matNewBtn')?.addEventListener('click', ()=>{
@@ -3955,8 +3974,9 @@ async function renderMaterialPanel(){
       setTimeout(()=>document.getElementById('matNewName')?.dispatchEvent(new Event('input')), 0);
       openMatModal('matModalNew');
     });
-    document.getElementById('matNewName')?.addEventListener('input', ()=>{
-      const name = (document.getElementById('matNewName')?.value || '').trim().toLowerCase();
+    document.getElementById('matNewName')?.addEventListener('input', event=>{
+      const value=event.target.value;
+      const name=value.trim().toLowerCase();
       const catEl = document.getElementById('matNewCategory');
       const uomEl = document.getElementById('matNewUom');
       if(!catEl) return;
@@ -3975,7 +3995,11 @@ async function renderMaterialPanel(){
       } else {
         // Nov material: dovolimo urejanje kategorije + EM
         catEl.disabled = false;
-        if(uomEl) uomEl.disabled = false;
+        if(uomEl){
+          uomEl.disabled=false;
+          const listed=materialsCatalog?.[value];
+          if(listed?.uom)uomEl.value=listed.uom;
+        }
       }
     });
 
@@ -3999,12 +4023,6 @@ async function renderMaterialPanel(){
       loadMatTx();
     });
 
-    document.getElementById('matNewName')?.addEventListener('input', (e)=>{
-      const nm = e.target.value;
-      const info = materialsCatalog?.[nm];
-      if(info?.uom){ document.getElementById('matNewUom').value = info.uom; }
-    });
-
     document.getElementById('matEditId')?.addEventListener('change', ()=>fillMatEditFromSelection());
 
     document.getElementById('matNewSave')?.addEventListener('click', saveMatNew);
@@ -4015,7 +4033,7 @@ async function renderMaterialPanel(){
     document.getElementById('matTxNext')?.addEventListener('click', ()=>{ window.__matTxPage = (window.__matTxPage||1) + 1; renderMatTxPage(); });
   }
 
-  await loadMaterialStock();
+  if(!await loadMaterialStock())return;
   // categories dropdown
   const catSel = document.getElementById('matCatFilter');
   if(catSel){
@@ -4106,11 +4124,6 @@ async function saveMatEdit(){
   refreshAuthKpis();
 }
 
-function txTypeLabel(t){
-  const map = { in:'Prihod', out:'Odhod', edit:'Uredi', auto:'Auto (dnevnik)' };
-  return map[t] || t;
-}
-
 async function loadMatTx(){
   if(!window.__canMatTx) return alert('Nimaš pravic za ogled transakcij.');
   const id = document.getElementById('matTxId').value || '';
@@ -4172,6 +4185,7 @@ function matTxTypeLabel(t){
   if(s === 'in' || s === 'add' || s === 'prihod') return 'Prihod';
   if(s === 'out' || s === 'remove' || s === 'odhod') return 'Odhod';
   if(s === 'edit' || s === 'update') return 'Urejanje';
+  if(s === 'auto') return 'Auto (dnevnik)';
   if(s === 'auto_out') return 'Samodejni odhod';
   if(s === 'auto_in') return 'Samodejni prihod';
   if(s === 'adjust') return 'Popravek';
@@ -4325,18 +4339,14 @@ async function compressImageFile(file){
 async function appendOptimizedFiles(fd, field, files){ for(const f of [...files]) fd.append(field, await compressImageFile(f)); }
 
 /* ===== Prisotnost (ONLINE) ===== */
-const typeMap = { prihod:'in', odhod:'out', 'malica-začetek':'break-start', 'malica-konec':'break-end' };
-
-["clockIn","clockOut","breakStart","breakEnd"].forEach(id=>{
+for(const [id,type] of [['clockIn','in'],['clockOut','out']]){
   const btn=document.getElementById(id);
   if(btn){ btn.addEventListener('click', HTSaveGuard.wrap(async ()=>{
     if(!me) return alert("Najprej se prijavi.");
-    const map={clockIn:'prihod',clockOut:'odhod',breakStart:'malica-začetek',breakEnd:'malica-konec'};
-    const typ = typeMap[map[id]];
-    await fetchJSON('/presence', { method:'POST', body:{ type:typ } });
+    await fetchJSON('/presence', { method:'POST', body:{ type } });
     await renderTimeEntries(); // osveži seznam in gumbe
   },'ops:presence',[]));}
-});
+}
 
 const fmt=ts=>new Date(ts).toLocaleTimeString('sl-SI',{hour:'2-digit',minute:'2-digit'});
 const dmy=ts=>new Date(ts).toLocaleDateString('sl-SI');
@@ -4405,25 +4415,19 @@ function updatePresenceButtons(entries){
   const st = me ? computePresenceState(entries, me.email) : {isIn:false, onBreak:false};
   const bIn  = document.getElementById('clockIn');
   const bOut = document.getElementById('clockOut');
-  const bBS  = document.getElementById('breakStart');
-  const bBE  = document.getElementById('breakEnd');
 
   const loggedInUser = !!me;
 
   if(!loggedInUser){
-    [bIn,bOut,bBS,bBE].forEach(b=>{ if(b){ b.disabled=true; b.classList.add('opacity-50','cursor-not-allowed'); } });
+    [bIn,bOut].forEach(b=>{ if(b){ b.disabled=true; b.classList.add('opacity-50','cursor-not-allowed'); } });
     return;
   }
   if(st.isIn){
     if(bIn){ bIn.disabled = true; bIn.classList.add('opacity-50','cursor-not-allowed'); }
     if(bOut){ bOut.disabled = false; bOut.classList.remove('opacity-50','cursor-not-allowed'); }
-    if(bBS){ bBS.disabled = st.onBreak; bBS.classList.toggle('opacity-50', st.onBreak); bBS.classList.toggle('cursor-not-allowed', st.onBreak); }
-    if(bBE){ bBE.disabled = !st.onBreak; bBE.classList.toggle('opacity-50', !st.onBreak); bBE.classList.toggle('cursor-not-allowed', !st.onBreak); }
   }else{
     if(bIn){ bIn.disabled = false; bIn.classList.remove('opacity-50','cursor-not-allowed'); }
     if(bOut){ bOut.disabled = true; bOut.classList.add('opacity-50','cursor-not-allowed'); }
-    if(bBS){ bBS.disabled = true; bBS.classList.add('opacity-50','cursor-not-allowed'); }
-    if(bBE){ bBE.disabled = true; bBE.classList.add('opacity-50','cursor-not-allowed'); }
   }
 }
 
@@ -5281,17 +5285,6 @@ async function deleteProjectFile(fid){
   toast("Izbrisano.");
   await refreshProjectMediaAndFiles();
 }
-
-// dodaj projekt
-document.getElementById('prAddBtn')?.addEventListener('click', HTSaveGuard.wrap(async ()=>{
-  const name = document.getElementById('prNewName').value.trim();
-  if(!name) return;
-  const res = await fetchJSON('/projects', { method:'POST', body:{ name } });
-  if(res?.error){ return alert(res.error); }
-  document.getElementById('prNewName').value="";
-  toast("Projekt dodan.");
-  await renderProjectsPanel();
-},'ops:add-project',()=>[document.getElementById('admAddProject'),document.getElementById('prAddBtn')].filter(Boolean)));
 
 /* ===== Dnevnik (ONLINE + media) ===== */
 document.getElementById("addMaterialRow")?.addEventListener("click", ()=>{ materials.push({name:'',qty:'',uom:'kos'}); renderMaterials(); });

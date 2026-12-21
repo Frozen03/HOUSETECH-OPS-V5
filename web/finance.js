@@ -122,7 +122,6 @@
   // Each guarded action owns a specific save workflow; requests themselves stay unchanged.
   saveDocument=HTSaveGuard.wrap(saveDocument,'finance:document',()=>[$('#saveDraftBtn'),$('#issueDocBtn')]);
   saveSettings=HTSaveGuard.wrap(saveSettings,'finance:settings');
-  saveMaterialPrice=HTSaveGuard.wrap(saveMaterialPrice,'finance:material-price');
   saveTransactions=HTSaveGuard.wrap(saveTransactions,'finance:transactions');
   saveReceived=HTSaveGuard.wrap(saveReceived,'finance:received');
   let themeTimer=null;
@@ -132,6 +131,7 @@
   }
 
   function showAuthGate(){
+    materialPriceEdits.clear();
     const route=HTSession.materialRoute(location.hash);
     const loginLink=$("#authGate a");
     if(loginLink)loginLink.href="./index.html"+(route?.hash||"");
@@ -163,7 +163,9 @@
     const query=new URLSearchParams(Object.entries(context).filter(([,v])=>v));
     return './Control.html'+HTSession.materialRoute('#material-maintenance?'+query).hash;
   }
-  let materialChannel=null;
+  let materialChannel=null,catalogRead=0;
+  // Drafts stay on the original stock ID, including across search and sort changes.
+  const materialPriceEdits=new Map();
   function watchCatalog(){
     if(materialChannel||!canManageMaterials()||typeof BroadcastChannel!=='function')return;
     try{materialChannel=new BroadcastChannel('housetech-materials');}catch{return;}
@@ -188,16 +190,14 @@
         if(request!==revision)return;
         // Preserve price edits made while the user was comparing stock in a
         // second tab. Never copy a draft onto the survivor of a merge.
-        const edits=[...document.querySelectorAll('#materialsBody [data-mat-price]')]
-          .filter(input=>input.value!==input.defaultValue)
-          .map(input=>({id:input.dataset.matPrice,value:input.value,name:state.materials.find(m=>m.id===input.dataset.matPrice)?.name}));
+        const edits=[...materialPriceEdits.values()];
         Object.assign(state,{catalog,materialPrices,materials});
+        window.HTV5?.syncCatalog?.(catalog.items);
         renderCatalog();
         const pending=[];
         for(const edit of edits){
           const input=$('[data-mat-price="'+CSS.escape(edit.id)+'"]');
-          const original=input?.value;
-          if(input)input.value=edit.value;
+          const original=input?.defaultValue;
           const draft=edit.value===''?'brez cene':money(Number(edit.value));
           const listed=original===''?'brez cene':money(Number(original));
           pending.push(edit.name+' · neshranjeno '+draft+(input?', v ceniku '+listed:'. Preveri novi naziv ali združitev.'));
@@ -409,7 +409,6 @@
   document.addEventListener('change',e=>{if(e.target.id==='receivedFilter')renderReceived();});
   document.addEventListener('click',e=>{const b=e.target.closest('[data-received-filter]');if(!b)return;$('#receivedFilter').value=b.dataset.receivedFilter;switchView('received');renderReceived();});
   function bestCatalogMatch(text){ const words=String(text).toLowerCase().split(/[^a-zčšž0-9]+/).filter(w=>w.length>2); let best=null,score=0; for(const o of priceOptions()){ const hay=(o.desc||o.label).toLowerCase(); const sc=words.reduce((n,w)=>n+(hay.includes(w)?1:0),0); if(sc>score){score=sc;best=o;} } return score?best:null; }
-  function buildItemsFromText(text){ return String(text||'').split(/\n+/).map(x=>x.trim()).filter(Boolean).map(line=>{ const m=line.match(/^\s*(\d+(?:[.,]\d+)?)\s*(kos|m|m2|m²|h|kpl)?\s+(.+)$/i); const q=m?toNum(m[1]):1, u=m?.[2]||'kos', desc=m?.[3]||line, hit=bestCatalogMatch(desc); return {id:uid(),refKind:hit?.kind||'manual',refId:hit?.id||'',desc:hit?.desc||desc,qty:q,uom:hit?.uom||u,price:listedPrice(hit?.price),discount:0,vat:hit?.vat??toNum(state.settings.defaultVat||22)}; }); }
 
   function listedPrice(){for(const value of arguments){if(value==null||value==="")continue;const n=Number(String(value).replace(",","."));if(Number.isFinite(n))return n;}return null;}
   function materialPrice(m){ return listedPrice(m.price, state.materialPrices?.byId?.[m.id]); }
@@ -441,7 +440,6 @@
     if($('#builderHousing')?.checked) return 'reduced';
     return 'standard';
   }
-  function detectVatMode(customer){return suggestVat(customer)==='reverse'?'reverse':'standard';}
   function resolveDdvClause(mode){
     if(mode === "mixed") return formDoc.ddvClause || "DDV se preveri po postavkah pred izdajo.";
     if(mode === "reverse") return state.settings.reverseText || defaultSettings().reverseText;
@@ -865,7 +863,6 @@
   }
   function renderTopCustomers(docs){ $("#topCustomers").innerHTML = grouped(docs,d=>d.customer?.name).slice(0,6).map(([k,v],i)=>`<div class="rank-row"><div><b>${i+1}. ${esc(k)}</b><small>${money(v)}</small></div></div>`).join("") || `<div class="muted">Ni podatkov.</div>`; }
   function renderTopProjects(docs){ $("#topProjects").innerHTML = grouped(docs,d=>d.project).slice(0,6).map(([k,v],i)=>`<div class="rank-row"><div><b>${i+1}. ${esc(k)}</b><small>${money(v)}</small></div></div>`).join("") || `<div class="muted">Ni podatkov.</div>`; }
-  function materialCostEstimate(){ return state.docs.flatMap(d=>d.items||[]).filter(i=>i.refKind==="material").reduce((s,i)=>s+toNum(i.price)*toNum(i.qty),0); }
 
   function renderCustomers(){
     const q = String($("#customerSearch").value || "").toLowerCase();
@@ -910,7 +907,25 @@
       </tr>`;
     }).join("")||'<tr><td colspan="6" class="muted">Ni zadetkov.</td></tr>';
     $("#servicesBody").querySelectorAll("[data-srv]").forEach(b=>b.onclick=()=>openServiceModal(state.services.find(s=>s.id===b.dataset.srv)));
-    $("#materialsBody").querySelectorAll("[data-save-mat]").forEach(b=>b.onclick=()=>saveMaterialPrice(b.dataset.saveMat));
+    for(const input of $("#materialsBody").querySelectorAll("[data-mat-price]")){
+      const edit=materialPriceEdits.get(input.dataset.matPrice);
+      if(edit)input.value=edit.value;
+    }
+  }
+  async function refreshSavedCatalog(){
+    const read=++catalogRead;
+    try{
+      const latest=await fetchJSON('/finance/catalog');
+      if(read!==catalogRead)return true;
+      state.catalog=latest;
+      window.HTV5?.syncCatalog?.(latest.items);
+      renderCatalog();
+      return true;
+    }catch{
+      renderCatalog();
+      toast('Sprememba je shranjena. Osveži cenik pred naslednjim urejanjem.',true);
+      return false;
+    }
   }
   async function saveMaterialPrice(id){
     const inp = $(`[data-mat-price="${CSS.escape(id)}"]`);
@@ -920,11 +935,14 @@
     if(inp.validity.badInput||value!==null&&(!Number.isFinite(value)||value<0))return toast('Preveri ceno brez DDV.',true);
     inp.disabled=true;
     try{
-      await fetchJSON("/finance/material-prices", {method:"PUT",body:{byId:{[id]:value},previousPrice:materialPrice(material)??null}});
+      const prices=await fetchJSON("/finance/material-prices", {method:"PUT",body:{byId:{[id]:value},previousPrice:materialPrice(material)??null}});
+      material.price=prices.byId[id];
+      (state.materialPrices.byId??={})[id]=material.price;
+      materialPriceEdits.delete(id);
+      if(await refreshSavedCatalog())toast("Cena materiala shranjena.");
     }catch(error){return toast(error.message||'Cena ni bila shranjena. Preveri znesek.',true);}
     finally{inp.disabled=false;}
-    await loadAll();
-    toast("Cena materiala shranjena.");
+
   }
   function renderPayments(){
     const invoices = state.docs.filter(d=>d&&payableDoc(d) && officialStatus(d.status) && !isCancelled(d)).sort((a,b)=>String(a.dueDate||"").localeCompare(String(b.dueDate||"")));
@@ -1118,8 +1136,7 @@
       const obj = { ...s, id:s.id||uid(), category:$("#mCat").value.trim(), name:$("#mSrvName").value.trim(), uom:$("#mUom").value.trim()||"h", price:toNum($("#mPrice").value) };
       const list = state.services.filter(x=>x.id!==obj.id); list.push(obj);
       state.services = await fetchJSON("/finance/services", { method:"PUT", body:list });
-      await loadAll();
-      renderAll();
+      await refreshSavedCatalog();
     });
   }
 
@@ -1277,7 +1294,6 @@
       const button=e.target.closest('[data-bill-settlement]');
       if(button)billFromSettlement(button.dataset.billSettlement);
     });
-    if(window.HTFinanceTips) window.HTFinanceTips.mount(document);
     window.HTDocumentItems.init({items:()=>state.items,confirmAlias:async row=>{
       const alias=row.sourceAlias,catalogId=row.catalogId;
       if(!alias||!catalogId||!confirm('Za prihodnje predloge podjetja povežem »'+alias+'« s postavko »'+row.desc+'«? Cena se bo vedno prebrala iz aktualnega cenika.'))return;
@@ -1317,6 +1333,18 @@ $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.se
     }});
     $('#financeMenuToggle').addEventListener('click',()=>{const open=$('#financeSidebar').classList.toggle('mobile-menu-open');$('#financeMenuToggle').setAttribute('aria-expanded',String(open));});
     $('#catalogSearch')?.addEventListener('input',renderCatalog);
+    $('#materialsBody').addEventListener('input',event=>{
+      const input=event.target,id=input.dataset.matPrice;
+      if(!id)return;
+      if(input.value===input.defaultValue)materialPriceEdits.delete(id);
+      else materialPriceEdits.set(id,{id,value:input.value,name:state.materials.find(m=>m.id===id)?.name});
+    });
+    $('#materialsBody').addEventListener('click',event=>{
+      const button=event.target.closest('[data-save-mat]');
+      if(!button)return;
+      const id=button.dataset.saveMat;
+      HTSaveGuard.run('finance:material-price:'+id,()=>saveMaterialPrice(id),button);
+    });
     document.addEventListener('click',e=>{const go=e.target.closest('[data-go-view]'),create=e.target.closest('[data-new-document]');if(go)switchView(go.dataset.goView);if(create){
       if(!canLeaveSettlement())return;
       if(create.dataset.newDocument==='payslip'){
@@ -1406,7 +1434,6 @@ location.replace('./index.html');
       formDoc = next; renderBuilder(); scheduleDraft();
     }));
     $("#importJobsBtn").onclick=importProjectJobs;
-    $("#openBuilderBtn")?.addEventListener("click",()=>{if(state.newDocType){if(!canLeaveSettlement())return;resetBuilder(state.newDocType);} switchView("builder");});
     $("#newDocBtn").onclick = ()=>{if(canLeaveSettlement())resetBuilder($("#docType").value);};
     $("#saveDraftBtn").onclick = ()=>saveDocument({ issue:false });
     $("#issueDocBtn").onclick = ()=>saveDocument({ issue:true });
@@ -1617,12 +1644,11 @@ location.replace('./index.html');
     const btn=$('#analyzeReceivedPdfBtn'); btn?.classList.add('pdf-working');
     try{ const fd=new FormData(); fd.append('invoice',file); const data=await fetchJSON('/finance/received/analyze',{method:'POST',body:fd}); openReceivedModal(data); toast('PDF analiziran – preveri podatke in potrdi.'); }catch(err){ toast('PDF analize ni bilo mogoče dokončati: '+err.message); }finally{btn?.classList.remove('pdf-working'); e.target.value='';}
   });
-  $('#aiBuildBtn')?.addEventListener('click',()=>{ const rows=buildItemsFromText($('#aiSource').value); if(!rows.length)return toast('Vnesi popis ali zapiske.',true); state.items=rows; formDoc=emptyDoc(); formDoc.type='offer'; editingDocId=null; renderBuilder(); switchView('builder'); toast(`Pripravljenih ${rows.length} postavk. Preglej cene in količine.`); });
 
 
 
   // Import preview and publication always remain explicit user actions.
-  let catalogAiItems=[],bankPreview=[],bankPreviewAccounts=[];
+  let bankPreview=[],bankPreviewAccounts=[];
   const errorText=e=>e?.data?.message||e?.data?.error||e?.message||String(e||'Neznana napaka.');
   function warnings(errors){return errors?.length?`<div class="validation"><b>Napake dokumentov:</b><br>${errors.map(x=>`${esc(x.file)}: ${esc(x.error)}`).join('<br>')}</div>`:'';}
   async function importRequest(url,form,host){
@@ -1647,23 +1673,6 @@ location.replace('./index.html');
       `<div class="table-wrap"><table class="data-table"><thead><tr><th>Datum / valuta</th><th>Lastni račun / partner</th><th>Namen / sklic</th><th>Tip</th><th>Znesek</th><th>Povezava</th></tr></thead><tbody>${bankPreview.map(t=>`<tr><td>${esc(t.date)}<small>${esc(t.valueDate)}</small><small>${esc(t.sourceFile||'')}</small></td><td><b>${esc(t.accountIban|| (bankPreviewAccounts.find(a=>a.id===t.accountId)||state.bankSummary?.accounts.find(a=>a.id===t.accountId))?.name||'Lastni račun ni prepoznan')}</b><small>${esc(t.payerPayee)} · ${esc(t.iban)}</small></td><td>${esc(t.purpose||t.description)}<small>${esc(t.reference)}</small></td><td>${t.type==='in'?'PRILIV':'ODLIV'}</td><td>${qty(t.amount)} ${esc(t.currency)}</td><td>${t.duplicateKind==='possible'?'<label><input type="checkbox" data-distinct="'+esc(t.id)+'"> Možen dvojnik · potrjujem ločeno plačilo</label>':t.duplicate?'ŽE OBSTAJA':t.matchStatus==='auto'?'Predlagana povezava · '+esc(t.match?.label)+'<small>'+esc((t.match?.signals||[]).join(' · '))+'</small>':t.matchStatus==='review'?'Za pregled: '+(t.matchCandidates||[]).map(c=>esc(c.label)).join(', '):'Novo'}</td></tr>`).join('')}</tbody></table></div><button id="commitBankImport" class="btn btn-primary" ${q.newTransactions||bankPreviewAccounts.length||bankPreview.some(t=>t.duplicateKind==='possible')?'':'disabled'}>Potrdi uvoz novih transakcij</button>`;
       $('#commitBankImport').onclick=async function(){this.disabled=true;try{const result=await fetchJSON('/finance/bank/commit',{method:'POST',body:{transactions:bankPreview,accounts:bankPreviewAccounts,distinct:[...host.querySelectorAll('[data-distinct]:checked')].map(e=>e.dataset.distinct),confirmed:true}});const skipped=bankPreview.length-result.added;const bankStatus=$('#bankImportStatus');if(bankStatus)bankStatus.textContent='Shranjenih '+(result.imported??result.added)+'. Preskočenih dvojnikov '+skipped+'. '+(result.review||0)+' predlogov ostane odprtih.';host.innerHTML=`<div class="analysis-note">${q.filesAnalyzed} datotek analiziranih · ${q.transactionsFound} transakcij najdenih · ${result.added} novih · ${skipped} preskočenih · ${result.autoMatched} računov avtomatsko povezanih · ${result.review} transakcij za pregled</div>`;await loadAll();}catch(err){toast(errorText(err),true);this.disabled=false;}};
     }catch(err){host.innerHTML=`<p class="validation">${esc(errorText(err))}</p>`;}finally{btn.disabled=false;e.target.value='';}
-  });
-  function renderCatalogPreview(){
-    const host=$('#catalogAiResult');const area=host.querySelector('.catalog-preview');if(area)area.remove();
-    host.insertAdjacentHTML('beforeend',`<div class="catalog-preview"><p>Možne združitve niso objavljene, dokler jih izrecno ne potrdite. Povprečje in zgodovina sta izvorni ceni pred popustom.</p><div class="table-wrap"><table class="data-table catalog-table"><thead><tr><th>✓</th><th>Naziv / združitev</th><th>Kategorija</th><th>Enota</th><th>Predlagana</th><th>Zadnja</th><th>Povprečna</th><th>Min</th><th>Max</th><th>Dok.</th><th>Status / zgodovina</th></tr></thead><tbody>${catalogAiItems.map((x,i)=>`<tr><td><input type="checkbox" data-cat-sel="${i}" ${x.selected?'checked':''}></td><td><input data-cat-name="${i}" value="${esc(x.name)}">${x.variants?.length>1?`<small>${x.variants.map(esc).join(' → ')}</small>`:''}${x.status==='MOŽEN DUPLIKAT'?`<label><input type="checkbox" data-cat-merge="${i}" ${x.mergeConfirmed?'checked':''}> Potrjujem združitev</label>`:''}</td><td><select data-cat-kind="${i}">${['MATERIAL','STORITVE','DELO','PREVOZ','MERITVE','PROGRAMIRANJE','OSTALO'].map(k=>`<option ${x.kind===k?'selected':''}>${k}</option>`).join('')}</select><input data-cat-category="${i}" value="${esc(x.category)}"></td><td><input data-cat-uom="${i}" value="${esc(x.uom)}"></td><td><input inputmode="decimal" class="money-input" data-cat-price="${i}" value="${String(x.proposedPrice).replace('.',',')}"></td><td>${money(x.lastPrice)}</td><td>${money(x.avgPrice)}</td><td>${money(x.minPrice)}</td><td>${money(x.maxPrice)}</td><td>${x.documentCount}</td><td><span class="status-chip">${esc(x.status)}</span><details><summary>Zgodovina</summary>${x.history.map(h=>`<div>${esc(h.date||'Neznan datum')} · ${money(h.price)} · popust ${qty(h.discount)} % · po popustu ${money(h.discountedPrice)} · ${esc(h.documentNo)} · ${esc(h.sourceFile)}</div>`).join('')}</details></td></tr>`).join('')}</tbody></table></div></div>`);
-    const fields={sel:'selected',name:'name',kind:'kind',category:'category',uom:'uom',price:'proposedPrice',merge:'mergeConfirmed'};
-    for(const [key,field]of Object.entries(fields))host.querySelectorAll(`[data-cat-${key}]`).forEach(el=>el.addEventListener(key==='sel'||key==='merge'||key==='kind'?'change':'input',()=>{const index=+el.getAttribute('data-cat-'+key);catalogAiItems[index][field]=el.type==='checkbox'?el.checked:key==='price'?toNum(el.value):el.value;}));
-  }
-  $('#catalogSamplesBtn')?.addEventListener('click',()=>toast('Priprava cenika iz vzorcev ni na voljo.',true));
-  $('#catalogSamplesInput')?.addEventListener('change',e=>{if(e?.target)e.target.value=''; toast('Priprava cenika iz vzorcev ni na voljo.',true);});
-
-
-
-  $('#publishCatalogBtn')?.addEventListener('click',async function(){
-    const selected=catalogAiItems.filter(x=>x.selected);if(!selected.length)return toast('Označite postavke.',true);
-    if(selected.some(x=>x.status==='MOŽEN DUPLIKAT'&&!x.mergeConfirmed))return toast('Potrdite predlagane združitve.',true);
-    if(!confirm(`OBJAVI ${selected.length} IZBRANIH V CENTRALNI CENIK?\n${selected.slice(0,10).map(x=>x.name+' · '+money(x.proposedPrice)).join('\n')}\nZgodovinski dokumenti ohranijo svoje cene.`))return;
-    this.disabled=true;try{const r=await fetchJSON('/finance/ai/catalog-publish',{method:'POST',body:{items:selected,confirmed:true}});toast(`Objavljenih ${r.published} postavk.`);catalogAiItems=[];$('#catalogAiResult').innerHTML='';this.classList.add('hidden');await loadAll();await loadRules();}catch(err){toast(errorText(err),true);}finally{this.disabled=false;}
   });
   let confirmedRules=[],rulesVisible=50;
   function renderRules(){

@@ -773,13 +773,26 @@ app.post('/users/:email/finance-2fa/reset',authRequired,requireRole(['Owner','CE
 });
 
 app.post("/users", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
-  const { email, name } = req.body || {};
+  const { email, name, roles, leaveApproval } = req.body || {};
   const key = String(email || "").trim().toLowerCase();
   if(!/^[^\s<>"'@]+@[^\s<>"'@]+\.[^\s<>"'@]+$/.test(key)||key.length>254)return res.status(400).json({error:'Neveljaven e-poštni naslov.'});
   if (!key || !name) return res.status(400).json({ error: "email in name sta obvezna" });
-  if (!users[key]) users[key] = { name, roles: [] };
+  // A legacy request without permissions still creates a blank account for a later PATCH.
+  // A complete form must never silently update a concurrently created account.
+  const complete = roles !== undefined || leaveApproval !== undefined;
+  if (complete && users[key]) return res.status(409).json({error:'Uporabnik že obstaja. Osveži seznam in izberi Uredi.'});
+  if (complete && (!Array.isArray(roles) || typeof name !== 'string' || !name.trim())) {
+    return res.status(400).json({error:'Preveri ime in vloge uporabnika.'});
+  }
+  const nextRoles = complete ? roles.map(acceptedUserRole) : [];
+  if (nextRoles.some(role=>!role)) return res.status(400).json({error:'Neveljavna pravica.'});
+  if (!users[key]) users[key] = {
+    name, roles:nextRoles,
+    ...(complete ? {leaveApproval:leaveApproval===true && nextRoles.includes('vodja')} : {})
+  };
   saveUsers();
-  res.status(201).json({ email: key, name:users[key].name,roles:users[key].roles });
+  res.status(201).json({ email:key, name:users[key].name, roles:users[key].roles,
+    ...(complete ? {leaveApproval:users[key].leaveApproval} : {}) });
 });
 
 app.patch("/users/:email", authRequired, requireRole(["Owner", "CEO"]), (req, res) => {
@@ -3286,7 +3299,18 @@ function ensureFinanceSearch(){
  const catalog=(centralCatalog.items||[]).filter(c=>!c.archived&&!c.archivedAt&&c.active!==false).map(c=>({...c,searchKind:'catalog',type:'catalog',targetId:c.serviceId||c.materialId||c.id}));
  financeSearch.rebuild([...docs,...editors,...works,...received,...transactions,...customers,...catalog]);financeSearchDirty=false;
 }
-const saveFinDocs = () => { writeJSON(FIN.docs, finDocs); refreshFinanceSearch(); };
+// Publish only after a successful write. Imports stage writeJSON in their own
+// transaction, while ordinary edits persist counters with the document list.
+function saveFinDocs(next=finDocs,{counters=false}={}){
+  if(counters){
+    const settings=structuredClone(finSettings);
+    syncFinanceCountersFromDocs(next,settings);
+    importTx.commit(DATA_DIR,new Map([[FIN.docs,next],[FIN.settings,settings]]),durable.recordGroup);
+    finSettings=settings;
+  }else writeJSON(FIN.docs,next);
+  finDocs=next;
+  refreshFinanceSearch();
+}
 const financePdfLib=require('./finance-pdf');const financePdf=financePdfLib.create({dataDir:DATA_DIR,webDir:WEB_DIR,drive:driveArchive});
 const upnQr=require('./upn-qr');
 const documentCheck=require('./legal/document-check');
@@ -3337,16 +3361,16 @@ function maxSeriesSeq(docs, prefix, year, ignoreIds){
   }
   return max;
 }
-function syncFinanceCountersFromDocs(){
-  finSettings.docCounters ||= {};
-  for(const type of FIN_DOC_TYPES) finSettings.docCounters[type] ||= {};
-  for(const d of finDocs || []){
+function syncFinanceCountersFromDocs(docs=finDocs,settings=finSettings){
+  settings.docCounters ||= {};
+  for(const type of FIN_DOC_TYPES) settings.docCounters[type] ||= {};
+  for(const d of docs || []){
     if(d.external===true&&!d.importedOriginal) continue;
     const type = normalizeFinDocType(d.type || d.docType);
     const parsed = parseFinDocNo(d.no || d.number || d.docNo);
     if(!parsed||parsed.prefix!==(FIN_DOC_SERIES[type]||'')) continue;
-    const prev = Number(finSettings.docCounters[type][parsed.year] || 0);
-    finSettings.docCounters[type][parsed.year] = Math.max(prev, parsed.seq);
+    const prev = Number(settings.docCounters[type][parsed.year] || 0);
+    settings.docCounters[type][parsed.year] = Math.max(prev, parsed.seq);
   }
 }
 let financeWriteTail = Promise.resolve();
@@ -3443,8 +3467,7 @@ app.delete('/finance/docs/:id', authRequired, financeAccess, (req,res,next)=>wit
   if(existing.importedOriginal||documentCheck.isImmutableDocument(existing)||!finDocDraft(existing)) return res.status(409).json({error:'Izdanega ali arhiviranega dokumenta ni dovoljeno brisati. Uporabi ustrezen popravek oziroma dobropis.'});
   if(req.body?.confirmation!=='IZBRIŠI OSNUTEK')return res.status(400).json({error:'Potrdi brisanje osnutka.'});
   if(finDocs.some(d=>d.id!==existing.id&&[d.sourceDocId,d.parentDocId,d.convertedFrom,...(d.advanceDocIds||[])].includes(existing.id)))return res.status(409).json({error:'Osnutek je povezan z drugim dokumentom.'});
-  finDocs=(finDocs||[]).filter(doc=>String(doc.id)!==String(req.params.id));
-  saveFinDocs();
+  saveFinDocs(finDocs.filter(doc=>String(doc.id)!==String(req.params.id)));
   logFinance('delete_draft',{by:req.user.email,id:existing.id});
   res.json({ok:true,id:req.params.id});
 }).catch(next));
@@ -3614,10 +3637,7 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
       if(!pdf&&d.legalSnapshot&&!d.importedOriginal)return res.status(400).json({error:'Izdaja ustavljena. Lokalnega PDF ni mogoče pripraviti.'});
     }
   }
-  finDocs = incoming;
-  syncFinanceCountersFromDocs();
-  saveFinDocs();
-  saveFinSettings();
+  saveFinDocs(incoming,{counters:true});
   logFinance("put_docs", { by:req.user.email, count: finDocs.length });
   res.json(finDocs);
 }).catch(next));
@@ -4042,10 +4062,7 @@ function prepareInvoice(req,res,adapter){
   return withFinanceWrite(async()=>{
     const result=billingBook().transfer(req.params.id,req.body||{},req.user.email,adapter);
     if(result.created){
-      const next=[...finDocs,result.doc];
-      writeJSON(FIN.docs,next);
-      finDocs=next;
-      refreshFinanceSearch();
+      saveFinDocs([...finDocs,result.doc]);
     }
     res.status(result.created?201:200).json(result.doc);
   }).catch(e=>{if(!res.headersSent)res.status(e.status||400).json({error:e.message});});
@@ -4469,8 +4486,14 @@ const v5Knowledge=require('./v5-routes')(app,{
       refreshFinanceSearch();throw e;
     }finally{inboundWrites=null;}
   }),
-  addHistoricalDocument:doc=>{const key=require('./issued-document-import').key;if(finDocs.some(x=>x.importHash===doc.importHash||key(x)===key(doc)))throw new Error('Dokument se je med pregledom že uvozil. Ponovno preveri podvojitve.');finDocs.push(doc);saveFinDocs();},
-  addDoc:async doc=>{await archiveFinancePdf('document',doc);finDocs.push(doc);saveFinDocs();},
+  addHistoricalDocument:doc=>{
+    const key=require('./issued-document-import').key;
+    if(finDocs.some(x=>x.importHash===doc.importHash||key(x)===key(doc)))
+      throw new Error('Dokument se je med pregledom že uvozil. Ponovno preveri podvojitve.');
+    saveFinDocs([...finDocs,doc]);
+  },
+  withFinanceWrite,
+  addDoc:async doc=>{await archiveFinancePdf('document',doc);saveFinDocs([...finDocs,doc]);},
   addTasks:(rows,projectId,meetingId,email)=>{let n=0;for(const row of rows){if(todos.some(t=>t.meetingId===meetingId&&t.text===row.text))continue;todos.push({id:crypto.randomUUID(),projectId,text:row.text,due:row.due,done:false,by:email,ts:Date.now(),meetingId,priority:'Srednja'});n++;}saveTodos();return n;},
   applyCatalog:(rows,email)=>{for(const row of rows){
     let item=centralCatalog.items.find(c=>c.id===row.existingId)||centralCatalog.items.find(c=>require('./v5-core').norm(c.name)===require('./v5-core').norm(row.name)&&c.uom===row.uom&&c.kind===row.kind);

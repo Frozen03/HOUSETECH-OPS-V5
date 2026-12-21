@@ -425,11 +425,28 @@ module.exports=function installV5(app,c){
  function billedQty(pziId,lineId){return c.docs().filter(d=>!/^storn/i.test(d.status||'')&&['invoice','credit'].includes(d.type)).reduce((sum,d)=>sum+(d.items||[]).filter(i=>i.sourcePziId===pziId&&i.sourcePziLineId===lineId).reduce((s,i)=>s+Number(i.qty)*(d.type==='credit'?-1:1),0),0);}
  router.get('/pzi/:id/balance',wrap(async(req,res)=>{const pzi=space.pzi.find(p=>p.id===req.params.id);if(!pzi)throw new Error('PZI ne obstaja.');res.json({...pzi,items:pzi.items.map(i=>({...i,billedQty:billedQty(pzi.id,i.id)}))});}));
  async function createDocument(input,req){
+  // Hold the same queue as the editor from the duplicate check through PDF
+  // preparation and storage. A retried request must see the preceding commit.
+  const run=()=>createDraft(input,req);
+  return c.withFinanceWrite?c.withFinanceWrite(run):run();
+ }
+ async function createDraft(input,req){
   const {type='offer',items,projectId,customerId,sourceKey,taxProfile}=input;
   if(!['offer','proforma','invoice','advance','internal'].includes(type))throw new Error('Neveljavna vrsta dokumenta.');
   const customer=c.customers().find(x=>x.id===customerId);if(!customer)throw new Error('Izberi stranko.');
-  if(sourceKey){const old=c.docs().find(d=>d.sourceKey===sourceKey&&!/^storn/i.test(d.status||''));if(old)return old;}
   if(!Array.isArray(items)||!items.length||items.length>2000)throw new Error('Dodaj postavke dokumenta.');for(const item of items)assertReview('document-line',item);
+  const requestShape=sourceKey?crypto.createHash('sha256').update(JSON.stringify([
+   type,projectId||'',customerId,items.map(i=>[i.description,i.detail,i.qty,i.uom,i.price,i.kind,i.catalogId,i.taxCategory]),
+   Object.entries(taxProfile||{}).sort(([a],[b])=>a.localeCompare(b))
+  ])).digest('hex'):null;
+  if(sourceKey){
+   const old=c.docs().find(d=>d.sourceKey===sourceKey&&!/^storn/i.test(d.status||''));
+   if(old){
+    if(old.type!==type||old.customer?.id&&old.customer.id!==customerId||old.requestShape&&old.requestShape!==requestShape)
+     throw Error('Ta zahteva je že shranjena z drugačnimi podatki. Odpri shranjeni dokument ali pripravi nov predlog.');
+    return old;
+   }
+  }
   const evaluated=core.evaluateTax(items.map(i=>({...i,taxCategory:i.taxCategory||(i.kind==='MATERIAL'?'goods':'service')})),taxProfile||{});
   const rows=evaluated.map(i=>{if(!i.description?.trim()||i.qty==null||i.qty<=0||i.price==null||i.price<0)throw new Error('Pred dokumentom dopolni opise, količine in cene.');return {...i,id:crypto.randomUUID(),desc:i.description,discount:require('../web/finance-calc').createDocumentLineDiscount(),vat:i.tax.vat??0,refKind:i.kind==='MATERIAL'?'material':'service',refId:i.catalogId||''};});
   const totals=require('../web/finance-calc').createDocumentTotals(rows);
@@ -437,6 +454,7 @@ module.exports=function installV5(app,c){
   const project=c.projects().find(p=>p.id===projectId),doc={id:crypto.randomUUID(),type,status:'Osnutek',no:'',date:issuedOn,customer:{...customer},projectId,project:project?.name||'',items:rows,totals,sourceKey,taxProfile,
    taxReview:evaluated.some(i=>i.tax.vat==null),vatMode:'mixed',ddvClause:core.taxClause(rows.map(i=>({...i,vat:i.tax.vat??0}))),settingsSnapshot:c.settings(),createdBy:req.user.email,ts:Date.now(),...(type==='advance'?{paidDate:issuedOn}:{})};
   Object.assign(doc,require('./legal/company').applyScope(doc));
+  if(requestShape)doc.requestShape=requestShape;
   await c.addDoc(doc);return doc;
  }
  router.post('/pzi/:id/document',wrap(async(req,res)=>{
