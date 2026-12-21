@@ -265,7 +265,17 @@
     if(!location.hash)return;
     const [page,query]=location.hash.split('?');
     const params=new URLSearchParams(query);
-    if(page==='#catalog'){
+    if(page==='#source'){
+      const kind=params.get('kind'),id=params.get('id');
+      if(me.tvOnly||!me.roles?.some(role=>role==='Owner'||role==='CEO')||!id)return;
+      if(['issued','agreement','draft'].includes(kind)){
+        if(!state.docs.some(d=>d.id===id))return toast('Dokumenta ni več v trenutnem seznamu.',true);
+        return openSearchResult({kind:'document',id});
+      }
+      if(!['received','settlement','transaction'].includes(kind))return;
+      if(kind==='transaction')projectFinance?.clearFilters();
+      return openSearchResult({kind,id});
+    }else if(page==='#catalog'){
       const id=params.get('catalogId');
       const catalogId=Object.hasOwn(state.catalog.aliases||{},id)?state.catalog.aliases[id]:id;
       const entry=state.catalog.items.find(c=>c.id===catalogId&&c.kind==='MATERIAL');

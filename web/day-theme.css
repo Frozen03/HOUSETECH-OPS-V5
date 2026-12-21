@@ -77,6 +77,8 @@ body.auto-theme .topbar{padding:.8rem 1rem;border:1px solid rgba(35,31,28,.72);b
 @media(max-width:600px){
 }
 .journals-panel{min-width:0;color:var(--text)}
+.journal-source-controls,.journals-panel.journal-source :is(.journals-filters,.journals-exports,.journals-list-heading label){display:none}
+.journals-panel.journal-source .journal-source-controls{display:flex;flex-wrap:wrap;gap:.65rem}
 .journals-header{display:flex;justify-content:space-between;align-items:start;gap:16px;flex-wrap:wrap;margin-bottom:20px}
 .journals-header p,.journals-status,.journals-material-hint{color:var(--muted);font-size:.85rem;line-height:1.5}
 .journals-header p{margin-top:6px}

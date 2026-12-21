@@ -2855,8 +2855,9 @@ app.get("/jobs", authRequired, (req, res) => {
     if (emailQ) list = list.filter(j => j.email === emailQ);
   }
 
-  if(req.query.summary==='hours')return res.json(require('./journal-summary').hours(list));if(req.query.summary==='materials')return res.json(require('./journal-summary').materials(list,req.query.mode));
   list=list.filter(j=>!req.query.id||j.id===req.query.id);
+  if(req.query.summary==='hours')return res.json(require('./journal-summary').hours(list));
+  if(req.query.summary==='materials')return res.json(require('./journal-summary').materials(list,req.query.mode));
   list = list.sort((a, b) => b.ts - a.ts);
   require('./paging').send(req,res,list);
 });
@@ -4235,6 +4236,37 @@ function billingInput(){
     projects,customers:finCustomers,settings:finSettings};
 }
 function billingBook(){return billing.ledger(billingInput());}
+// A director may inspect figures after the same second factor as Finance PRO.
+// The overview is read-only and contains projections, never the source stores.
+app.get('/manager/project-dashboard',authRequired,requireRole(['Owner','CEO']),financeAccess,(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(Object.keys(req.query).length)return res.status(403).json({error:'Pregled je omejen na prijavljeno podjetje.'});
+  try{
+    const {jobs,projects,docs,work,catalog,editors}=billingInput();
+    const {assertOwner}=require('./knowledge-context');
+    for(const group of [jobs,projects,docs,work,catalog,editors,legacyPayments]){
+      for(const row of group||[])assertOwner(row);
+    }
+    const input={projects,jobs,docs,work,catalog,editors,legacyPayments,costs:projectCosts(req.user)};
+    const {company,projects:summaries}=require('./project-dashboard').build(input);
+    const warnings=require('./project-warnings').warnings(input);
+    const byProject=new Map(summaries.map(p=>[p.id,p]));
+    company.warnings=warnings;
+    for(const p of summaries)p.warnings=[];
+    for(const warning of warnings)byProject.get(warning.projectId)?.warnings.push(warning);
+    const body=JSON.stringify({company,projects:summaries});
+    res.vary('Accept-Encoding').type('application/json');
+    if(body.length<16384||!req.acceptsEncodings('gzip'))return res.send(body);
+    require('node:zlib').gzip(body,{level:3},(err,buffer)=>{
+      if(res.destroyed)return;
+      if(err)return res.send(body);
+      res.set('Content-Encoding','gzip').send(buffer);
+    });
+  }catch(error){
+    if(error.message==='COMPANY_SCOPE_MISMATCH')return res.status(403).json({error:'Podatki ne pripadajo temu podjetju.'});
+    res.status(422).json({error:'Podatki za izračun niso usklajeni. Preveri izvirnike projekta in ponovno odpri pregled.'});
+  }
+});
 function invoiceSource(doc){
   const matches=billingBook().records().filter(source=>source.record.id===doc.sourceSettlementId);
   if(matches.length!==1)throw Error('Izberi en veljaven obračun.');

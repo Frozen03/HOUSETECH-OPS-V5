@@ -545,7 +545,7 @@ body.tv-kiosk-active #appRoot{display:none !important}
 .tv-kiosk-empty{margin:.4rem 0 0;color:var(--muted);font-size:1.15rem}
 body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
 </style>
-<link rel="stylesheet" href="./day-theme.css?v=evi-dne">
+<link rel="stylesheet" href="./day-theme.css?v=dash-pr">
 <script src="./app-session.js?v=opt04"></script><script src="./save-guard.js"></script><script src="./paged-lists.js"></script><script src="./task-priority.js"></script><script src="./todo-policy.js"></script><script src="./day-theme.js?v=sky-initial"></script>
 <style>#projectScheduleCreate,#projectEditPriority,#projectEditDeadline,#projectEditRequiredCrew,label[for="projectEditPriority"],label[for="projectEditDeadline"],label[for="projectEditRequiredCrew"],#projectEditForm .team-plan-hint{display:none!important}.plan-calendar-scroll{overflow-x:auto;max-width:100%}.plan-calendar-scroll #calGrid{grid-template-columns:42px repeat(7,minmax(125px,1fr))!important;min-width:960px}.plan-calendar-scroll .cal-wn{display:flex!important}.plan-calendar-scroll .cal-cell{min-width:0;gap:6px;opacity:1}.plan-calendar-scroll .cal-item{border-style:solid;border-left-width:3px;padding:.5rem;overflow-wrap:anywhere;white-space:normal}.plan-project-name{white-space:normal;overflow-wrap:anywhere}.plan-calendar-scroll .cal-cell.cal-out{opacity:.35}#projPreview{z-index:1000!important}.tv-kiosk-active #tvOverlay{z-index:1000!important}</style></head>
 <body>
@@ -1411,6 +1411,10 @@ body.dark-mode .tv-kiosk-day,body.dark-mode .tv-kiosk-item{border-color:#e5e7eb}
   <section id="tab-journals" class="hidden section-center">
     <div class="card journals-panel">
       <header class="journals-header"><div><h2 class="text-lg font-semibold"><i class="fas fa-book-open mr-2 text-blue-500" aria-hidden="true"></i>Dnevniki</h2><p>Pregled opravljenega dela, ur in porabe materiala.</p></div><div class="journals-exports"><button id="jnExportExcel" class="btn btn-outline"><i class="fas fa-file-excel" aria-hidden="true"></i> Excel</button><button id="jnExportWord" class="btn btn-outline"><i class="fas fa-file-word" aria-hidden="true"></i> Word</button></div></header>
+      <div class="journal-source-controls">
+        <button type="button" class="btn btn-outline" id="jnShowAll">Vsi dnevniki</button>
+        <button type="button" class="btn btn-primary" id="jnSourceRefresh">Osveži</button>
+      </div>
       <div class="journals-filters">
         <label for="jnFrom">Od<input type="date" id="jnFrom"></label>
         <label for="jnTo">Do<input type="date" id="jnTo"></label>
@@ -3228,6 +3232,7 @@ async function startSignedInApp(){
   refreshLeavesBadge();
   selectTab('time');
   await afterLoginStartup();
+  if(journalSourceId())selectTab('journals');
   if(typeof startUserRefresh==='function')startUserRefresh();
 }
 let tvKioskTimer=null, tvKioskClock=null, tvKioskWeekShift=0, tvKioskRenderVersion=0;
@@ -7834,11 +7839,20 @@ function setDefaultDates(idFrom, idTo){
   from.value = ymd(fm); to.value = ymd(tm);
 }
 let journalsInitialized=false,journalsRenderVersion=0;
+function journalSourceId(){
+  if(!isOwnerOrCeo()||!location.hash.startsWith('#journal?'))return '';
+  return new URLSearchParams(location.hash.slice('#journal?'.length)).get('id')||'';
+}
 function renderJournalsInit(){
   if(!journalsInitialized){
     journalsInitialized=true;setDefaultDates('jnFrom','jnTo');
     if(window.matchMedia('(max-width:899px)').matches)document.getElementById('jnMaterialsPanel').open=false;
     document.getElementById('jnRefresh').onclick=renderJournals;
+    document.getElementById('jnSourceRefresh').onclick=renderJournals;
+    document.getElementById('jnShowAll').onclick=()=>{
+      history.replaceState(null,'',location.pathname+location.search);
+      renderJournals();
+    };
     for(const id of ['jnFrom','jnTo','jnProject','jnEmployee','jnAgg','jnPageSize'])document.getElementById(id).addEventListener('change',renderJournals);
   }
   return renderJournals();
@@ -7872,12 +7886,16 @@ async function renderJournals(){
   const from=document.getElementById('jnFrom').value,to=document.getElementById('jnTo').value;
   const projectId=document.getElementById('jnProject').value||'',email=document.getElementById('jnEmployee').value||'',mode=document.getElementById('jnAgg').value;
   const status=document.getElementById('jnStatus'),right=document.getElementById('jnLogs'),matDiv=document.getElementById('jnMaterials'),panel=document.querySelector('.journals-panel');
-  if(!from||!to||to<from){
+  const sourceId=journalSourceId();
+  panel.classList.toggle('journal-source',!!sourceId);
+  panel.querySelector('.journals-list-heading h3').textContent=sourceId?'Izbrani dnevnik':'Vsi dnevniki';
+  panel.querySelector('.journals-material-hint').textContent=sourceId?'Poraba iz izbranega dnevnika.':'Povzetek vseh dnevnikov v izbranem obdobju.';
+  if(!sourceId&&(!from||!to||to<from)){
     status.textContent='Izberi veljavno obdobje: datum Do ne sme biti pred datumom Od.';
     right.innerHTML=matDiv.innerHTML='';for(const id of ['jnCount','jnHours','jnMaterialCount'])document.getElementById(id).textContent='—';
     htPageInvalidate('journals');panel.setAttribute('aria-busy','false');return;
   }
-  const params=new URLSearchParams({from:new Date(from+'T00:00:00').getTime(),to:new Date(to+'T23:59:59.999').getTime(),...(projectId?{projectId}:{}),...(email?{email}:{})});
+  const params=new URLSearchParams(sourceId?{id:sourceId}:{from:new Date(from+'T00:00:00').getTime(),to:new Date(to+'T23:59:59.999').getTime(),...(projectId?{projectId}:{}),...(email?{email}:{})});
   panel.setAttribute('aria-busy','true');status.textContent='Nalagam dnevnike …';
   try{
     const [logs,agg,hours]=await Promise.all([
@@ -7914,7 +7932,8 @@ async function renderJournals(){
         return (p.mime||p.type||'').startsWith('video')?`<div class="media-thumb"><video src="${url}" preload="none" controls aria-label="${escapeHtml(p.name||'Video dnevnika')}"></video></div>`:`<div class="media-thumb"><a href="${url}" target="_blank" rel="noopener noreferrer"><img src="${url}" loading="lazy" decoding="async" alt="${escapeHtml(p.name||'Fotografija dnevnika')}"></a></div>`;
       }).join('')}</div></details>`:''}
     </article>`).join('')||'<p class="journals-empty">Za izbrane filtre ni dnevnikov.</p>';
-    status.textContent=`${leaveDateLabel(from)} – ${leaveDateLabel(to)} · ${total?`Stran ${window.htPageMeta?.journals?.page||1} / ${window.htPageMeta?.journals?.pages||1} · ${logs.length} od ${total} dnevnikov`:'Ni zadetkov'}`;
+    status.textContent=sourceId?(total?'Dokazilo iz pregleda poslovanja':'Izbrani dnevnik ni na voljo.')
+      :`${leaveDateLabel(from)} – ${leaveDateLabel(to)} · ${total?`Stran ${window.htPageMeta?.journals?.page||1} / ${window.htPageMeta?.journals?.pages||1} · ${logs.length} od ${total} dnevnikov`:'Ni zadetkov'}`;
   }catch(e){
     if(version!==journalsRenderVersion)return;
     status.textContent='Nalaganje ni uspelo. Poskusi ponovno z gumbom Osveži.';

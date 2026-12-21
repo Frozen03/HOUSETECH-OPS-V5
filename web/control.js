@@ -4,7 +4,7 @@
   let activeAccess=null;
 
   function signIn(message) {
-    closeMaterial();
+    closeProtectedView();
     managerUser=null;
     $('appShell').classList.add('hidden');
     $('gate').hidden=false;
@@ -17,7 +17,7 @@
   }
 
   window.addEventListener('ht-session-end',()=>{
-    closeMaterial();
+    closeProtectedView();
     clearManagerSession();
     $('appShell').classList.add('hidden');
     $('userBadge').textContent='';
@@ -40,17 +40,24 @@
   const toggle=$('sidebarToggle'),shell=$('appShell'),admin=$('adminSub');
   const buttons=[...nav.querySelectorAll('[data-view]')];
 
-  function closeMaterial(){
+  function closeProtectedView(){
     if(!activeAccess)return;
     activeAccess.abort();
     activeAccess=null;
-    window.materialMaintenance?.close?.();
+    if(!$('materialMaintenance').hidden)window.materialMaintenance?.close?.();
     $('materialMaintenance').hidden=true;
     $('materialMaintenance').replaceChildren();
+    $('projectDashboard').hidden=true;
+    $('projectDashboard').replaceChildren();
+    $('dashboardUnlock').hidden=false;
+    $('dashboardLock').hidden=true;
+    $('dashboardIntro').hidden=false;
     $('manager2faKey').value='';
     $('manager2faCode').value='';
     $('manager2faSecret').hidden=true;
     $('manager2fa').hidden=true;
+    $('manager2fa').onsubmit=null;
+    for(const id of ['manager2faSetup','manager2faReset','materialRetry'])$(id).onclick=null;
     $('materialAccess').hidden=true;
     $('materialReturn').hidden=true;
   }
@@ -70,15 +77,22 @@
 
   // Every entry, including browser history, gets its own authorization check.
   // Expiry only reopens the view. A failed edit or verification is never replayed.
-  async function enterMaterial({params},freshSession=false,challenged=false){
-    closeMaterial();
+  async function enterProtectedView({params,dashboard=false},freshSession=false,challenged=false){
+    closeProtectedView();
     const access=activeAccess=new AbortController();
     const current=()=>activeAccess===access;
-    const root=$('materialMaintenance'),panel=$('materialAccess'),form=$('manager2fa');
+    const root=$(dashboard?'projectDashboard':'materialMaintenance'),panel=$('materialAccess'),form=$('manager2fa');
+    // Both protected views share one challenge, including setup and reset.
+    if(dashboard){
+      $('dashboardAccess').append(panel);
+      $('dashboardUnlock').hidden=true;
+      $('dashboardLock').hidden=false;
+      $('dashboardIntro').hidden=true;
+    }else root.before(panel);
     const message=$('materialAccessMessage'),code=$('manager2faCode'),retry=$('materialRetry');
     const verify=$('manager2faVerify'),setup=$('manager2faSetup'),reset=$('manager2faReset');
-    const back=returnLink(params);
-    const again=()=>{if(current())enterMaterial({params});};
+    const back=dashboard?closeProtectedView:returnLink(params);
+    const again=()=>{if(current())enterProtectedView({params,dashboard});};
     function notice(text,error=false){
       message.textContent=text;
       message.classList.toggle('error',error);
@@ -86,7 +100,7 @@
     panel.hidden=false;
     retry.hidden=true;
     retry.onclick=again;
-    notice('Preverjam dostop do materiala …');
+    notice(dashboard?'Preverjam dostop do pregleda …':'Preverjam dostop do materiala …');
 
     async function request(url,options={}){
       if(!current())throw new Error('Pregled je zaprt.');
@@ -95,8 +109,8 @@
         if(!current())throw new Error('Pregled je zaprt.');
         return result;
       }catch(e){
-        if(current()&&e.status===401)enterMaterial({params},false,true);
-        if(current()&&e.status===403)signIn('Za urejanje materiala nimaš dovoljenja.');
+        if(current()&&e.status===401)enterProtectedView({params,dashboard},false,true);
+        if(current()&&e.status===403)signIn(dashboard?'Za pregled nimaš dovoljenja.':'Za urejanje materiala nimaš dovoljenja.');
         throw e;
       }
     }
@@ -115,6 +129,13 @@
       if(!status.enabled||(!challenged&&status.verified===true)){
         panel.hidden=true;
         root.hidden=false;
+        if(dashboard){
+          if(!window.HTProjectDashboard?.load)throw Error('Pregleda ni mogoče naložiti. Osveži stran.');
+          await window.HTProjectDashboard.load({root,fetchJSON:request,signal:access.signal,
+            refresh:projectId=>{if(current())enterProtectedView({dashboard:true,params:{projectId}});},
+            projectId:params?.projectId,projects});
+          return;
+        }
         if(!window.materialMaintenance?.load)throw Error('Urejanja materiala ni mogoče naložiti. Osveži stran.');
         await window.materialMaintenance.load({root,fetchJSON:request,user,params,back,
           toast:(...args)=>{if(current())toast(...args);}});
@@ -134,6 +155,7 @@
       }
       controls();
       notice(status.setup_required?'Za dostop najprej nastavi dvostopenjsko prijavo.':
+        dashboard?'Za pregled poslovanja potrdi prijavo s kodo za Finance PRO.':
         'Za urejanje materiala potrdi prijavo s kodo za Finance PRO.');
       if(!code.disabled)code.focus();
       async function submit(action){
@@ -181,7 +203,7 @@
       root.hidden=true;
       panel.hidden=false;
       retry.hidden=false;
-      notice(e.message||'Dostopa do materiala ni bilo mogoče preveriti.',true);
+      notice(e.message||'Dostopa ni bilo mogoče preveriti.',true);
     }
   }
 
@@ -189,7 +211,7 @@
     if(!managerUser)return;
     const btn=buttons.find(b=>b.dataset.view===view);
     if(!btn)return;
-    closeMaterial();
+    closeProtectedView();
     const isAdmin=view==='users'||view==='teams';
     document.querySelectorAll('.view').forEach(el=>el.classList.toggle('active',el.id==='view-'+(isAdmin?'admin':view)));
     buttons.forEach(b=>{
@@ -208,7 +230,7 @@
     document.title=$('viewTitle').textContent+' · HOUSETECH OPS · Manager PRO';
     sidebar.classList.remove('mobile-menu-open');
     menu.setAttribute('aria-expanded','false');
-    if(view===materialView)enterMaterial(HTSession.materialRoute(location.hash),initial);
+    if(view===materialView)enterProtectedView(HTSession.materialRoute(location.hash),initial);
   }
   function navigate(view){
     const hash='#'+view;
@@ -220,7 +242,9 @@
     open(buttons.some(b=>b.dataset.view===view)?view:'dashboard',initial);
   }
   window.addEventListener('hashchange',()=>route());
-  window.addEventListener('pagehide',closeMaterial);
+  window.addEventListener('pagehide',closeProtectedView);
+  $('dashboardUnlock')?.addEventListener('click',()=>enterProtectedView({dashboard:true}));
+  $('dashboardLock')?.addEventListener('click',()=>{closeProtectedView();$('dashboardUnlock').focus();});
   buttons.forEach(b=>b.onclick=()=>navigate(b.dataset.view));
   document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));
   function collapse(on){
