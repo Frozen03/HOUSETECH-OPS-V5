@@ -33,12 +33,13 @@ function quantityOf(item, materials){
   const material=(materials||[]).find(row=>row&&row.id===item.materialId);
   return material?Number(material.qty)||0:0;
 }
-function validate(catalog, mappings){
+function validate(catalog, mappings,materials=[]){
   const items=catalog&&catalog.items||[];
   const ids=new Map(items.map(item=>[String(item.id||''),item]));
   const errors=[];
   if(!normalizeMappings(mappings).length)errors.push('Izberi postavki za preslikavo.');
-  const fromIds=new Set();
+  const fromIds=new Set(),groups=new Map();
+  const stocks=new Map(materials.map(m=>[m.id,m]));
   for(const pair of normalizeMappings(mappings)){
     if(!pair.fromId||!pair.toId)errors.push('Manjka izvor ali cilj preslikave.');
     else if(pair.fromId===pair.toId)errors.push('Postavke ni mogoče preslikati nase.');
@@ -47,13 +48,24 @@ function validate(catalog, mappings){
     else {
       const a=ids.get(pair.fromId),b=ids.get(pair.toId);
       if([a,b].some(x=>x.mappedTo||x.active===false||x.archived||x.archivedAt))errors.push('Izberi dve aktivni postavki.');
-      const conflicts=identity.conflictsIn([a,b]);
-      if(conflicts.length)errors.push('Različni identiteti artiklov ('+conflicts.join(', ')+').');
-      if(!a.uom||!b.uom)errors.push('Pred preslikavo potrdi obe merski enoti.');
+      if(!groups.has(b.id))groups.set(b.id,[b]);
+      groups.get(b.id).push(a);
+      if(!identity.unitKey(a.uom)||!identity.unitKey(b.uom))errors.push('Pred preslikavo potrdi obe merski enoti.');
     }
     fromIds.add(pair.fromId);
   }
   for(const pair of normalizeMappings(mappings))if(fromIds.has(pair.toId))errors.push('Cilj preslikave ne sme biti hkrati izvor.');
+  // Two sources can contradict one another even if the target has no model.
+  // Validate all selected records and their stock links at every step.
+  for(const group of groups.values()){
+    const linked=group.map(c=>stocks.get(c.materialId)).filter(Boolean);
+    const issues=identity.issuesIn([...group,...linked]);
+    if(issues.length)errors.push(issues[0].message);
+    const articles=group.map(c=>({...identity.describe(stocks.get(c.materialId)).fields,...identity.describe(c).fields}));
+    for(const field of ['model','sku','gtin','brand']){
+      if(articles.some(a=>a[field])&&articles.some(a=>!a[field]))errors.push('Pred preslikavo dopolni podatek · '+identity.labels[field]+'.');
+    }
+  }
   return [...new Set(errors)];
 }
 function preview(input){
@@ -61,7 +73,7 @@ function preview(input){
   const materials=input.materials||[];
   const docs=input.docs||[];
   const mappings=normalizeMappings(input.mappings);
-  const errors=validate(catalog, mappings);
+  const errors=validate(catalog, mappings,materials);
   const byId=new Map((catalog.items||[]).map(item=>[String(item.id),item]));
   const pairs=mappings.map(pair=>{
     const from=byId.get(pair.fromId), to=byId.get(pair.toId);
@@ -103,7 +115,7 @@ function approve(store, users, actor, mappings, hash, catalog,context={}){
   if(!isOwner(users, email))return {ok:false,status:403,error:'Samo Owner ali CEO lahko odobri čiščenje.'};
   if(owners(users).length<1)return {ok:false,status:403,error:'Ni aktivnega Owner ali CEO.'};
   if(planHash(catalog,mappings,context)!==hash)return {ok:false,status:409,error:'Odobritev ne ustreza temu predogledu.'};
-  const errors=validate(catalog,mappings);
+  const errors=validate(catalog,mappings,context.materials);
   if(errors.length)return {ok:false,status:400,error:errors[0]};
   let plan=store.plans.find(row=>row.hash===hash&&row.status!=='applied');
   if(!plan){plan={id:crypto.randomUUID(),hash,mappings:normalizeMappings(mappings),approvals:[],status:'pending'};store.plans.push(plan);}
@@ -122,7 +134,7 @@ function apply(store, snapshot, users, actor, mappings, hash){
   const required=requiredApprovals(users);
   const distinct=new Set((plan&&plan.approvals||[]).map(row=>row.email).filter(address=>isOwner(users, address)));
   if(!plan||distinct.size<required)return {ok:false,status:403,error:'Premalo različnih odobritev Owner ali CEO.'};
-  const errors=validate(snapshot.catalog, mappings);
+  const errors=validate(snapshot.catalog, mappings,snapshot.materials);
   if(errors.length)return {ok:false,status:400,error:errors[0]};
   const catalog=clone(snapshot.catalog);
   const materials=clone(snapshot.materials||[]);

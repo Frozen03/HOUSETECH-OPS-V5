@@ -25,7 +25,17 @@ function price(item) {
 }
 // Construct per analysis. Inverted indexes narrow down suggestions but never supply a price.
 function createMatcher(catalog,materials=[],rules=[]){
-  catalog=catalog.filter(i=>i.active!==false&&!i.mappedTo);
+  const inventory=new Map(materials.map(m=>[m.id,m]));
+  const unsafeLinks=new Set();
+  catalog=catalog.filter(item=>{
+    if(item.active===false||item.mappedTo||item.archived||item.archivedAt)return false;
+    const stock=item.materialId&&inventory.get(item.materialId);
+    if(stock&&identity.conflictsIn([stock,item]).length){
+      unsafeLinks.add(stock.id);
+      return false;
+    }
+    return true;
+  });
   const names=new Map(), codes=new Map(), words=new Map();
   const linked=new Set(catalog.map(i=>i.materialId).filter(Boolean));
   const stockNames=new Set(catalog.filter(i=>i.kind==='MATERIAL').map(i=>key(i.name)));
@@ -37,7 +47,7 @@ function createMatcher(catalog,materials=[],rules=[]){
     for(const t of new Set(terms(item.name).map(token)))add(words,t,entry,80);
   }
   for(const item of catalog)put(item);
-  for(const m of materials)if(m.id && m.active!==false && !m.mappedTo && !linked.has(m.id)&&!stockNames.has(key(m.name))){
+  for(const m of materials)if(m.id && m.active!==false && !m.mappedTo && !unsafeLinks.has(m.id)&&!linked.has(m.id)&&!stockNames.has(key(m.name))){
     put({...m,id:'',kind:'MATERIAL',materialId:m.id,activePrice:null});
   }
   const aliases=new Map();

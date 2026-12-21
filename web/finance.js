@@ -241,7 +241,9 @@
   async function loadAll(){
     showApp();
     $("#userBadge").textContent = me?.name || me?.email || "Finance";
-    $("#financeControlLink")?.classList.toggle("hidden", !(me?.roles||[]).some(role=>role==="Owner"||role==="CEO"));
+    const canManageMaterials=(me?.roles||[]).some(role=>role==="Owner"||role==="CEO");
+    $("#financeControlLink")?.classList.toggle("hidden", !canManageMaterials);
+    $('[data-view="material-maintenance"]')?.classList.toggle("hidden", !canManageMaterials);
     const [settings, docs, customers, services, materialPrices, materials, projects, users, reports, transactions, received] = await Promise.all([
       fetchJSON("/finance/settings?omitPayroll=1"),
       fetchJSON("/finance/docs"),
@@ -1021,6 +1023,7 @@
   }
 
   function switchView(view,{preparePayroll=false}={}){
+    if(view==='material-maintenance'&&!(me?.roles||[]).some(role=>role==="Owner"||role==="CEO"))return;
     if(view!=='payroll')window.HTPayrollDraft?.reset?.();if(view==='v5')view='catalog'; if(view==='settlements'){state.docsFocus='settlement'; view='docs';}
     if(!document.getElementById('view-'+view))return;
     ++settlementRequest;

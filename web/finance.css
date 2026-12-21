@@ -782,3 +782,29 @@ dialog.v5-confirm::backdrop{background:rgba(9,17,29,.55)}
  #v5MaterialRows .choose-proposal{display:flex;align-items:center;gap:.5rem}
  #v5MaterialRows .choose-proposal span{display:inline!important}
 }
+
+/* Primerjava izbranih artiklov */
+#view-material-maintenance [hidden]{display:none!important}
+#v5SelectionBar{margin:1rem 0;align-items:center}
+#v5MaterialSelection.has-hidden,#v5CompareNote:not(:empty){display:block;color:#73400b;background:#ffedc9;padding:.6rem .8rem;border-radius:.5rem}
+#v5MaterialCompare{margin:1rem 0;padding:1rem;border:1px solid var(--border);border-radius:1rem;overflow-wrap:anywhere}
+#v5MaterialCompare h3{margin:0 0 .8rem}
+#v5MaterialSources{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
+#v5MaterialSources>article{border:1px solid var(--border);border-radius:.7rem;padding:.7rem;min-width:0}
+#v5MaterialSources h4{margin:0 0 .5rem;font-size:1rem}
+#v5MaterialSources p{margin:.25rem 0}
+#v5MaterialSources summary{cursor:pointer;margin-top:.6rem;font-weight:600}
+#v5MaterialSources details div{margin:.5rem 0;font-size:.85rem}
+#v5MaterialSources details small{display:block}
+#v5MaterialCompare .row-actions{display:flex;align-items:end;gap:.8rem;margin-top:.8rem;flex-wrap:wrap}
+#v5MaterialCompare .field{margin:0;flex:1 1 16rem;min-width:0}
+#v5MaterialCompare input{min-width:0;width:100%}
+#v5MaterialFeedback:not(:empty){margin:.9rem 0;border:1px solid currentColor;overflow-wrap:anywhere}
+#v5MaterialFeedback ul{padding-inline-start:1.5rem}
+#v5MaterialFeedback button{margin:.6rem 0}
+#v5CompareNote:empty{display:none}
+@media(max-width:680px){
+ #v5MaterialSources{grid-template-columns:minmax(0,1fr)}
+ #v5MaterialCompare{padding:.65rem}
+ #v5MaterialCompare button{width:100%;height:auto;white-space:normal}
+}

@@ -229,13 +229,31 @@ module.exports=function installV5(app,c){
   const record={id:crypto.randomUUID(),revision,at:Date.now(),by:req.user.email,usedAI:false,analysis:proposal.analysis,proposals,possibleMatches,counts:{materials:materials.length,catalog:catalog.filter(i=>i.kind==='MATERIAL').length,journals:c.jobs().length}};
   await c.storage.exclusive(()=>{if(review.revision(c.materials(),context().catalog)!==revision)throw new Error('Med pregledom se je spremenila zaloga ali cenik. Ponovi pregled.');saveReview(record);});res.json(record);
  }));
+ const reviewedSources=rows=>require('./material-publication').amendedSources(rows,c.materials(),context().catalog);
+ router.post('/materials/amend',wrap(async(req,res)=>{
+  const review=requireReview(req),core=require('./material-review');
+  const {source,id,field,value}=req.body;
+  if(!['material','catalog'].includes(source)||typeof id!=='string'||typeof field!=='string'||typeof value!=='string')
+   throw Error('Izberi manjkajoč podatek in vnesi vrednost.');
+  const previous=review.proposals.find(r=>(source==='material'?r.materialIds:r.catalogIds).includes(id));
+  if(!previous)throw Error('Izbrani vir ni v pregledu.');
+  const amendments=[...(previous.amendments||[]),{source,id,field,value:value.trim()}];
+  const {materials,catalog}=reviewedSources([{...previous,amendments}]);
+  const [fresh]=core.proposals([previous],materials,catalog);
+  const updated={...fresh,id:previous.id,selected:previous.selected,amendments};
+  const next={...review,id:crypto.randomUUID(),proposals:review.proposals.map(r=>r===previous?updated:r)};
+  saveReview(next);
+  res.json(next);
+ }));
  router.post('/materials/group',wrap(async(req,res)=>{
   const review=requireReview(req),core=require('./material-review');
   if(!Array.isArray(req.body.selectedIds))throw Error('Označi artikle za združitev.');
   const ids=new Set(req.body.selectedIds||[]),selected=review.proposals.filter(r=>ids.has(r.id));
-  if(selected.length<2||selected.length!==ids.size)throw new Error('Izberi vsaj dva predloga, ki pomenita isti artikel.');
+  if(selected.length<2||selected.length!==ids.size||ids.size!==req.body.selectedIds.length)throw new Error('Izberi vsaj dva predloga, ki pomenita isti artikel.');
   const previous=selected[0],name=String(req.body.name||previous.name).trim();
-  const grouped=core.proposals([{materialIds:selected.flatMap(r=>r.materialIds),catalogIds:selected.flatMap(r=>r.catalogIds),name,category:previous.category,reason:'Ročno izbrana združitev. Preveri model, enoto, ceno in dejansko zalogo.'}],c.materials(),context().catalog)[0];
+  const {materials,catalog}=reviewedSources(selected);
+  const grouped=core.proposals([{materialIds:selected.flatMap(r=>r.materialIds),catalogIds:selected.flatMap(r=>r.catalogIds),name,category:previous.category,reason:'Ročno izbrana združitev. Preveri model, enoto, ceno in dejansko zalogo.'}],materials,catalog)[0];
+  grouped.amendments=selected.flatMap(r=>r.amendments||[]);
   grouped.selected=true;
   const next={...review,id:crypto.randomUUID(),proposals:[grouped,...review.proposals.filter(r=>!ids.has(r.id))]};
   saveReview(next);
@@ -258,12 +276,15 @@ module.exports=function installV5(app,c){
    const countedQty=edit.countedQty===''?null:edit.countedQty;
    if(countedQty!=null&&(!Number.isFinite(countedQty)||countedQty<0))throw Error('Prešteta zaloga mora biti nenegativna številka.');
    if(edit.uom!=null&&edit.uom!==row.uom)throw Error('Enote pri uskladitvi zaloge ne moreš spremeniti.');
-   Object.assign(row,{name,price,targetKey:edit.targetKey,countedQty});
+   Object.assign(row,{name,price,targetKey:edit.targetKey,countedQty,priceConfirmed:edit.priceConfirmed===true});
   }
 
+  const {materials,catalog}=reviewedSources(rows);
+  const materialCore=require('./material-review');
   for(const row of rows){
    assertReview('stock-merge',row);
-   const options=require('./material-review').targets(c.materials().filter(m=>row.materialIds.includes(m.id)),context().catalog.filter(x=>row.catalogIds.includes(x.id)));
+   materialCore.assertPriceChoice(row,materials,catalog);
+   const options=materialCore.targets(materials.filter(m=>row.materialIds.includes(m.id)),catalog.filter(x=>row.catalogIds.includes(x.id)));
    if((options.length>1||row.targetKey)&&!options.some(x=>x.key===row.targetKey))throw Error('Izberi ciljni artikel v vsaki skupini.');
   }
   const result=c.publishMaterialReview({rows,email:req.user.email,space,file});

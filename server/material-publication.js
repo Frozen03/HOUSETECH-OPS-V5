@@ -16,10 +16,23 @@ function legacyRevision(data,space,history){
   throw Error('Stara kopija ne vključuje podatkov o obračunih. Preveri obračune in ročno uskladi zalogo.');
  return digest([data,originalRefs(space),{jobs:history.jobs,docs:history.docs}]);
 }
+// Only server-side review rows can contribute corrections. Replay them on a copy
+// for comparison and for final publication, leaving the undo baseline intact.
+function amendedSources(rows,materials,catalog){
+ const amended=rows.filter(row=>row.amendments?.length);
+ if(!amended.length)return {materials,catalog};
+ materials=structuredClone(materials);
+ catalog=structuredClone(catalog);
+ for(const row of amended){
+  for(const entry of row.amendments)review.fillMissing(row,entry,materials,catalog);
+ }
+ return {materials,catalog};
+}
 // Work on copies. Never update journal entries or documents to point to a different article.
 function prepare(rows,before,space,history,email,learn){
  const data=structuredClone(before),id=crypto.randomUUID(),at=Date.now();
- const result=review.apply(rows,{materials:data.materials,catalog:data.catalog.items,prices:data.prices.byId},email,{requireTarget:true});
+ const sources=amendedSources(rows,data.materials,data.catalog.items);
+ const result=review.apply(rows,{...sources,prices:data.prices.byId},email,{requireTarget:true});
  data.materials=result.materials;data.catalog.items=result.catalog;data.prices.byId=result.prices;
  data.catalog.mergedItems=[...(data.catalog.mergedItems||[]),...result.archived];
  // Resolve older chains only when the current merge touches their destination.
@@ -56,7 +69,8 @@ function prepare(rows,before,space,history,email,learn){
  remap(references);
  const backup=structuredClone({id,at,data:before,references:refs(space)});
  const marker={id,at,version:2,backupDigest:digest(backup),after:revision(data,references,history)};
- const audit={id,at,by:email,action:'publish',targets:rows.map(r=>r.targetKey||null),adjustments:changes};
+ const audit={id,at,by:email,action:'publish',targets:rows.map(r=>r.targetKey||null),adjustments:changes,
+  amendments:rows.flatMap(row=>row.amendments||[])};
  const next={...space,...references,materialReview:null,materialReviews:[],materialUndo:marker,materialAudit:[...(space.materialAudit||[]),audit]};
  return {data,next,backup};
 }
@@ -68,4 +82,4 @@ function restore(id,backup,current,space,history,email){
  const audit={id,at:Date.now(),by:email,action:'restore'};
  return {data:backup.data,next:{...space,...backup.references,materialReview:null,materialReviews:[],materialUndo:null,materialAudit:[...(space.materialAudit||[]),audit]}};
 }
-module.exports={prepare,restore};
+module.exports={prepare,restore,amendedSources};
