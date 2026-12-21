@@ -720,3 +720,37 @@ body.dark-mode #billDialog{background:#111827}
   #billDialog .bill-header,#billDialog .bill-footer{padding:.75rem}
   #billDialog .bill-footer .btn{flex:1 1 8rem;white-space:normal;min-height:44px}
 }
+
+/* Editable prices and text identifiers in the existing import review. */
+#inboundPreview.import-catalog .table-wrap{margin:.75rem 0}
+#inboundPreview.import-catalog .table-wrap:not(:has(tr:nth-child(4))){max-height:none}
+#inboundPreview.import-catalog .data-table{width:100%;min-width:0;table-layout:fixed}
+#inboundPreview.import-catalog>.btn{margin:0 .35rem .5rem 0}
+#inboundPreview.import-catalog .data-table :is(td,th){white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+#inboundPreview.import-catalog .data-table :is(th,td):first-child{width:4.5rem}
+#inboundPreview.import-catalog .data-table :is(th,td):nth-child(2){width:23%}
+#inboundPreview.import-catalog .data-table :is(th,td):nth-child(4){width:6rem}
+#inboundPreview.import-catalog .data-table :is(th,td):last-child{width:23%}
+#inboundPreview.import-catalog [data-field]{width:100%;min-width:0}
+#inboundPreview.import-catalog [data-field=proposedPrice]{font-variant-numeric:tabular-nums;font-weight:650}
+#inboundPreview.import-catalog small.import-price-issue{color:var(--danger);font-weight:600}
+#inboundPreview.import-catalog [data-import-original]{display:block;margin-top:.35rem}
+.import-review-dialog{background:#fff;overflow-wrap:anywhere}
+body.dark-mode .import-review-dialog{background:#111827}
+.import-review-dialog::backdrop{background:rgba(15,23,42,.58)}
+@media(max-width:1150px){
+  #inboundPreview.import-catalog .table-wrap{border:0}
+  #inboundPreview.import-catalog :is(table,tbody){display:block}
+  #inboundPreview.import-catalog [data-import-row]{align-items:start}
+  #inboundPreview.import-catalog td:is(:nth-child(5),:nth-child(6))::before{min-height:2.8em}
+  #inboundPreview.import-catalog .data-table thead{display:none}
+  #inboundPreview.import-catalog [data-import-row]:not([hidden]){
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;
+    padding:.75rem;margin:.75rem 0;border:1px solid var(--border);border-radius:.75rem
+  }
+  #inboundPreview.import-catalog .data-table [data-import-row] td:nth-child(n){display:block;width:auto;border:0;padding:0;min-width:0}
+  #inboundPreview.import-catalog td:is(:first-child,:nth-child(2),:last-child){grid-column:1/-1}
+  #inboundPreview.import-catalog td[data-label]::before{content:attr(data-label);display:block;font-weight:600;margin-bottom:.3rem}
+  #inboundPreview.import-catalog td:first-child::after{content:' Uvozi'}
+  #inboundPreview.import-catalog [data-field]{min-height:44px}
+}

@@ -7,6 +7,28 @@ const { parse } = require('csv-parse/sync');
 const XLSX = require('@e965/xlsx');
 const Ajv = require('ajv');
 const kinds = ['MATERIAL','STORITVE','DELO','PREVOZ','MERITVE','PROGRAMIRANJE','OSTALO'];
+// A numeric workbook cell has an explicit type. A textual unit price with one
+// separator and three trailing digits can instead represent a grouped integer.
+function catalogPrice(value) {
+  const invalid = {price:null, priceIssue:'Vnesi veljavno nenegativno ceno brez DDV.'};
+  if (value == null || typeof value === 'string' && !value.trim()) return {price:null};
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? {price:value} : invalid;
+  if (typeof value !== 'string') return invalid;
+  let s = value.trim().replace(/[\u00a0\u202f]/g, ' ');
+  if (/^(€|EUR)/i.test(s)) s = s.replace(/^(€|EUR)/i, '').trim();
+  else s = s.replace(/(€|EUR)$/i, '').trim();
+  s = s.replace(/^\+/, '');
+  if (/^[1-9]\d{0,2}[.,]\d{3}$/.test(s)) {
+    return {price:null, priceIssue:'Dvoumno ločilo. Vnesi ceno brez ločila tisočic in po potrebi dodaj decimalno ničlo.'};
+  }
+  if (/^\d{1,3}(?: \d{3})+(?:[.,]\d+)?$/.test(s)) s = s.replace(/ /g, '');
+  else if (/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(s) && s.split(/[.,]/).length > 2) s = s.replace(/\./g, '');
+  else if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(s) && s.split(/[.,]/).length > 2) s = s.replace(/,/g, '');
+  if (!/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(s)) return invalid;
+  const price = Number(s.replace(',', '.'));
+  return Number.isFinite(price) ? {price} : invalid;
+}
+
 function money(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
   let s = String(v ?? '').trim().replace(/[\s€]/g,'').replace(/EUR/gi,'');
@@ -93,4 +115,4 @@ schemas.catalog={type:'object',properties:{items:{type:'array',items:itemSchema}
 schemas.bank={type:'object',properties:{transactions:{type:'array',items:txSchema},accounts:{type:'array',items:{type:'object',properties:{name:{type:'string'},scope:{type:'string',enum:['business','personal','unknown']},bankName:{type:'string'},accountIban:{type:'string'},cardLast4:{type:'string'},currency:{type:'string'},kind:{type:'string',enum:['bank','card','cash']},closingBalance:{type:['number','null']},balanceDate:{type:'string'}},required:['name','scope','bankName','accountIban','cardLast4','currency','kind','closingBalance','balanceDate'],additionalProperties:false}}},required:['transactions','accounts'],additionalProperties:false};
 const ajv=new Ajv();const validators=Object.fromEntries(Object.entries(schemas).map(([k,v])=>[k,ajv.compile(v)]));
 function validate(data,kind){if(!validators[kind](data))throw new Error('Neveljaven AI rezultat: '+ajv.errorsText(validators[kind].errors));return data;}
-module.exports={money,date,fingerprint,normalizeTx,csvTransactions,spreadsheetTransactions,supported,unzip,documentText,kinds,schemas,validate};
+module.exports={catalogPrice,money,date,fingerprint,normalizeTx,csvTransactions,spreadsheetTransactions,supported,unzip,documentText,kinds,schemas,validate};

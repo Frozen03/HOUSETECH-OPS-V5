@@ -1,26 +1,54 @@
-const fs=require('fs'),path=require('path'),XLSX=require('@e965/xlsx');
+'use strict';
+const path=require('node:path');
 const imports=require('./import-core'),core=require('./v5-core');
+const {readSheets}=require('./import-files');
 function kind(name){return /monta|vezav|vrtan|izved|merit|program|priklop|nastavit|demonta|prevoz|izdelav|dolblj/i.test(name)?'STORITVE':'MATERIAL';}
+
+function columns(row){
+ const h=row.map(core.norm);
+ const find=(...names)=>h.findIndex(x=>names.includes(x));
+ let name=find('postavka','naziv','material','name');
+ if(name<0)name=h.findIndex(x=>['opis','description'].includes(x)||x.startsWith('opis ')||x.startsWith('naziv '));
+ const uom=find('em','enota','unit'),price=h.findIndex(x=>/^cena|^price/.test(x)),qty=find('kolicina','qty','quantity');
+ if(name<0||uom<0||(price<0&&qty<0))return null;
+ return {name,uom,price,qty,stock:find('zaloga','stock'),discount:find('popust'),kind:find('vrsta'),
+  category:find('skupina blaga','kategorija'),description:find('opis','description'),
+  sku:find('sku','sifra','sifra artikla','article number','part number'),
+  brand:find('znamka','proizvajalec','brand','manufacturer'),model:find('model','tip modela','model number'),
+  gtin:find('ean','gtin','barcode')};
+}
+
 async function extract(file){
  const ext=path.extname(file.originalname||file.path).toLowerCase(),rows=[];
  if(['.xlsx','.xls','.csv'].includes(ext)){
-  if(ext==='.xlsx'&&!file.workbookChecked)await require('./import-files').workbook(file);
-  const wb=XLSX.readFile(file.path,{cellDates:true,sheetRows:20001});
-
-  for(const sheetName of wb.SheetNames){
+  for await(const {name:sheetName,matrix,rowNumber,identifier,priceError} of readSheets(file)){
    if(/strank/i.test(sheetName))continue;
-   require("./import-files").checkRange(wb.Sheets[sheetName]);
-   const matrix=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{header:1,defval:''});let cols;
+   let cols;
    for(let i=0;i<matrix.length;i++){
-    const row=matrix[i],h=row.map(core.norm);
-    const name=h.findIndex(x=>['postavka','naziv','material','opis','description'].includes(x)||x.startsWith('opis ')||x.startsWith('naziv ')),uom=h.findIndex(x=>['em','enota','unit'].includes(x)),price=h.findIndex(x=>/^cena|^price/.test(x)),qty=h.findIndex(x=>['kolicina','qty','quantity'].includes(x));
-    if(name>=0&&uom>=0&&(price>=0||qty>=0)){cols={name,uom,price,qty,discount:h.findIndex(x=>x==='popust'),kind:h.indexOf('vrsta'),category:h.findIndex(x=>x==='skupina blaga'||x==='kategorija'),description:h.indexOf('opis'),sku:h.findIndex(x=>['sku','sifra','sifra artikla','article number','part number'].includes(x)),brand:h.findIndex(x=>['znamka','proizvajalec','brand','manufacturer'].includes(x)),model:h.findIndex(x=>['model','tip modela','model number'].includes(x)),gtin:h.findIndex(x=>['ean','gtin','barcode'].includes(x))};continue;}
-    if(!cols)continue;const title=String(row[cols.name]||'').replace(/\s+/g,' ').trim(),p=cols.price<0||row[cols.price]==null||String(row[cols.price]).trim()===''?null:imports.money(row[cols.price]),u=core.unit(row[cols.uom]);
-    if(!title||title==='0'||!row[cols.uom]||row[cols.uom]===0||(p!=null&&(!Number.isFinite(p)||p<0))||/vsota|skupaj|ddv|prejemnik/i.test(title))continue;
+    const row=matrix[i],header=columns(row);
+    if(header){cols=header;continue;}
+    if(!cols)continue;
+    const title=String(row[cols.name]??'').replace(/\s+/g,' ').trim();
+    if(!title||title==='0'||!row[cols.uom]||/^(vsota|skupaj|ddv|prejemnik)\b/i.test(title))continue;
+    const rawPrice=cols.price<0?'':priceError?.(i,cols.price)||row[cols.price];
+    const attributes={};
+    for(const key of ['sku','brand','model','gtin']){
+     if(cols[key]<0)continue;
+     const value=String(identifier(i,cols[key])??'').trim();
+     if(value)attributes[key]=value;
+    }
     const discount=cols.discount<0?0:typeof row[cols.discount]==='number'?row[cols.discount]*100:imports.money(String(row[cols.discount]).replace('%',''));
     const explicit=String(row[cols.kind]||'').trim().toUpperCase();
-    const known=['MATERIAL','STORITVE','DELO','MERITVE','PROGRAMIRANJE','PREVOZ','OSTALO'];
-    rows.push({name:title,description:cols.description>=0&&cols.description!==cols.name?String(row[cols.description]||''):'',kind:known.includes(explicit)?explicit:/cenik storitev/i.test(sheetName)?'STORITVE':/cenik material/i.test(sheetName)?'MATERIAL':kind(title),uom:u,price:p,qty:cols.qty>=0?core.amount(row[cols.qty]):null,discount:discount||0,category:cols.category>=0?String(row[cols.category]||''):'',...Object.fromEntries(['sku','brand','model','gtin'].filter(k=>cols[k]>=0&&String(row[cols[k]]??'').trim()).map(k=>[k,String(row[cols[k]]).trim()])),sourceFile:file.originalname,sourceSheet:sheetName,sourceRow:i+1,referenceCatalog:/cenik/i.test(sheetName),confidence:'structured'});
+    rows.push({
+     name:title,description:cols.description>=0&&cols.description!==cols.name?String(row[cols.description]??''):'',
+     kind:imports.kinds.includes(explicit)?explicit:/cenik storitev/i.test(sheetName)?'STORITVE':/cenik material/i.test(sheetName)?'MATERIAL':kind(title),
+     uom:core.unit(row[cols.uom]),...imports.catalogPrice(rawPrice),sourcePrice:String(rawPrice??''),
+     qty:cols.qty>=0?core.amount(row[cols.qty]):null,
+     ...(cols.stock>=0?{sourceStock:String(row[cols.stock]??'')}:{}),
+     discount:discount||0,category:cols.category>=0?String(row[cols.category]??''):'',...attributes,
+     sourceFile:file.originalname,sourceSheet:sheetName,sourceRow:rowNumber(i),
+     referenceCatalog:/cenik/i.test(sheetName),confidence:'structured'
+    });
    }
   }
  }else{

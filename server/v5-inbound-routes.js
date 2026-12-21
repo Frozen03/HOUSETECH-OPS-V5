@@ -31,7 +31,19 @@ module.exports=function(app,c){
  c.drive?.setConnectedFolders?.(()=>space.folders,save);
  // Preserve all existing originals; no deletion or migration on service startup.
  function cleanupStaged(files){for(const f of files){const target=path.resolve(f);if(!target.startsWith(path.resolve(dir)+path.sep)||!/^[-a-f0-9]{36}\.(pdf|xlsx|xls|csv)$/i.test(path.basename(target)))continue;try{if(fs.lstatSync(target).isFile()&&!space.batches.some(b=>b.rows.some(r=>!r.applied&&r.localFile===target)))fs.unlinkSync(target);}catch{}}}
- const publicBatch=(b,email)=>({id:b.id,analysis:intelligence.importReview(b),purpose:b.purpose,materialsOnly:!!b.materialsOnly,relatedBatchIds:b.purpose==='issued-documents'?(b.relatedBatchIds||[]):[],createdAt:b.createdAt,by:b.by,errors:b.errors,rows:b.rows.map(({localFile,uploadedOriginal,...r})=>({...r,reviewIssues:require('./review-core').review(b.purpose,r,validDate),hasOriginal:Boolean(uploadedOriginal),...(b.purpose==='received'?{legalReview:reviewWithLegal('received',r,validDate)}:{})})),draft:(b.drafts||[]).find(d=>d.by===email)||null});
+ function publicBatch(b,email){
+  const catalog=b.purpose==='catalog'?new Map(c.catalog().items.map(i=>[i.id,i])):null;
+  const stock=catalog?new Map(c.materials().map(m=>[m.id,m.qty])):null;
+  const rows=b.rows.map(({localFile,uploadedOriginal,...r})=>{
+   const item=catalog?.get(r.existingId);
+   return {...r,reviewIssues:require('./review-core').review(b.purpose,r,validDate),hasOriginal:Boolean(uploadedOriginal),
+    ...(item?{currentPrice:item.activePrice,currentStock:stock.get(item.materialId)??null}:{}),
+    ...(b.purpose==='received'?{legalReview:reviewWithLegal('received',r,validDate)}:{})};
+  });
+  return {id:b.id,analysis:intelligence.importReview(b),purpose:b.purpose,materialsOnly:!!b.materialsOnly,
+   relatedBatchIds:b.purpose==='issued-documents'?(b.relatedBatchIds||[]):[],createdAt:b.createdAt,by:b.by,
+   errors:b.errors,rows,draft:(b.drafts||[]).find(d=>d.by===email)||null};
+ }
  const localDir=path.join(c.dataDir,'inbound-originals');fs.mkdirSync(localDir,{recursive:true});
  const sourcePath=id=>{if(typeof id!=='string'||!/^[-a-f0-9]{36}\.(pdf|xml|xlsx|xls|csv)$/.test(id))throw new Error('Neveljavna povezava do izvirnika.');return path.join(localDir,id);};
  const localUpload=require('multer')({dest:os.tmpdir(),limits:{fileSize:zip.LIMITS.archive,files:1,fields:4,fieldSize:1000,parts:5}}).single('file');
@@ -143,7 +155,15 @@ module.exports=function(app,c){
     const proposed=intelligence.analyze('catalog-review',{rows:lines},analysisScope()).result.proposals;
     if(proposed.length){
      const uploadedOriginal=await retain(f);
-     rows.push(...proposed.map(r=>({...r,sourceFile:f.originalname,selected:false,uploadedOriginal,importHash:digest})));
+     const seen=new Set();
+     for(const prior of space.batches)if(prior.purpose==='catalog'){
+      for(const row of prior.rows)if(row.applied&&row.importHash===digest)seen.add(JSON.stringify([row.sourceSheet,row.sourceRow]));
+     }
+     for(const r of proposed){
+      const repeatedImport=r.sourceRow!=null&&seen.has(JSON.stringify([r.sourceSheet,r.sourceRow]));
+      const note=[repeatedImport?'To vrstico iz iste datoteke si že uvozil. Preveri trenutno ceno.':'',r.priceIssue,r.note].filter(Boolean).join(' ');
+      rows.push({...r,note,repeatedImport,sourceFile:f.originalname,selected:false,uploadedOriginal,importHash:digest});
+     }
     }
    }
   }catch(e){rethrowLimit(e);errors.push({file:f.originalname,error:e.message});}finally{if(f.remote)try{fs.unlinkSync(f.path);}catch{}}
@@ -284,11 +304,26 @@ module.exports=function(app,c){
    }
    c.addReceived(pending);added=pending.length;
   }else{
-   const selected=rows.map(r=>({...r,...edits[r.id]}));
+   const selected=rows.map(r=>require('./catalog-review-core').reviewEdit(r,edits[r.id]));
    if(batch.materialsOnly&&selected.some(r=>r.kind!=='MATERIAL'))throw Error('Paket materiala sme vsebovati le material.');
    for(const r of selected)assertReview('catalog',r,validDate);
    for(const r of selected)if(!r.name||!r.uom||r.proposedPrice==null||r.proposedPrice===''||!Number.isFinite(Number(r.proposedPrice))||Number(r.proposedPrice)<0||!['MATERIAL','STORITVE','DELO','MERITVE','PROGRAMIRANJE','PREVOZ','OSTALO'].includes(r.kind))throw new Error('Preveri naziv, enoto, vrsto in ceno vsake postavke.');
-   added=c.applyCatalog(require('./knowledge-context').create(analysisScope()).publication(selected),req.user.email).published;
+   const validated=require('./knowledge-context').create(analysisScope()).publication(selected);
+   const currentItems=new Map(c.catalog().items.map(i=>[i.id,i]));
+   const changed=validated.filter(row=>{
+    const item=currentItems.get(row.existingId);
+    return !item||item.activePrice!==row.proposedPrice||item.name!==row.name||
+      (row.description&&item.description!==row.description)||(row.category&&item.category!==row.category);
+   });
+   skipped+=validated.length-changed.length;
+   if(changed.length)added=c.applyCatalog(changed,req.user.email).published;
+   const byId=new Map(validated.map(r=>[r.id,r]));
+   batch.rows=batch.rows.map(source=>{
+    const row=byId.get(source.id);
+    if(!row)return source;
+    return {...source,name:row.name,kind:row.kind,sku:row.sku,uom:row.uom,proposedPrice:row.proposedPrice,
+      originalSku:source.sku,priceIssue:'',importDecision:changed.includes(row)?'imported':'existing'};
+   });
   }
   const done=new Set(rows.map(r=>r.id));
   batch.rows=batch.rows.map(r=>done.has(r.id)?{...r,applied:true,appliedBy:req.user.email,appliedAt:Date.now()}:r);

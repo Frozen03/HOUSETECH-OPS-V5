@@ -10,7 +10,7 @@ function signature(row){const d=identity.describe(row);return JSON.stringify([d.
 function catalogProposal(rows,current){
  const groups=new Map();
  for(const r of rows){const key=signature(r);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
- return [...groups.values()].map(group=>{
+ function makeProposal(group){
   const authoritative=group.filter(r=>r.referenceCatalog),source=authoritative.at(-1)||group.at(-1);
   const candidates=current.filter(c=>sameSlot(c,source)),matches=candidates.filter(c=>exact(c,source));
   const collision=candidates.length!==matches.length||matches.length>1;
@@ -19,7 +19,21 @@ function catalogProposal(rows,current){
    history:group.map(r=>({...r,discountedPrice:r.price==null?null:Math.round(r.price*(1-(Number(r.discount)||0)/100)*10000)/10000})),
    needsReview:collision||!authoritative.length||source.price==null||new Set(authoritative.map(r=>r.price)).size>1,
    note:collision?'Podoben naziv, vendar identiteta ni potrjena. Preveri model, šifro in enoto; samodejna zamenjava ni dovoljena.':authoritative.length?'Predlog iz izrecnega cenika; cena pred popustom.':'Zgodovinska prodajna cena; preveri veljavnost, popust in opis.'};
+ }
+ return [...groups.values()].flatMap(group=>{
+  const entries=group.filter(r=>r.referenceCatalog);
+  if(entries.length<2||new Set(entries.map(r=>r.price)).size<2&&!entries.some(r=>r.priceIssue))return [makeProposal(group)];
+  return group.map(row=>({...makeProposal([row]),needsReview:true,selected:false,
+   note:'Isti artikel ima v datoteki več cen. Preveri vrstice in izberi pravilno ceno.'}));
  });
+}
+function reviewEdit(source,edit={}){
+ const {catalogPrice}=require('./import-core');
+ const row={...source,...edit};
+ const {price,priceIssue}=catalogPrice(row.proposedPrice);
+ if(price==null)throw new Error((source.name||'Postavka')+' · '+(priceIssue||source.priceIssue||'Vnesi ceno brez DDV. Če je brezplačno, vnesi 0.'));
+ if(row.sku!=null&&(typeof row.sku!=='string'||row.sku.length>200))throw new Error('Šifra naj bo besedilo do 200 znakov.');
+ return {...row,proposedPrice:price};
 }
 function validatePublication(rows,current){
  if(!Array.isArray(rows)||rows.length>5000)throw new Error('Neveljaven seznam postavk cenika.');
@@ -37,4 +51,4 @@ function validatePublication(rows,current){
  }
  return accepted;
 }
-module.exports={catalogProposal,validatePublication};
+module.exports={catalogProposal,validatePublication,reviewEdit};

@@ -40,6 +40,46 @@
  }
  async function run(fn){if(busy)return;busy=true;const progress=$('inboundProgress');if(progress)progress.textContent='Obdelava …';try{await fn();}catch(e){api.toast(e.message,true);if(progress)progress.textContent=e.message;}finally{busy=false;}}
  function files(){if(!$('inboundFolder'))return;const folder=workspace.folders.find(f=>f.id===$('inboundFolder').value);question(folder);$('inboundAnalyze').disabled=!folder||['unknown','archive'].includes(folder.purpose);$('inboundAnalyze').textContent=folder?.purpose==='issued'?'Predlagaj cenik iz izdanih računov':'Preglej izbrane datoteke';$('inboundFiles').innerHTML=(folder?.files||[]).map(f=>`<label class="inbound-file"><input type="checkbox" value="${esc(f.id)}" ${supported(f)?'':'disabled'}><span>${esc(f.path||f.name)}<small>${Math.round(f.size/1024)} KB${supported(f)?'':' · samo evidenca imena'}</small></span></label>`).join('')||'<p class="muted">Izberi povezano mapo.</p>';$('inboundFolderNote').textContent=folder?.truncated?'Seznam je omejen na 300 datotek oziroma globino 5 podmap. Dodaj ožjo mapo.':'';}
+ const hasValue=v=>v!=null&&v!=='';
+ const amountLabel=v=>typeof v==='number'?v.toLocaleString('sl-SI',{minimumFractionDigits:2,maximumFractionDigits:12,useGrouping:false}):String(v??'');
+ function sourceLabel(r){
+  return [r.sourceFile,r.sourceSheet&&r.sourceSheet!=='CSV'&&'list '+r.sourceSheet,r.sourceRow!=null&&'vrstica '+r.sourceRow].filter(Boolean).join(' · ');
+ }
+ function stockLabel(r){
+  if(r.kind!=='MATERIAL')return '';
+  const unit=' '+esc(r.uom);
+  const existing=hasValue(r.currentStock)?'Zaloga ostane '+esc(r.currentStock)+unit+'.':'Zaloga se ne spremeni.';
+  return '<small>'+(hasValue(r.sourceStock)?'V datoteki '+esc(r.sourceStock)+unit+'. ':'')+existing+'</small>';
+ }
+ function priceInput(value,source){
+  const shown=amountLabel(value);
+  // Preserve actual numeric XLSX cells, even when the displayed value contains three decimal places.
+  const original=typeof source.proposedPrice==='number'&&shown===amountLabel(source.proposedPrice)
+    ?' data-price-number="'+esc(source.proposedPrice)+'"':'';
+  return 'inputmode="decimal" type="text" placeholder="Vpiši ceno" value="'+esc(shown)+'"'+original;
+ }
+ function reviewValue(input){
+  if(input.hasAttribute('data-price-number')&&input.value===input.defaultValue)return Number(input.dataset.priceNumber);
+  return input.value;
+ }
+ function catalogCell(r,source,k,labels){
+  const label=esc(labels[k]),field='data-field="'+k+'" aria-label="'+label+'"';
+  const metadata=[r.brand,r.model,r.gtin&&'GTIN '+r.gtin].filter(Boolean).join(' · ');
+  let content;
+  if(k==='kind'){
+   const kinds={MATERIAL:'Material',STORITVE:'Storitev',DELO:'Delo',PREVOZ:'Prevoz',MERITVE:'Meritve',PROGRAMIRANJE:'Programiranje',OSTALO:'Ostalo'};
+   content='<select '+field+(batch.materialsOnly?' disabled':'')+'>'+Object.entries(kinds).map(([v,l])=>'<option value="'+v+'" '+(r.kind===v?'selected':'')+'>'+l+'</option>').join('')+'</select>';
+  }else if(k==='proposedPrice'){
+   content='<input '+field+' '+priceInput(r[k],source)+'>'+
+    '<small>Izvirnik · '+esc(hasValue(source.sourcePrice)?source.sourcePrice:source.proposedPrice??'brez cene')+'</small>'+
+    (hasValue(source.currentPrice)?'<small>V ceniku · '+esc(amountLabel(source.currentPrice))+' €</small>':'')+
+    (source.priceIssue?'<small class="import-price-issue">'+esc(source.priceIssue)+'</small>':'');
+  }else{
+   content='<input type="text" '+field+' value="'+esc(r[k])+'">'+
+     (k==='name'?stockLabel(r):k==='sku'&&metadata?'<small>'+esc(metadata)+'</small>':'');
+  }
+  return '<td data-label="'+label+'">'+content+'</td>';
+ }
  function showBatch(){if(!$('inboundPreview'))return;dirty=false;saveCurrentDraft=null;
   if(!batch){$('inboundPreview').innerHTML='';return;}
   const draft=batch.draft||{},draftIds=new Set(draft.selectedIds||[]);
@@ -47,9 +87,12 @@
     if(!review)return '';
     return '<details><summary>Pregled izvirnika</summary><p>'+esc(review.uncertainty||'Preveri podatke pred potrditvijo.')+'</p><p>'+esc(review.excerpt)+'</p><small>'+esc(review.source||'')+'</small></details>';
   }
-  const keys=batch.purpose==='customers'?['name','vatId','address','post','email','phone']:batch.purpose==='issued-documents'?['type','no','customerName','date','dueDate','net','vatAmount','amount']:batch.purpose==='received'?['supplier','vatId','no','date','serviceDate','dueDate','currency','net','vatAmount','amount']:['name','uom','kind','proposedPrice'];
-  const labels={currency:'Valuta',documentKind:'Vrsta',serviceDate:'Datum storitve',type:'Vrsta dokumenta',customerName:'Stranka',name:'Naziv',vatId:'Davčna',address:'Naslov',post:'Pošta',email:'Email',phone:'Telefon',supplier:'Dobavitelj',no:'Številka',date:'Datum',dueDate:'Zapadlost',net:'Osnova na izvirniku',vatAmount:'DDV na izvirniku',amount:'Skupaj na izvirniku',uom:'Enota',kind:'Vrsta',proposedPrice:'Cena/enoto pred popustom (€)'};
-  $('inboundPreview').innerHTML=`<h3>${batch.materialsOnly?'Material · Zalogo spremeni samo z inventurnim popravkom':esc(purpose(batch.purpose))} · ${batch.rows.length} postavk</h3>${batch.errors.map(e=>`<p class="validation">${esc(e.file)}: ${esc(e.error)}</p>`).join('')}<div class="row-actions"><button id="inboundSelect" class="btn">Označi nove postavke</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Uvozi</th>${keys.map(k=>`<th>${labels[k]}</th>`).join('')}<th>Izvor / stanje</th></tr></thead><tbody>${batch.rows.map(source=>{const r={...source,...(source.applied||source.rejected?{}:draft.edits?.[source.id]||{}),selected:draftIds.has(source.id)||(!batch.draft&&source.selected)};return `<tr data-import-row="${esc(r.id)}"><td><input type="checkbox" data-select ${r.selected?'checked':''} ${r.applied||r.rejected||r.duplicate&&batch.purpose!=='issued-documents'?'disabled':''}></td>${keys.map(k=>`<td>${k==='type'?`<select data-field="type"><option value="">Izberi vrsto</option>${Object.entries(outputLabels).map(([v,label])=>`<option value="${v}" ${r.type===v?'selected':''}>${label}</option>`).join('')}</select>`:k==='kind'&&batch.purpose==='catalog'?`<select data-field="kind" ${batch.materialsOnly?'disabled':''}>${Object.entries({MATERIAL:'Material',STORITVE:'Storitev',DELO:'Delo',PREVOZ:'Prevoz',MERITVE:'Meritve',PROGRAMIRANJE:'Programiranje',OSTALO:'Ostalo'}).map(([v,label])=>`<option value="${v}" ${r.kind===v?'selected':''}>${label}</option>`).join('')}</select>`:`<input data-field="${k}" ${r.applied?'disabled':''} type="${['date','serviceDate','dueDate'].includes(k)?'date':['net','vatAmount','amount','proposedPrice'].includes(k)?'number':'text'}" ${['net','vatAmount','amount','proposedPrice'].includes(k)?(batch.purpose==='issued-documents'?'step="0.01"':'min="0" step="0.0001"'):''} value="${esc(r[k]??'')}">`}</td>`).join('')}<td>${esc(r.sourceFile)} ${r.hasOriginal?`<button type="button" class="btn" data-import-original="${esc(r.id)}">Izvirnik</button>`:''}<small>${r.rejected?'Zavrnjeno':r.applied?({imported:'Uvoženo brez ponovne izdaje',attached:'PDF povezan z obstoječim dokumentom',skipped:'Podvojitev preskočena'}[r.importDecision]||'Obdelano'):r.duplicate?'Možna podvojitev – potreben ukrep':esc(r.note||'Preveri predlog')}</small>${evidence(source.legalReview)}</td></tr>`;}).join('')}</tbody></table></div><input id="inboundConfirmed" type="checkbox" hidden><button id="inboundReject" class="btn">Zavrni izbrane</button> <button id="inboundSaveDraft" class="btn">Shrani osnutek</button><button id="inboundApply" class="btn btn-primary">${batch.purpose==='catalog'?'Objavi izbrane postavke v cenik':'Uvozi izbrane postavke'}</button>`;
+  const keys=batch.purpose==='customers'?['name','vatId','address','post','email','phone']:batch.purpose==='issued-documents'?['type','no','customerName','date','dueDate','net','vatAmount','amount']:batch.purpose==='received'?['supplier','vatId','no','date','serviceDate','dueDate','currency','net','vatAmount','amount']:['name','sku','uom','kind','proposedPrice'];
+  const labels={sku:'Šifra (SKU)',currency:'Valuta',documentKind:'Vrsta',serviceDate:'Datum storitve',type:'Vrsta dokumenta',customerName:'Stranka',name:'Naziv',vatId:'Davčna',address:'Naslov',post:'Pošta',email:'Email',phone:'Telefon',supplier:'Dobavitelj',no:'Številka',date:'Datum',dueDate:'Zapadlost',net:'Osnova na izvirniku',vatAmount:'DDV na izvirniku',amount:'Skupaj na izvirniku',uom:'Enota',kind:'Vrsta',proposedPrice:'Cena/enoto pred popustom (€)'};
+  const catalog=batch.purpose==='catalog';
+  const packageLabel='Paket '+new Date(batch.createdAt).toLocaleString('sl-SI')+' · '+String(batch.id).slice(0,8);
+  $('inboundPreview').classList.toggle('import-catalog',catalog);
+  $('inboundPreview').innerHTML=`<h3>${batch.materialsOnly?'Material · Zalogo spremeni samo z inventurnim popravkom':esc(purpose(batch.purpose))} · ${batch.rows.length} postavk</h3><p class="muted">${esc(packageLabel)}</p>${batch.errors.map(e=>`<p class="validation">${esc(e.file)}: ${esc(e.error)}</p>`).join('')}<div class="row-actions"><button id="inboundSelect" class="btn">Označi nove postavke</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Uvozi</th>${keys.map(k=>`<th>${labels[k]}</th>`).join('')}<th>Izvor / stanje</th></tr></thead><tbody>${batch.rows.map(source=>{const r={...source,...(source.applied||source.rejected?{}:draft.edits?.[source.id]||{}),selected:draftIds.has(source.id)||(!batch.draft&&source.selected)};return `<tr data-import-row="${esc(r.id)}"><td><input type="checkbox" data-select aria-label="Izberi ${esc(r.name||r.no||r.sourceFile||'postavko')}" ${r.selected?'checked':''} ${r.applied||r.rejected||r.duplicate&&batch.purpose!=='issued-documents'?'disabled':''}></td>${keys.map(k=>catalog?catalogCell(r,source,k,labels):`<td>${k==='type'?`<select data-field="type"><option value="">Izberi vrsto</option>${Object.entries(outputLabels).map(([v,label])=>`<option value="${v}" ${r.type===v?'selected':''}>${label}</option>`).join('')}</select>`:`<input data-field="${k}" ${r.applied?'disabled':''} type="${['date','serviceDate','dueDate'].includes(k)?'date':['net','vatAmount','amount','proposedPrice'].includes(k)?'number':'text'}" ${['net','vatAmount','amount','proposedPrice'].includes(k)?(batch.purpose==='issued-documents'?'step="0.01"':'min="0" step="0.0001"'):''} value="${esc(r[k]??'')}">`}</td>`).join('')}<td data-label="Izvor / stanje">${esc(sourceLabel(r))} ${r.hasOriginal?`<button type="button" class="btn" data-import-original="${esc(r.id)}">Izvirnik</button>`:''}<small>${r.rejected?'Zavrnjeno':r.applied?({imported:catalog?'Objavljeno v ceniku':'Uvoženo brez ponovne izdaje',existing:'Že v ceniku · brez spremembe',attached:'PDF povezan z obstoječim dokumentom',skipped:'Podvojitev preskočena'}[r.importDecision]||'Obdelano'):r.duplicate?'Možna podvojitev – potreben ukrep':esc((r.priceIssue?r.note?.replace(r.priceIssue,'').trim():r.note)||'Preveri predlog')}</small>${evidence(source.legalReview)}</td></tr>`;}).join('')}</tbody></table></div><input id="inboundConfirmed" type="checkbox" hidden><button id="inboundReject" class="btn">Zavrni izbrane</button> <button id="inboundSaveDraft" class="btn">Shrani osnutek</button><button id="inboundApply" class="btn btn-primary">${batch.purpose==='catalog'?'Objavi izbrane postavke v cenik':'Uvozi izbrane postavke'}</button>`;
   if(batch.purpose==='issued-documents'&&batch.relatedBatchIds?.length){const related=document.createElement('div');related.className='panel sale-review-links';related.innerHTML='<h3>Prodajni cenik in učenje</h3><p>Predlogi iz potrjenih izdanih računov. Cene se ne spremenijo brez potrditve.</p>'+batch.relatedBatchIds.map((id,i)=>`<button class="btn" data-sale-review="${esc(id)}">Preglej postavke računa ${i+1}</button>`).join('');$('inboundPreview').prepend(related);related.querySelectorAll('button').forEach(button=>button.onclick=()=>run(async()=>{if(dirty&&saveCurrentDraft)await saveCurrentDraft();batch=await call('/batches/'+encodeURIComponent(button.dataset.saleReview));$('inboundBatch').value=batch.id;showBatch();}));}
   $('inboundPreview').querySelectorAll('[data-import-row]').forEach(tr=>{
    if(tr.querySelector('[data-select]').disabled)tr.querySelectorAll('[data-field]').forEach(el=>el.disabled=true);
@@ -73,19 +116,19 @@
   });
   $('inboundSelect').onclick=()=>{dirty=true;$('inboundConfirmed').checked=false;$('inboundPreview').querySelectorAll('[data-select]:not([disabled])').forEach(el=>el.checked=true);};
   $('inboundPreview').oninput=e=>{if(e.target.id!=='inboundConfirmed'){dirty=true;$('inboundConfirmed').checked=false;}};
-  function readDraft(){const selectedIds=[],edits={};$('inboundPreview').querySelectorAll('[data-import-row]').forEach(tr=>{const input=tr.querySelector('[data-select]');if(input.disabled)return;if(input.checked)selectedIds.push(tr.dataset.importRow);const row={...batch.draft?.edits?.[tr.dataset.importRow]};tr.querySelectorAll('[data-field]').forEach(i=>row[i.dataset.field]=i.value);edits[tr.dataset.importRow]=row;});return {selectedIds,edits};}
+  function readDraft(){const selectedIds=[],edits={};$('inboundPreview').querySelectorAll('[data-import-row]').forEach(tr=>{const input=tr.querySelector('[data-select]');if(input.disabled)return;if(input.checked)selectedIds.push(tr.dataset.importRow);const row={...batch.draft?.edits?.[tr.dataset.importRow]};tr.querySelectorAll('[data-field]').forEach(i=>row[i.dataset.field]=reviewValue(i));edits[tr.dataset.importRow]=row;});return {selectedIds,edits};}
   saveCurrentDraft=async()=>{const result=await call('/batches/'+encodeURIComponent(batch.id)+'/draft',readDraft());batch.draft=result.draft;dirty=false;$('inboundProgress').textContent='Osnutek je shranjen.';};
   $('inboundSaveDraft').onclick=()=>run(saveCurrentDraft);
   $('inboundPreview').onclick=e=>{const btn=e.target.closest('[data-import-original]');if(!btn)return;run(async()=>{const row=batch.rows.find(r=>r.id===btn.dataset.importOriginal),blob=await api.download('/finance/v5/imports/batches/'+encodeURIComponent(batch.id)+'/original/'+encodeURIComponent(row.id));HTDocumentExport.save(blob,String(row.sourceFile||'racun.pdf').split('/').at(-1));});};
   $('inboundApply').onclick=()=>run(async()=>{
    const selection=readDraft();if(!selection.selectedIds.length)throw new Error('Označi postavke za pregled.');
    await saveCurrentDraft();
-   const queue=selection.selectedIds.slice(),dialog=document.createElement('dialog');dialog.style.cssText='max-width:min(850px,96vw);width:100%;max-height:90vh;overflow:auto;background:var(--panel,#151e2f);color:inherit;border:1px solid #53627a;border-radius:12px;padding:20px';document.body.appendChild(dialog);
+   const queue=selection.selectedIds.slice(),dialog=document.createElement('dialog');dialog.className='import-review-dialog';dialog.style.cssText='max-width:min(850px,96vw);width:100%;max-height:90vh;overflow:auto;color:inherit;border:1px solid #53627a;border-radius:12px;padding:20px';document.body.appendChild(dialog);
    let count=0,skipped=0;
    async function review(){
     if(!queue.length){dialog.close();dialog.remove();await api.reload();showBatch();$('inboundProgress').textContent='Uvoženih: '+count+' · Preskočenih: '+skipped+(batch?.relatedBatchIds?.length?' · Predlogi prodajnega cenika pripravljeni za pregled.':'');return;}
     const id=queue[0],source=batch.rows.find(r=>r.id===id),row={...source,...selection.edits[id]};
-    dialog.innerHTML=`<h2>Potrdi posamezno postavko</h2><p>Preostalih: ${queue.length} · ${esc(row.sourceFile||'')}</p><div class="field">${keys.map(k=>`<label class="field"><span>${labels[k]}</span><small class="muted" data-source-value>Izvirnik · ${esc(source[k]??"—")}</small>${k==='type'?`<select data-review-key="type"><option value="">Izberi</option>${Object.entries(outputLabels).map(([v,l])=>`<option value="${v}" ${row.type===v?'selected':''}>${l}</option>`).join('')}</select>`:`<input data-review-key="${k}" value="${esc(row[k]??'')}" type="${['date','serviceDate','dueDate'].includes(k)?'date':'text'}">`}</label>`).join('')}</div><p data-review-error role="status"></p><div class="row-actions">${source.hasOriginal?'<button class="btn" data-review-original>Izvirnik</button>':''}<button class="btn" data-review-save>Shrani osnutek in zapri</button><button class="btn" data-review-cancel>Zapri</button><button class="btn btn-primary" data-review-confirm>${queue.length>1?'Potrdi in pojdi naprej':'Potrdi'}</button></div>`;
+    dialog.innerHTML=`<h2>Potrdi posamezno postavko</h2><p>Preostalih: ${queue.length} · ${esc(packageLabel)}</p><p>${esc(sourceLabel(row))}</p>${catalog?stockLabel(source):''}<div class="field">${keys.map(k=>`<label class="field"><span>${labels[k]}</span><small class="muted" data-source-value>Izvirnik · ${esc(k==='proposedPrice'?(source.sourcePrice??source[k]??'brez cene'):source[k]??"—")}</small>${k==='type'?`<select data-review-key="type"><option value="">Izberi</option>${Object.entries(outputLabels).map(([v,l])=>`<option value="${v}" ${row.type===v?'selected':''}>${l}</option>`).join('')}</select>`:k==='proposedPrice'?`<input data-review-key="${k}" ${priceInput(row[k],source)}>`:`<input data-review-key="${k}" value="${esc(row[k]??'')}" type="${['date','serviceDate','dueDate'].includes(k)?'date':'text'}">`}</label>`).join('')}</div><p data-review-error role="status"></p><div class="row-actions">${source.hasOriginal?'<button class="btn" data-review-original>Izvirnik</button>':''}<button class="btn" data-review-save>Shrani osnutek in zapri</button><button class="btn" data-review-cancel>Zapri</button><button class="btn btn-primary" data-review-confirm>${queue.length>1?'Potrdi in pojdi naprej':'Potrdi'}</button></div>`;
     if(batch.materialsOnly)dialog.querySelector('[data-review-key="kind"]').readOnly=true;
     if(batch.purpose==='received'){
       const extra=document.createElement('section');
@@ -123,11 +166,11 @@
       if(!root.children.length)addItem({discount:0});
     }
     const note=document.createElement('p');note.className='validation';
-    note.textContent=[source.note,source.analysisError,...(source.warnings||[]),...(source.reviewIssues||[]).map(i=>(labels[i.field]||i.field)+' – '+i.message)].filter(Boolean).join(' · ');
+    note.textContent=[source.note?.includes(source.priceIssue)?'':source.priceIssue,source.note,source.analysisError,...(source.warnings||[]),...(source.reviewIssues||[]).map(i=>(labels[i.field]||i.field)+' – '+i.message)].filter(Boolean).join(' · ');
     dialog.querySelector('h2').after(note);
     dialog.querySelector('[data-review-cancel]').onclick=()=>dialog.close();
     if(source.hasOriginal)dialog.querySelector('[data-review-original]').onclick=async()=>{try{HTDocumentExport.save(await api.download('/finance/v5/imports/batches/'+encodeURIComponent(batch.id)+'/original/'+encodeURIComponent(id)),source.sourceFile);}catch(e){dialog.querySelector('[data-review-error]').textContent=e.message;}};
-    const readValues=()=>{const values={};dialog.querySelectorAll('[data-review-key]').forEach(x=>values[x.dataset.reviewKey]=x.value);if(batch.purpose==='issued-documents')values.items=[...dialog.querySelectorAll('[data-review-item]')].map(el=>Object.fromEntries([...el.querySelectorAll('[data-line-key]')].map(x=>[x.dataset.lineKey,x.value])));return values;};
+    const readValues=()=>{const values={};dialog.querySelectorAll('[data-review-key]').forEach(x=>values[x.dataset.reviewKey]=reviewValue(x));if(batch.purpose==='issued-documents')values.items=[...dialog.querySelectorAll('[data-review-item]')].map(el=>Object.fromEntries([...el.querySelectorAll('[data-line-key]')].map(x=>[x.dataset.lineKey,x.value])));return values;};
     dialog.querySelector('[data-review-save]').onclick=async e=>{
      const btn=e.currentTarget;btn.disabled=true;
      try{

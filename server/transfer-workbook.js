@@ -18,7 +18,12 @@ function workbook(kind,c){
  if(rows.length>5000)throw Error('Za Excel razdeli seznam nad 5000 vrstic ali uporabi CSV.');
  const book=X.utils.book_new();
  // Restrict cells to values. Never interpret a user-supplied object as a workbook cell.
- const data=rows.map(row=>row.map(v=>typeof v==='number'&&Number.isFinite(v)?v:String(v??'')));
+ // Numeric-looking IDs (including historical numeric values) must stay text.
+ const numeric=new Set(['Zaloga','Cena brez DDV','DDV']);
+ const data=rows.map(row=>row.map((v,i)=>{
+  if(typeof v==='number'&&Number.isFinite(v))return numeric.has(headers[i])?v:String(v);
+  return typeof v==='string'?v:'';
+ }));
  const sheet=X.utils.aoa_to_sheet([headers,...data]);
  sheet['!cols']=headers.map((h,i)=>({wch:i===0?36:20}));
  X.utils.book_append_sheet(book,sheet,name);

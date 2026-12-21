@@ -1196,8 +1196,29 @@ const alternativeOptions=priceOptions();
 $("#altSearch").oninput=()=>{results.replaceChildren();window.HTDocumentItems.searchCatalog(alternativeOptions,$("#altSearch").value).slice(0,20).forEach(({item})=>{const btn=document.createElement("button");btn.type="button";btn.className="btn";btn.textContent=item.label+" · "+(item.price==null?"brez cene":money(item.price)+" / "+item.uom);btn.onclick=()=>{const fields=window.HTDocumentItems.fillAlternativeCatalog(item,{name:$("#altName"),description:$("#altOpis"),price:$("#altPrice"),search:$("#altSearch")});if(!fields){toast("Izbrana postavka nima naziva. Preveri cenik.",true);return;}selected=item;results.replaceChildren();};results.appendChild(btn);});};
 }});
     document.querySelectorAll('[data-export-data]').forEach(b=>b.onclick=()=>{
-      const k=b.dataset.exportData,config={customers:{label:'Stranke',headers:['Naziv','Davčna številka','Naslov','Pošta','Email','Telefon'],rows:state.customers.map(c=>[c.name,c.vatId,c.address,c.post,c.email,c.phone])},materials:{label:'Material',headers:['Naziv','Kategorija','Enota','Zaloga','Cena brez DDV'],rows:state.materials.map(m=>[m.name,m.category,m.uom,m.qty,materialPrice(m)])},catalog:{label:'Cenik',headers:['Naziv','Vrsta','Kategorija','Enota','Cena brez DDV','DDV'],rows:(state.catalog?.items||[]).map(c=>[c.name,c.kind,c.category,c.uom,c.activePrice,c.vat])}}[k];if(!config)return;
-      const csvCell=v=>{let s=String(v??'');if(typeof v==='string'&&/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+      const metadata=['SKU','Znamka','Model','GTIN','Opis'];
+      const attributes=x=>[x.sku,x.brand,x.model,x.gtin,x.description];
+      const k=b.dataset.exportData;
+      let config;
+      if(k==='customers'){
+        config={label:'Stranke',headers:['Naziv','Davčna številka','Naslov','Pošta','Email','Telefon'],
+          rows:state.customers.map(c=>[c.name,c.vatId,c.address,c.post,c.email,c.phone])};
+      }else if(k==='materials'){
+        config={label:'Material',headers:['Naziv','Kategorija','Enota','Zaloga','Cena brez DDV',...metadata],
+          rows:state.materials.filter(m=>!m.mergedInto&&!m.archivedAt)
+            .map(m=>[m.name,m.category,m.uom,m.qty,materialPrice(m),...attributes(m)])};
+      }else if(k==='catalog'){
+        config={label:'Cenik',headers:['Naziv','Vrsta','Kategorija','Enota','Cena brez DDV','DDV',...metadata],
+          rows:(state.catalog?.items||[]).filter(c=>c.active!==false&&!c.archivedAt&&!c.archived)
+            .map(c=>[c.name,c.kind,c.category,c.uom,c.activePrice,c.vat,...attributes(c)])};
+      }else return;
+      const csvCell=(v,index)=>{
+        let s=String(v??'');
+        // A 3-place price such as 1.235 is ambiguous in a plain-text CSV. Preserve its value as 1.2350.
+        if(config.headers[index]==='Cena brez DDV'&&typeof v==='number'&&/^[1-9]\d{0,2}\.\d{3}$/.test(s))s+='0';
+        if(typeof v==='string'&&/^\s*[=+@-]/.test(s))s="'"+s;
+        return '"'+s.replace(/"/g,'""')+'"';
+      };
       const csv=[config.headers,...config.rows].map(row=>row.map(csvCell).join(';')).join('\r\n');HTDocumentExport.save(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}),config.label+'-'+today()+'.csv');
     });
     window.HTInbound.init({fetchJSON,toast,reload:loadAll,openView:switchView,catalog:()=>state.catalog?.items||[],download:async(path,body)=>{
