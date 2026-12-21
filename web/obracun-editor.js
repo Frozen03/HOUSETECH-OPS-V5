@@ -58,6 +58,8 @@
     if(!host) return;
     const source=doc&&typeof doc==='object'?doc:{};
     host.replaceChildren();
+    const chooser=byId('chooseEditorInvoice');
+    if(chooser)chooser.hidden=source.mode==='people';
     const mode=MODES.find(([id])=>id===source.mode);
     if(mode)host.appendChild(el('h3',mode[1]));
     clearPreview();
@@ -311,6 +313,15 @@
       node.dataset.bound='1';
       node.addEventListener('click',()=>download(kind).catch(failure=>{const error=document.getElementById('obracunEditorError'); if(error) error.textContent=failure.message||'Prenos ni uspel.';}));
     });
+    const choose=document.getElementById('chooseEditorInvoice');
+    if(choose)choose.onclick=()=>{
+      const record=api.document()?.obracun, host=byId('obracunEditorBody'), parsed=read(host);
+      if(!record?.id||!parsed.ok||JSON.stringify(parsed.value)!==host._savedValue){
+        byId('obracunEditorError').textContent='Pred pripravo računa shrani obračun.';
+        return;
+      }
+      api.billFromSettlement(record.id);
+    };
     const invoice=document.getElementById('obracunEditorInvoice');
     if(invoice&&invoice.dataset.bound!=='1'){
       invoice.dataset.bound='1';
@@ -328,9 +339,10 @@
         invoice.disabled=true;
         try{
           const itemIds=selected.map(box=>box.dataset.invoiceRow);
-          const doc=await api.fetchJSON('/finance/settlement-editor/'+encodeURIComponent(current.id)+'/create-invoice',{
-            method:'POST',body:{itemIds,revision:current.updatedAt??current.createdAt}
-          });
+          const body={itemIds,revision:current.updatedAt??current.createdAt};
+          const doc=current.mode==='people'
+            ?await api.fetchJSON('/finance/settlement-editor/'+encodeURIComponent(current.id)+'/create-invoice',{method:'POST',body})
+            :await api.createInvoice(current.id,body);
           api.invoiceCreated(doc);
           if(api.document()?.obracun!==current)return;
           if(error)error.textContent='';

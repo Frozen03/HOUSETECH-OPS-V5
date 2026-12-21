@@ -91,3 +91,84 @@ test('Pripravi postavke → Uvozi dnevnike → osnutek → nov zagon', async t =
   assert.equal(invoice.totals.net, 62);
   assert.equal(invoice.items.length, 1);
 });
+
+test('Uvoz pred pripravo, obe poti iz obračuna in ponovitev po izgubljenem odgovoru', async t => {
+  const { origin, admin } = await fixture(t, seed);
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL: origin, timezoneId: 'Europe/Ljubljana', serviceWorkers: 'block' });
+  await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+  page.setDefaultTimeout(8000);
+  assert.equal((await page.request.post('/sandbox/switch', { data: { email: admin } })).status(), 200);
+  const saved = await page.request.post('/finance/work-settlements', {
+    data: { kind: 'projects', projectId: 'p', from: '2026-10-01', to: '2026-10-31' }
+  });
+  assert.equal(saved.status(), 201, await saved.text());
+  const record = await saved.json();
+  await page.goto('/Finance.html');
+  await page.locator('#docType option[value=invoice]').waitFor({ state: 'attached' });
+  async function tab(kind) {
+    if (!await page.locator('#docsSub').evaluate(el => el.open)) await page.click('#docsSub summary');
+    await page.click('button[data-doc-type=' + kind + ']');
+  }
+  await tab('invoice');
+  await page.click('.docs-add-btn');
+  await page.check('[name=documentMode][value=manual]');
+  await page.selectOption('#projectSelect', 'p');
+  await page.click('#importJobsBtn');
+  await page.locator('#sumNet').filter({ hasText: '62,00' }).waitFor();
+  await page.check('[name=documentMode][value=auto]');
+  await page.fill('#settleFrom', '2026-10-01');
+  await page.fill('#settleTo', '2026-10-31');
+  await page.selectOption('#settleProject', 'p');
+  await page.click('#settleBuild');
+  await page.locator('#toastHost .toast').filter({ hasText: 'nima neobračunanih' }).waitFor();
+  assert.match(await page.textContent('#sumNet'), /62,00/);
+  await page.click('#billFromSettlement');
+  const source = page.locator('[data-bill-source="' + record.id + '"]');
+  await source.click();
+  const field = page.locator('[data-bill-qty]');
+  assert.equal(await field.inputValue(), '2');
+  await field.fill('1,5');
+  if (process.env.HT_SHOTS) await page.locator('#toastHost .toast').first().waitFor({state:'hidden'});
+  for (const width of [1440,768,390,360]) {
+    await page.setViewportSize({width,height:900});
+    if (width <= 390) {
+      await page.click('#billBack');
+      await source.click();
+    }
+    assert.equal(await field.inputValue(), '1,5');
+    assert.ok(await page.locator('#billDetail').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (process.env.HT_SHOTS && [1440,390].includes(width)) {
+      await fs.mkdir(process.env.HT_SHOTS, {recursive:true});
+      await page.screenshot({path:path.join(process.env.HT_SHOTS,'iz-obracuna-'+width+'.png')});
+    }
+  }
+  await page.setViewportSize({width:1440,height:960});
+  const endpoint = '/finance/billable-settlements/' + record.id + '/create-invoice';
+  await page.route('**' + endpoint, async route => {
+    const real = await route.fetch();
+    assert.equal(real.status(), 201, await real.text());
+    await route.abort();
+  }, {times:1});
+  await page.click('#billConfirm');
+  await page.locator('#billError').filter({hasText:'povezavo'}).waitFor();
+  assert.equal(await field.inputValue(), '1,5');
+  await page.click('#billConfirm');
+  await page.locator('#sumNet').filter({hasText:'46,50'}).waitFor();
+  const docs = async () => (await (await page.request.get('/finance/docs')).json()).filter(d=>d.type==='invoice');
+  assert.equal((await docs()).length,1);
+  assert.equal((await docs())[0].no,'');
+  await page.reload();
+  await tab('settlement');
+  await page.click('[data-open-settlement="' + record.id + '"]');
+  await page.click('#settleInvoice');
+  assert.equal(await field.inputValue(),'0,5');
+  await page.click('#billResume');
+  await page.locator('#sumNet').filter({hasText:'46,50'}).waitFor();
+  assert.equal((await docs()).length,1);
+  assert.deepEqual(errors,[]);
+});

@@ -368,14 +368,7 @@ module.exports=function installV5(app,c){
   if(!Array.isArray(raw)||!raw.length||raw.length>2000)throw new Error('Preveri seznam postavk.');
   for(const item of raw)assertReview('document-line',{...item,qty:core.amount(item?.qty),price:core.amount(item?.price)});
   res.json(await createDocument({...req.body,items:core.cleanItems(req.body.items),sourceKey:req.body.requestId?'quote:'+req.body.requestId:undefined},req));}));
- router.post('/settlement/:id/document',wrap(async(req,res)=>{
-  const report=c.settlements().find(s=>s.id===req.params.id);if(!report||report.kind!=='projects')throw new Error('Izberi obračun projekta.');
-  const projectIds=new Set([...report.work,...report.material].map(r=>r.projectId));if(projectIds.size!==1)throw new Error('Za račun pripravi obračun enega projekta.');
-  intelligence.confirm(req.body,'Potrdi prenos obračuna v osnutek računa.');
-  knowledge.assertOwner(report);
-  const items=[...report.work.map(w=>({...w,kind:'STORITVE',taxCategory:req.body.taxCategories?.[w.key]||'service'})),...report.material.map(m=>({...m,kind:'MATERIAL',taxCategory:req.body.taxCategories?.[m.key]||'goods'}))];
-  res.json(await createDocument({...req.body,type:'invoice',items,projectId:[...projectIds][0],sourceKey:'settlement:'+report.id},req));
- }));
+ router.post('/settlement/:id/document',require('./legal/company').scopeRequest,(req,res)=>c.prepareInvoice(req,res));
  router.post('/meeting',c.upload.single('recording'),(req,res)=>{
   if(req.file)try{fs.unlinkSync(req.file.path);}catch{}
   res.status(501).json({error:'AI_UNAVAILABLE',message:'Funkcija ni na voljo brez zunanje AI.'});

@@ -40,7 +40,8 @@
   $('builderPreparationQuestions').textContent=(doc.preparationQuestions||[]).join(' ');$('preparationTitle').textContent=definition[0];$('preparationHelp').textContent=definition[1];
   const sourceBased=['credit','advance','invoice'].includes(type),planned=['offer','proforma'].includes(type);
   $('documentPreparation').classList.toggle('hidden',type!=='internal'&&(selected!=='auto'||(sourceBased&&type!=='invoice')||planned));
-  $('importJobsBtn')?.classList.toggle('hidden',!['offer','proforma','invoice'].includes(type));
+  $('importJobsBtn')?.classList.toggle('hidden',type!=='invoice');
+  $('billFromSettlement')?.classList.toggle('hidden',type!=='invoice');
   const extras=$('plannedExtras');
   extras.replaceChildren();extras.hidden=!planned||!doc.optionalItems?.length;
   if(!extras.hidden){
@@ -79,8 +80,8 @@
   window.HTSettlements?.configure?.(type);
   $('builderSourceTitle').textContent=type==='invoice'?'Račun iz obstoječega dokumenta':type==='credit'?'Priprava iz originalnega računa':'Podlaga za avansni račun';
   $('builderAdvanceField').classList.toggle('hidden',type!=='advance');
-  $('builderSourceNote').textContent=type==='invoice'?'Izberi predračun, plačani avans ali obračun. Lahko uporabiš tudi projektne dnevnike spodaj.':type==='credit'?'Prenesejo se postavke originalnega računa. Pred shranjevanjem popravi količine in opiši razlog dobropisa.':'Znesek avansa vnesi iz dejanske podlage; izbira dokumenta sama ne potrdi plačila.';
-  options('builderSourceSelect',api.documents().filter(d=>type==='invoice'?['proforma','advance','internal'].includes(d.type)&&! /^(osnutek|storn|preklic)/i.test(d.status||''):type==='credit'?d.type==='invoice'&&['Izdano','Poslano','Plačano','Zapadlo'].includes(d.status):['offer','proforma'].includes(d.type)).map(d=>({id:d.id,name:(d.no||'Osnutek')+' · '+(d.customer?.name||'')+' · '+(d.date||'')})),type==='invoice'?'Izberi predračun, avansni račun ali obračun':type==='credit'?'Izberi originalni račun':'Izberi ponudbo ali predračun');
+  $('builderSourceNote').textContent=type==='invoice'?'Za shranjeni obračun izberi »Iz obračuna«. Za izvedbo iz dnevnikov izberi projekt spodaj.':type==='credit'?'Prenesejo se postavke originalnega računa. Pred shranjevanjem popravi količine in opiši razlog dobropisa.':'Znesek avansa vnesi iz dejanske podlage; izbira dokumenta sama ne potrdi plačila.';
+  options('builderSourceSelect',api.documents().filter(d=>type==='invoice'?['proforma','advance'].includes(d.type)&&! /^(osnutek|storn|preklic)/i.test(d.status||''):type==='credit'?d.type==='invoice'&&['Izdano','Poslano','Plačano','Zapadlo'].includes(d.status):['offer','proforma'].includes(d.type)).map(d=>({id:d.id,name:(d.no||'Osnutek')+' · '+(d.customer?.name||'')+' · '+(d.date||'')})),type==='invoice'?'Izberi predračun ali avansni račun':type==='credit'?'Izberi originalni račun':'Izberi ponudbo ali predračun');
   if(type==='advance'){
    if(doc.referenceDocId)$('builderSourceSelect').value=doc.referenceDocId;
    const paidInput=$('builderAdvancePaidDate');

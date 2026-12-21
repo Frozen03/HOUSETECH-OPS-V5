@@ -3447,9 +3447,12 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
     if(['Izdano','Plačano','Stornirano','Zapadlo','Delno plačano','Arhivirano'].includes(status))d.status=status;
     if(d.type!=='advance'&&require('./journal-date').validDate(paidDate))d.paidDate=paidDate;
   }
+  try{billing.validate(billingInput(),incoming);}
+  catch(e){return res.status(e.status||400).json({error:e.message});}
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);
     const track=String(d.type||'');
+    if(track==='invoice'&&d.billingVersion)continue;
     if((track!=='invoice'&&track!=='internal')||String(d.status||'').toLowerCase()==='osnutek'||(old&&String(old.status||'').toLowerCase()!=='osnutek'))continue;
     const ids=new Set((d.sourceJobIds||[]).map(String));if(ids.size!==(d.sourceJobIds||[]).length)return res.status(400).json({error:'Dokument vsebuje isti dnevnik večkrat.'});
     const other=incoming.find(x=>x.id!==d.id&&finJobBillingDoc(x,track)&&(x.sourceJobIds||[]).some(id=>ids.has(String(id))));
@@ -3859,7 +3862,7 @@ app.get('/finance/work-settlements',authRequired,financeAccess,(req,res)=>res.js
 app.post('/finance/work-settlements/preview',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>{
   try {
     const reviewed=reviewSettlement(req.body||{},{jobs,projects,users,settings:finSettings,catalog:centralCatalog.items,leaves,confirmedRules:v5Knowledge.confirmedRules()});
-    res.json(Object.assign({}, reviewed.report, {payrollReview:reviewed.review,analysis:intelligenceReview.settlementReview(reviewed.report)}));
+    res.json(Object.assign({}, reviewed.report.kind==='projects'?billingBook().preview(reviewed.report):reviewed.report, {payrollReview:reviewed.review,analysis:intelligenceReview.settlementReview(reviewed.report)}));
   }
   catch(e){res.status(400).json(intelligenceReview.failure(e));}
 });
@@ -3994,26 +3997,30 @@ app.get('/finance/settlement-editor/:id/view',authRequired,profileAccess,(req,re
 app.get('/finance/settlement-editor/:id/preview',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'preview').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Predogled obračuna ni uspel.'});}));
 app.get('/finance/settlement-editor/:id/pdf',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'pdf').catch(()=>{if(!res.headersSent)res.status(500).json({error:'PDF obračuna ni uspel.'});}));
 app.get('/finance/settlement-editor/:id/excel',authRequired,editorExportAccess,(req,res)=>sendEditorExport(req,res,'excel').catch(()=>{if(!res.headersSent)res.status(500).json({error:'Excel obračuna ni uspel.'});}));
-app.post('/finance/settlement-editor/:id/create-invoice',authRequired,financeAccess,async(req,res)=>{
-  try{
-    const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
-    await withFinanceWrite(async()=>{
-      const current=settlementEditors.find(row=>row.id===req.params.id);
-      if(!current)return res.status(404).json({error:'Obračun ne obstaja.'});
-      if(body.revision!=null&&body.revision!==(current.updatedAt??current.createdAt))return res.status(409).json({error:'Obračun se je spremenil. Ponovno ga odpri.'});
-      if(!Array.isArray(body.itemIds))return res.status(400).json({error:'Izberi zaračunljive postavke.'});
-      const draft=settlementProfiles.invoiceFrom(current,body.itemIds);
-      const selected=new Set(draft.items.map(item=>item.id));
-      const exists=finDocs.some(d=>d.type==='invoice'&&d.sourceSettlementId===current.id&&!/^storn/i.test(d.status||'')&&
-        (d.sourceSettlementRowIds||d.items?.map(i=>i.id)||[]).some(id=>selected.has(id)));
-      if(exists)return res.status(409).json({error:'Izbrana postavka je že vključena v račun ali osnutek računa.'});
-      const doc={...draft,id:crypto.randomUUID(),no:'',date:new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Ljubljana'}).format(new Date()),customer:{},sourceSettlementRowIds:[...selected],sourceSettlementId:current.id,sourceSettlementNo:current.number||''};
-      const next=[...finDocs,doc];
-      writeJSON(FIN.docs,next);finDocs=next;refreshFinanceSearch();
-      res.status(201).json(doc);
-    });
-  }catch(e){if(!res.headersSent)res.status(e.status||400).json({error:e.message});}
+const billing=require('./billing-ledger');
+function billingInput(){
+  return {docs:finDocs,jobs,catalog:centralCatalog.items,work:workSettlements,editors:settlementEditors,
+    projects,customers:finCustomers,settings:finSettings};
+}
+function billingBook(){return billing.ledger(billingInput());}
+function prepareInvoice(req,res,adapter){
+  return withFinanceWrite(async()=>{
+    const result=billingBook().transfer(req.params.id,req.body||{},req.user.email,adapter);
+    if(result.created){
+      const next=[...finDocs,result.doc];
+      writeJSON(FIN.docs,next);
+      finDocs=next;
+      refreshFinanceSearch();
+    }
+    res.status(result.created?201:200).json(result.doc);
+  }).catch(e=>{if(!res.headersSent)res.status(e.status||400).json({error:e.message});});
+}
+app.get('/finance/billable-settlements',authRequired,financeAccess,(req,res)=>{
+  try{res.set('Cache-Control','no-store').json(billingBook().list());}
+  catch(e){res.status(400).json({error:e.message});}
 });
+app.post('/finance/billable-settlements/:id/create-invoice',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>prepareInvoice(req,res));
+app.post('/finance/settlement-editor/:id/create-invoice',authRequired,financeAccess,companyScope.scopeRequest,(req,res)=>prepareInvoice(req,res,'editor'));
 app.put('/finance/settlement-editor/:id',authRequired,financeAccess,async(req,res)=>{
   try{
     const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{};
@@ -4054,12 +4061,14 @@ app.get("/finance/unbilled-jobs", authRequired, financeAccess, (req,res)=>{
   const from=Number(req.query.from||0), to=Number(req.query.to||32503680000000);
   const track=req.query.track==='internal'?'internal':'invoice';
   const list=(jobs||[]).filter(j=>(!projectId||String(j.projectId)===projectId)&&(!objectId||(String(j.objectId||"")===objectId||(j.objectEntries||[]).some(e=>String(e.objectId)===objectId)))&&j.ts>=from&&j.ts<=to&&!j.financeDocId);
-  const billed=finBilledJobIds(finDocs,track);
+  const book=track==='invoice'?billingBook():null;
+  const billed=book?new Set():finBilledJobIds(finDocs,track);
   const context=require('./knowledge-context').create({catalog:centralCatalog.items,confirmedRules:v5Knowledge.confirmedRules()});
   res.json(list.filter(j=>!billed.has(String(j.id))).map(j=>{
     context.check(j);
-    return {...j,materials:(j.materials||[]).map(context.journalMaterial)};
-  }));
+    return {...j,materials:(j.materials||[]).map(context.journalMaterial),
+      ...(book?{billableLines:book.unbilled(j).filter(row=>!objectId||row.objectId===objectId)}:{})};
+  }).filter(j=>!book||j.billableLines.length));
 });
 app.post("/finance/mark-jobs-billed", authRequired, financeAccess, (req,res)=>{
   const ids=new Set(Array.isArray(req.body?.jobIds)?req.body.jobIds.map(String):[]);
@@ -4372,6 +4381,7 @@ const v5Knowledge=require('./v5-routes')(app,{
   holidays:()=>holidays,
   plannedTasks:plannedTaskIds,
   jobs:()=>jobs,todos:()=>todos,customers:()=>finCustomers,docs:()=>finDocs,settlements:()=>workSettlements,
+  prepareInvoice:(req,res)=>prepareInvoice(req,res,'work'),
   received:()=>finReceived,
   addCustomers:rows=>{finCustomers.push(...rows);saveFinCustomers();},
   addReceived:rows=>{finReceived.push(...rows);saveFinReceived();},

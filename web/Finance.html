@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>HOUSETECH Ops V5.0 · Finance Pro</title>
   <link rel="stylesheet" href="./vendor/fontawesome/css/all.min.css">
-  <link rel="stylesheet" href="./finance.css?v=obr-x01" />
+  <link rel="stylesheet" href="./finance.css?v=opt-03a" />
 <link rel="stylesheet" href="./day-theme.css?v=sky-initial">
 <script src="./day-theme.js?v=sky-initial"></script>
 </head>
@@ -89,7 +89,7 @@
 <label class="hidden"><input type="radio" name="documentMode" value="ai" disabled><span><b>Iz datotek z AI</b><small>Naložim PDF, PNG ali JPG.</small></span></label>
 </fieldset><div id="internalSettlementMount"></div></div>
 <div id="builderPlanPreparation" class="panel hidden"><h3>Priprava iz načrtovanega popisa</h3><p class="muted">Uporabi spisek del, načrtovane količine iz PZI ali fotografijo besedilnega popisa.</p><label class="field"><span>Podlaga</span><select id="builderPlanSource"><option value="text">Spisek načrtovanih del</option><option value="pzi">Obstoječi PZI</option><option value="photo">Slika / fotografija popisa</option></select></label><label id="builderPlanTextField" class="field"><span>Kaj je treba narediti?</span><textarea id="builderPlanText" rows="6" placeholder="25 kos montaža vtičnic&#10;80 m polaganje kabla&#10;1 kos meritve in zapisnik"></textarea></label><label id="builderPlanPziField" class="field hidden"><span>PZI / popis</span><select id="builderPlanPzi"></select></label><div id="pziCreateControls" class="hidden"><button id="pziAddBtn" class="btn" type="button">+ Dodaj PZI / popis</button><div id="pziCreatePanel" class="settings-section hidden"></div></div><div id="builderPlanPhotoField" class="hidden"><label class="field"><span>Fotografija popisa del</span><input id="builderPlanPhoto" type="file" accept="image/png,image/jpeg,image/webp"></label><button id="builderPhotoRead" class="btn" type="button">Preberi fotografijo</button><p id="builderPhotoStatus" role="status" class="muted"></p><label class="field"><span>Prepoznano besedilo – preveri in popravi pred pripravo</span><textarea id="builderPhotoText" rows="6"></textarea></label></div><button id="builderPlanBuild" class="btn btn-primary" type="button">Pripravi postavke iz popisa</button><p id="builderPlanProgress" role="status"></p></div>
-<div id="builderSourceDocument" class="panel hidden"><h3 id="builderSourceTitle"></h3><label class="field"><span>Izvorni dokument</span><select id="builderSourceSelect"></select></label><div id="builderAdvanceField" class="advance-compact hidden"><label class="field"><span>Način vnosa zneska</span><select id="builderAdvanceMode"><option value="gross">Z DDV</option><option value="net">Brez DDV</option></select></label><label class="field"><span>Odstotek avansa</span><input id="builderAdvancePercent" type="number" min="0.01" max="100" step="0.01"></label><label class="field"><span id="builderAdvanceAmountLabel">Znesek avansa z DDV (€)</span><input id="builderAdvanceAmount" type="number" min="0.01" step="0.01"></label><p id="builderAdvanceTax" class="muted" aria-live="polite"></p><label class="field"><span>Datum prejetega plačila</span><input id="builderAdvancePaidDate" type="date"></label></div><button id="builderUseSource" class="btn btn-primary" type="button">Pripravi postavke</button><p id="builderSourceNote" class="muted"></p></div>
+<div id="builderSourceDocument" class="panel hidden"><button type="button" class="btn" id="billFromSettlement">Iz obračuna</button><h3 id="builderSourceTitle"></h3><label class="field"><span>Izvorni dokument</span><select id="builderSourceSelect"></select></label><div id="builderAdvanceField" class="advance-compact hidden"><label class="field"><span>Način vnosa zneska</span><select id="builderAdvanceMode"><option value="gross">Z DDV</option><option value="net">Brez DDV</option></select></label><label class="field"><span>Odstotek avansa</span><input id="builderAdvancePercent" type="number" min="0.01" max="100" step="0.01"></label><label class="field"><span id="builderAdvanceAmountLabel">Znesek avansa z DDV (€)</span><input id="builderAdvanceAmount" type="number" min="0.01" step="0.01"></label><p id="builderAdvanceTax" class="muted" aria-live="polite"></p><label class="field"><span>Datum prejetega plačila</span><input id="builderAdvancePaidDate" type="date"></label></div><button id="builderUseSource" class="btn btn-primary" type="button">Pripravi postavke</button><p id="builderSourceNote" class="muted"></p></div>
 <div id="builderAI" class="panel hidden"><h3>Priprava iz prilog</h3><p class="muted">Naloži dokument ali fotografijo in po potrebi dodaj navodila. AI pripravi postavke za izbrano vrsto dokumenta; pred shranjevanjem jih lahko popraviš.</p><label class="field"><span>PDF, PNG ali JPG · največ 5 datotek</span><input id="builderFiles" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple></label><div class="form-grid"><label class="field"><span>Projekt (neobvezno)</span><select id="builderAIProject"></select></label><label id="builderAIPersonField" class="field hidden"><span>Oseba (neobvezno)</span><select id="builderAIPerson"></select></label></div><label class="field"><span>Navodila za pripravo</span><textarea id="builderAINotes" rows="3" placeholder="Kaj naj dokument vključuje?"></textarea></label><button id="builderAnalyzeFiles" class="btn btn-primary" type="button">Prepoznaj in pripravi dokument</button><p id="builderAIProgress" role="status" aria-live="polite"></p><div id="builderAIQuestions" class="validation" role="status"></div></div>
 <div id="journalSettlementMount"><div id="documentPreparation" class="hidden">
         <div id="settleSourcePanel" class="panel"><div class="panel-head" id="settleSourceHeading"><div><h3 id="builderAutomaticTitle">Priprava iz dnevnikov</h3><p class="muted">Izberi način, obdobje in obseg. Pripravljene postavke uredi v enem pregledu.</p></div></div>
@@ -103,7 +103,7 @@
         </div>
         <fieldset id="settlePdfOptions" class="settle-pdf-options hidden"><legend>Vsebina PDF obračuna</legend><div class="settle-pdf-grid"><label><input type="checkbox" data-settle-pdf="summary" checked> Povzetek in skupni zneski</label><label><input type="checkbox" data-settle-pdf="people" checked> Povzetek po osebah (če obstaja)</label><label><input type="checkbox" data-settle-pdf="work" checked> Popis opravljenega dela</label><label><input type="checkbox" data-settle-pdf="material" checked> Popis materiala</label><label><input type="checkbox" data-settle-pdf="adjustments" checked> Fiksna plačila, dodatki in odbitki</label></div><p class="muted" id="settlePdfHint">Izbira velja samo za PDF, ne vpliva na obračunane zneske ali evidenco. Pri obračunu ljudi material vključuje lastni material sodelavca.</p></fieldset>
         <article id="settlePreview" class="panel settlement-preview"><p class="muted">Izberi vir in pripravi postavke za dokument.</p></article>
-        <div id="settleResultActions" class="row-actions hidden"><button id="settleSave" class="btn btn-primary" type="button">Shrani obračun</button><button id="settleExcel" class="btn" type="button">Excel</button><button id="settlePdf" class="btn" type="button">PDF</button></div>
+        <div id="settleResultActions" class="row-actions hidden"><button id="settleInvoice" class="btn btn-primary hidden" type="button">Pripravi račun</button><button id="settleSave" class="btn btn-primary" type="button">Shrani obračun</button><button id="settleExcel" class="btn" type="button">Excel</button><button id="settlePdf" class="btn" type="button">PDF</button></div>
       </div></div>
         <section id="obracunEditor" class="panel hidden" aria-label="Urejevalnik obračuna"><h3>Urejevalnik obračuna</h3><p id="obracunEditorLead" class="muted">Obdobje, ure, material, dodatki in fiksna plačila. Nabavne in prodajne cene so ločene.</p><div id="obracunEditorBody"></div>
           <fieldset id="obracunExport" class="settle-pdf-options">
@@ -136,7 +136,7 @@
               <label hidden><input type="checkbox" id="obracunPrices">Prodajne cene</label>
             </div>
             <p class="muted">Izbor velja za predogled, PDF in Excel. Povzetek vključuje vse dovoljene zneske, tudi če skriješ posamezno tabelo.</p>
-          </fieldset><div class="row-actions"><button type="button" id="obracunEditorSave" class="btn btn-primary">Shrani obračun</button><button type="button" id="obracunEditorPreview" class="btn">Predogled</button><button type="button" id="obracunEditorPdf" class="btn">PDF</button><button type="button" id="obracunEditorExcel" class="btn">Excel</button><button type="button" id="obracunEditorInvoice" class="btn" title="Ustvari račun iz izbranih postavk kot osnutek">Pripravi osnutek računa</button></div><p id="obracunEditorStatus" class="muted" role="status"></p><iframe id="obracunEditorFrame" title="Predogled obračuna" hidden></iframe><p id="obracunEditorError" class="validation" role="status"></p></section>
+          </fieldset><div class="row-actions"><button type="button" id="obracunEditorSave" class="btn btn-primary">Shrani obračun</button><button type="button" id="obracunEditorPreview" class="btn">Predogled</button><button type="button" id="obracunEditorPdf" class="btn">PDF</button><button type="button" id="obracunEditorExcel" class="btn">Excel</button><button type="button" id="chooseEditorInvoice" class="btn">Pripravi račun</button><span class="muted">S pripravo osnutka potrdiš izbor »Na račun«. Račun še ne bo izdan.</span><button type="button" id="obracunEditorInvoice" class="btn" title="Ustvari račun iz izbranih postavk kot osnutek">Prenesi označene v osnutek</button></div><p id="obracunEditorStatus" class="muted" role="status"></p><iframe id="obracunEditorFrame" title="Predogled obračuna" hidden></iframe><p id="obracunEditorError" class="validation" role="status"></p></section>
         <div id="plannedExtras" class="row-actions" hidden></div><p id="builderPreparationQuestions" class="validation" role="status"></p><div class="builder-layout" id="builderEditor">
           <form id="docForm" class="panel builder-panel">
             <div class="panel-head"><h2 id="builderHeading">Nov dokument</h2><div class="row-actions"><button type="button" id="newDocBtn" class="btn"><i class="fa-solid fa-plus"></i> Nov</button><button type="button" id="previewDocBtn" class="btn"><i class="fa-solid fa-eye"></i> Predogled PDF</button><button type="button" id="saveDraftBtn" class="btn"><i class="fa-solid fa-floppy-disk"></i> Osnutek</button><button type="button" id="issueDocBtn" class="btn btn-primary"><i class="fa-solid fa-stamp"></i> Shrani/izdaj</button></div></div>
@@ -229,10 +229,32 @@
   <script src="./vendor/jspdf.umd.min.js"></script>
   <script src="./vendor/jspdf.plugin.autotable.min.js"></script>
   <script src="./settlement-layout.js?v=settle-pdf-options-20261219"></script><script src="./settlement-pdf.js?v=obr-03"></script>
-  <script src="./settlements.js?v=obr-x01"></script>
+  <dialog id="billDialog" aria-labelledby="billTitle">
+    <header class="bill-header"><h2 id="billTitle">Račun iz obračuna</h2><button class="btn" id="billClose" type="button">Zapri</button></header>
+    <p id="billStatus" role="status"></p>
+    <div class="bill-columns">
+      <section id="billList">
+        <label class="field"><span>Poišči obračun</span><input id="billSearch" type="search" placeholder="Številka, stranka, projekt …"></label>
+        <div id="billResults"></div>
+      </section>
+      <section id="billDetail" aria-label="Izbrani obračun">
+        <button id="billBack" class="btn" type="button">Nazaj na seznam</button>
+        <div id="billInfo"></div>
+        <div id="billLines"></div>
+      </section>
+    </div>
+    <footer class="bill-footer">
+      <p id="billError" role="alert"></p>
+      <button class="btn" id="billReload" type="button">Osveži seznam</button>
+      <button class="btn" id="billResume" type="button">Odpri osnutek</button>
+      <button class="btn btn-primary" id="billConfirm" type="button">Potrdi in pripravi osnutek</button>
+    </footer>
+  </dialog>
+  <script src="./billable-settlements.js?v=opt-03a"></script>
+  <script src="./settlements.js?v=opt-03a"></script>
   <script src="./app-session.js?v=stab01"></script>
 <script src="./save-guard.js"></script><script src="./task-priority.js"></script><script src="./v5.js?v=fin-x05b"></script><script src="./document-export.js"></script><script src="./finance-fx.js?v=fin-x03"></script><script src="./inbound.js?v=fin-x03"></script>
   <script src="./finance-calc.js"></script>
-  <script src="./document-items.js?v=fin-f3-20261220"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=obr-x01"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=obr-x01"></script><script src="./finance.js?v=obr-x01"></script>
+  <script src="./document-items.js?v=fin-f3-20261220"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=opt-03a"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./finance.js?v=opt-03a"></script>
 </body>
 </html>

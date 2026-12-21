@@ -668,3 +668,55 @@ body.dark-mode .legal-check .legal-clause,body.dark-mode .legal-check h3{color:#
 #obracunEditor .obracun-context>.field{display:inline-flex}
 #obracunEditorBody .obracun-row>strong{color:var(--muted);font-size:.875rem}
 @media(max-width:670px){#obracunEditor .row-actions>.btn{flex:1 1 8rem}#obracunEditorBody .obracun-row>.field:has(textarea){grid-column:1/-1}}
+
+/* One invoice source selector for the automatic builder and saved settlements. */
+#billFromSettlement{float:right;margin:0 0 .75rem .75rem}
+#billDialog{
+  width:min(64rem,96vw);height:min(46rem,94dvh);max-width:96vw;max-height:94dvh;
+  padding:0;border:1px solid var(--border);border-radius:var(--radius-lg);
+  color:var(--text);background:#fff;overflow:hidden;overflow-wrap:anywhere
+}
+body.auto-theme:not(.dark-mode) #billDialog{background:#fffefb}
+body.dark-mode #billDialog{background:#111827}
+#billDialog[open]{display:flex;flex-direction:column}
+#billDialog::backdrop{background:rgba(15,23,42,.58)}
+#billDialog [hidden]{display:none!important}
+#billDialog .bill-header,#billDialog .bill-footer{
+  display:flex;gap:.65rem;align-items:center;padding:1rem 1.25rem;flex-wrap:wrap
+}
+#billDialog .bill-header{justify-content:space-between;border-bottom:1px solid var(--border)}
+#billDialog .bill-header h2{margin:0;font-size:1.15rem}
+#billDialog .bill-footer{border-top:1px solid var(--border);justify-content:flex-end;max-height:38%;overflow:auto}
+#billDialog .bill-columns{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);min-height:0;flex:1}
+#billDialog .bill-columns>section{min-width:0;overflow:auto;overscroll-behavior:contain;padding:1rem}
+#billList{background:var(--panel);border-right:1px solid var(--border)}
+#billResults{display:grid;gap:.5rem;margin-top:1rem;grid-template-columns:minmax(0,1fr)}
+#billResults button{
+  display:grid;gap:.35rem;text-align:left;background:var(--card);color:var(--text);border-radius:.7rem;
+  padding:1rem;border:1px solid var(--border);overflow-wrap:anywhere;cursor:pointer
+}
+#billResults span,#billDialog small{font-size:.875rem;line-height:1.5}
+#billResults button[aria-pressed=true]{border-color:var(--primary);box-shadow:inset 4px 0 var(--primary)}
+#billDialog :focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+#billInfo h3,#billInfo p{margin:0 0 .65rem}
+#billStatus{margin:0 1rem}
+#billStatus:not(:empty){padding:1rem 0}
+#billError{color:var(--danger);margin:0;flex-basis:100%}
+#billError:empty,#billBack{display:none}
+#billDialog .bill-line{
+  padding:.85rem 0;border-top:1px solid var(--border);display:grid;
+  gap:.5rem .85rem;grid-template-columns:repeat(2,minmax(0,1fr))
+}
+#billDialog .bill-line>label:first-child,#billDialog .bill-line small{grid-column:1/-1}
+#billDialog .bill-line input[type=checkbox]{width:1.15rem;height:1.15rem;vertical-align:middle;accent-color:var(--primary)}
+#billDialog .bill-line .field input{width:100%;min-width:0}
+#billDialog [aria-invalid=true]{border-color:var(--danger)}
+@media(max-width:700px){
+  #billFromSettlement{float:none;margin:0 0 .75rem}
+  #billDialog .bill-columns{display:flex}
+  #billDialog .bill-columns>section{width:100%}
+  #billDialog.has-choice #billList,#billDialog:not(.has-choice) :is(#billDetail,#billConfirm,#billResume){display:none}
+  #billDialog #billBack{display:inline-flex;margin-bottom:.75rem}
+  #billDialog .bill-header,#billDialog .bill-footer{padding:.75rem}
+  #billDialog .bill-footer .btn{flex:1 1 8rem;white-space:normal;min-height:44px}
+}
