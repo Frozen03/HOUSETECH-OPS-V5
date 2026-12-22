@@ -1,0 +1,22 @@
+#eInvoicePanel{
+  border:1px solid var(--border);
+  border-left:4px solid var(--primary);
+  border-radius:var(--radius-md);
+  padding:.75rem 1rem;margin:.5rem 0 1rem;
+  background:var(--panel);
+  font-size:.9rem;overflow-wrap:anywhere;line-height:1.45;
+}
+#eInvoicePanel label{display:flex;align-items:center;gap:.65rem;min-height:44px;font-weight:700;cursor:pointer}
+#eInvoicePanel input[type=checkbox]{appearance:auto;width:20px;min-height:20px;height:20px;flex-shrink:0;accent-color:var(--primary)}
+#eInvoicePanel p{margin:0}
+#eInvoicePanel #eInvoiceWarning,#eInvoicePanel #eInvoiceError{margin-top:.5rem;font-weight:600}
+#eInvoicePanel #eInvoiceWarning.warning,#eInvoicePanel #eInvoiceError{color:var(--danger)}
+#eInvoiceStatus,#docsBody .invoice-xml-state{font-weight:600}
+#docsBody td:nth-child(3)>b+small{display:block;color:var(--muted)}
+#docsBody .invoice-xml-state{display:block;white-space:normal;min-width:9rem;max-width:18rem;line-height:1.45;margin-top:.35rem;overflow-wrap:anywhere}
+#eInvoiceDownload,#docsBody [data-ubl]{min-height:44px;white-space:normal;max-width:100%}
+#eInvoiceDownload{margin-top:.65rem}
+@media(max-width:768px){
+  #docsBody .invoice-xml-state{min-width:0}
+  #eInvoiceDownload{width:100%}
+}

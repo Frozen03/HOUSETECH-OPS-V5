@@ -563,6 +563,68 @@
     const refDocs = state.docs.filter(d => d && normalizeType(d.type) === "invoice" && officialStatus(d.status));
     $("#referenceDoc").innerHTML = `<option value="">Brez vezave</option>` + refDocs.map(d=>`<option value="${esc(d.id)}">${esc(d.no || "")} - ${esc(d.customer?.name || "")} (${money(d.totals?.gross)})</option>`).join("");
   }
+  function eInvoiceView(doc){
+    if(doc?.type!=='invoice'||doc.external||doc.importedOriginal||isCancelled(doc))return null;
+    if(!officialStatus(doc.status))return {draft:true,label:doc.eInvoiceRequested?'E-račun · XML obvezen ob izdaji':''};
+    if(doc.eInvoice?.status==='ready')return {download:true,label:'E-račun · Pripravljen · ni poslan'};
+    if(doc.eInvoice?.status==='unavailable'){
+      const reason=doc.eInvoice.reason||'Za ta račun ni mogoče pripraviti XML.';
+      return {label:'E-račun ni na voljo. '+reason};
+    }
+    // Older issued documents have no stored XML state. Keep the existing export on demand.
+    if(doc.legalSnapshot&&['Izdano','Plačano','Delno plačano','Poslano','Zapadlo','Arhivirano'].includes(doc.status)){
+      return {download:true,label:'E-račun · XML se pripravi ob prenosu'};
+    }
+    return null;
+  }
+  function renderEInvoice(){
+    const panel=$('#eInvoicePanel');
+    if(!panel)return;
+    const saved=state.docs.find(d=>d.id===formDoc.id);
+    const view=formDoc.type!=='invoice'||formDoc.external?null:eInvoiceView(saved&&officialStatus(saved.status)?saved:{...formDoc,status:'Osnutek'});
+    panel.classList.toggle('hidden',!view);
+    const choice=$('#eInvoiceRequested');
+    choice.checked=!!view?.draft&&formDoc.eInvoiceRequested===true;
+    choice.disabled=!view?.draft;
+    $('#eInvoiceChoice').classList.toggle('hidden',!view?.draft);
+    $('#eInvoiceError').classList.add('hidden');
+    const status=$('#eInvoiceStatus');
+    status.textContent=view&&!view.draft?view.label:'';
+    status.classList.toggle('hidden',!status.textContent);
+    const download=$('#eInvoiceDownload');
+    download.classList.toggle('hidden',!view?.download);
+    if(view?.download)download.dataset.invoiceXml=saved.id;
+    else delete download.dataset.invoiceXml;
+  }
+  function eInvoiceWarning(){
+    const node=$('#eInvoiceWarning');
+    if(!node||formDoc.type!=='invoice')return;
+    const issues=[];
+    let note='';
+    if($('#eInvoiceRequested').checked){
+      const lines=state.items.filter(row=>row.type!=='section');
+      if($('#builderAdvances').selectedOptions.length||lines.some(r=>r.advanceDeduction))issues.push('odbitka avansa');
+      const mode=$('#vatMode').value;
+      if(mode==='reverse'||$('#builderReverse').checked||lines.some(r=>r.reverseCharge)){
+        note='Pri obrnjeni davčni obveznosti po 76.a členu strežnik pred izdajo preveri potrjene podatke o DDV.';
+      }
+      if(['zero','exempt'].includes(mode)||(!note&&lines.some(r=>String(r.vat)==='0')))issues.push('posebne obravnave DDV');
+      if((formDoc.currency||'EUR')!=='EUR'||($('#builderCountry').value||'SI')!=='SI')issues.push('tuje države ali valute');
+      if(String(formDoc.payMethod||'TRR').trim().toUpperCase()!=='TRR')issues.push('plačila brez nakazila na TRR');
+    }
+    node.textContent=issues.length?'XML za ta račun ni podprt zaradi '+issues.join(', ')+'. Preveri podatke pred izdajo.':note;
+    node.classList.toggle('warning',issues.length>0);
+    node.classList.toggle('hidden',!node.textContent);
+  }
+  function eInvoiceError(message){
+    $('#docNo').value='';
+    $('#docStatus').value='Osnutek';
+    scheduleDraft();
+    const error=$('#eInvoiceError');
+    error.textContent='Račun ni bil izdan. '+(message||'Preveri podatke za pripravo e-računa.');
+    error.classList.remove('hidden');
+    error.scrollIntoView({block:'center'});
+  }
   function renderBuilder(){
     $('#builderAdvances').innerHTML=state.docs.filter(d=>d&&d.type==='advance'&&['plačano','paid','poravnano'].includes(String(d.status||'').toLowerCase())&&d.customer?.id===formDoc.customer?.id&&String(d.projectId||'')===String(formDoc.projectId||'')&&(!formDoc.referenceDocId||!d.referenceDocId||d.referenceDocId===formDoc.referenceDocId)&&!state.docs.some(x=>x.type==='invoice'&&x.id!==formDoc.id&&!/^storn/i.test(x.status||'')&&x.advanceDocIds?.includes(d.id))).map(d=>`<option value="${esc(d.id)}" ${(formDoc.advanceDocIds||[]).includes(d.id)?'selected':''}>${esc(d.no||'Avans')} · ${money(d.totals?.gross)}</option>`).join('');
     $('#builderTaxReason').value=formDoc.taxManualReason||'';$('#builderTaxManual').checked=formDoc.taxManualConfirmed===true;
@@ -575,6 +637,7 @@
     $("#docType").value = formDoc.type || "";
     $("#docStatus").value = formDoc.status || "Osnutek";
     $("#docNo").value = formDoc.no || "";
+    renderEInvoice();
     $("#docDate").value = formDoc.date || today();
     $("#dueDate").value = formDoc.dueDate || "";
     $("#advancePaidDate").value=formDoc.paidDate||"";
@@ -587,7 +650,15 @@
     if($("#serviceRangeToggle")) $("#serviceRangeToggle").textContent=rangeOn?"Skrij razpon":"+ Razpon";
     if($("#advancePercentField")) $("#advancePercentField").hidden=normalizeType($("#docType").value)!=="proforma";
     $("#issuePlace").value = formDoc.issuePlace || "";
-    $("#payMethod").value = "TRR";
+    const method=formDoc.type==='invoice'&&formDoc.payMethod||'TRR';
+    const payment=$('#payMethod');
+    payment.querySelector?.('[data-saved-method]')?.remove();
+    if(method!=='TRR'){
+      const option=new Option(method,method);
+      option.dataset.savedMethod='1';
+      payment.add(option);
+    }
+    payment.value=method;
     rememberCustomerOption(); $("#customerSelect").value = formDoc.customer?.id || "";
     if(formDoc.type==='proforma'&&canManageMaterials())renderProjectOptions(formDoc.customer?.id||'',formDoc.projectId||'');
     $("#projectSelect").value = formDoc.projectId || "";
@@ -658,10 +729,11 @@
     const vatMode = $("#vatMode").value;
     return {
       id: editingDocId || formDoc.id || uid(),
+      ...(type==='invoice'?{eInvoiceRequested:$('#eInvoiceRequested')?.checked===true}:{}),
       type, personEmail, ...(formDoc.optionalItems?.length?{optionalItems:formDoc.optionalItems}:{}), preparationQuestions:formDoc.preparationQuestions||[], preparationMode:(()=>{const radios=document.querySelectorAll('[name="documentMode"]'); const picked=radios.length?window.HTDocumentWorkflow?.mode?.():""; if(picked==='manual'||picked==='auto') return picked; return formDoc.preparationMode==='manual'?'manual':'auto';})(), status: $("#docStatus").value, no: $("#docNo").value.trim(), date: $("#docDate").value || today(),
       dueDate: type==="advance"?"":($("#dueDate").value || ""), dueDateManual:formDoc.dueDateManual===true, paidDate:type==="advance"?($("#advancePaidDate").value||""):formDoc.paidDate, serviceDate: type==="advance"?"":($("#serviceDate").value || ""),
       serviceRangeOn:formDoc.serviceRangeOn===true, serviceRange:{ from: $("#serviceDate").value || "", to: formDoc.serviceRangeOn===true?($("#serviceTo").value || ""):"" },
-      issuePlace: $("#issuePlace").value || "", payMethod: "TRR", propertyAddress:$("#propertyAddress")?.value||"", paymentDays:$("#paymentDays")?.value||"", advancePercent:type==="proforma"?($("#advancePercent")?.value??""):(formDoc.advancePercent??""),
+      issuePlace: $("#issuePlace").value || "", payMethod: type==="invoice"?($("#payMethod").value||formDoc.payMethod||"TRR"):"TRR", propertyAddress:$("#propertyAddress")?.value||"", paymentDays:$("#paymentDays")?.value||"", advancePercent:type==="proforma"?($("#advancePercent")?.value??""):(formDoc.advancePercent??""),
       customer: customer.id ? { id:customer.id, name:customer.name, address:customer.address, post:customer.post, vatId:customer.vatId, vatStatus:customer.vatStatus,country:customer.country,vatPayer:!!customer.vatPayer, reverseCharge:!!customer.reverseCharge } : {},
       projectId: project?.id || "", project: project?.name || "",
       ...(project&&['invoice','offer','credit','advance'].includes(type)&&project.id===formDoc.projectId&&$('#documentObject')?.value?{objectId:$('#documentObject').value}:{}),
@@ -754,12 +826,15 @@
     const idx = docs.findIndex(x => x.id === d.id);
     if(issue&&['invoice','credit','advance','proforma'].includes(d.type))d.previewTotals=d.totals;
     if(idx >= 0) docs[idx] = d; else docs.push(d);
-    try{state.docs = await fetchJSON("/finance/docs", { method:"PUT", body:docs });}catch(e){if(e.data&&e.data.error==="LEGAL_BLOCKED"&&e.data.documentCheck&&window.HTFinanceLegal){HTFinanceLegal.renderCompliance($("#legalCheck"),e.data.documentCheck);const first=e.data.documentCheck.blockers&&e.data.documentCheck.blockers[0];return toast((first&&first.message)||e.data.message||"Dokumenta ni dovoljeno izdati.",true);}if(e.status===409)return toast(billingError(e),true); return toast(e.message||"Shranjevanje ni uspelo.", true);}
+    try{state.docs = await fetchJSON("/finance/docs", { method:"PUT", body:docs });}catch(e){
+      if(e.status===422&&e.data?.error==="EINVOICE_INVALID")return eInvoiceError(e.data.message);
+      if(e.data&&e.data.error==="LEGAL_BLOCKED"&&e.data.documentCheck&&window.HTFinanceLegal){HTFinanceLegal.renderCompliance($("#legalCheck"),e.data.documentCheck);const first=e.data.documentCheck.blockers&&e.data.documentCheck.blockers[0];return toast((first&&first.message)||e.data.message||"Dokumenta ni dovoljeno izdati.",true);}if(e.status===409)return toast(billingError(e),true); return toast(e.message||"Shranjevanje ni uspelo.", true);}
     editingDocId = d.id;
     formDoc=state.docs.find(x=>x.id===d.id)||d;state.items=formDoc.items.map(i=>({...i}));
     clearTimeout(draftTimer);localStorage.removeItem(draftKey);
     renderAll();
     await window.HTInbound.load().catch(()=>{});
+    if(issue&&formDoc.eInvoice)$('#eInvoiceStatus')?.scrollIntoView?.({block:'center'});
     const archived=formDoc.pdfArchive;
     if(archived?.status==='archived')toast((issue?'Dokument':'Osnutek')+' je shranjen. PDF: '+archived.folder+'.');
     else toast('Podatki so shranjeni. PDF je pripravljen lokalno.',true);
@@ -865,11 +940,13 @@
     const customerFilter=$("#docFilterCustomer"), projectFilter=$("#docFilterProject"); if(customerFilter){const selected=customerFilter.value||"all", names=[...new Set(state.docs.map(d=>d.customer?.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"sl")); customerFilter.innerHTML='<option value="all">Vse stranke</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join(""); customerFilter.value=names.includes(selected)?selected:"all"; if(customerFilter.value!=="all") list=list.filter(d=>d.customer?.name===customerFilter.value);} if(projectFilter){const selected=projectFilter.value||"all", names=[...new Set(state.docs.map(d=>d.project).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"sl")); projectFilter.innerHTML='<option value="all">Vsi projekti</option>'+names.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join(""); projectFilter.value=names.includes(selected)?selected:"all"; if(projectFilter.value!=="all") list=list.filter(d=>d.project===projectFilter.value);} if(q) list = list.filter(d => [d.no, docTypeLabel(d.type), d.customer?.name, d.project, d.status].some(x => String(x||"").toLowerCase().includes(q)));
     const created=d=>{const value=d.createdAt??d.ts;const stamp=typeof value==='number'?value:Date.parse(value||d.date||'');return Number.isFinite(stamp)?stamp:0;};
     list.sort((a,b)=>created(b)-created(a));
-    $("#docsBody").innerHTML = list.length?list.map(d=>`<tr>
-      <td>${esc(displayDate(d.date))}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span>${d.projectId&&state.docs.some(x=>x.id!==d.id&&String(x.projectId)===String(d.projectId))?`<span class="pill">Veriga projekta</span>`:''}</td><td><b>${esc(d.no || "Osnutek")}</b><small title="${esc(d.pdfArchive?.error||'')}">${d.importedOriginal?'Uvožen izvirnik':d.pdfArchive?.status==='archived'?'PDF shranjen':'PDF lokalno'}</small></td>
+    $("#docsBody").innerHTML = list.length?list.map(d=>{
+      const xml=eInvoiceView(d);
+      return `<tr>
+      <td>${esc(displayDate(d.date))}</td><td><span class="pill">${esc(docTypeLabel(d.type))}</span>${d.projectId&&state.docs.some(x=>x.id!==d.id&&String(x.projectId)===String(d.projectId))?`<span class="pill">Veriga projekta</span>`:''}</td><td><b>${esc(d.no || "Osnutek")}</b><small title="${esc(d.pdfArchive?.error||'')}">${d.importedOriginal?'Uvožen izvirnik':d.pdfArchive?.status==='archived'?'PDF shranjen':'PDF lokalno'}</small>${xml?.label?`<small class="invoice-xml-state">${esc(xml.label)}</small>`:''}</td>
       <td>${esc(d.customer?.name || "")}</td><td>${esc(projectFinance?.scope(d)||d.project||"")}</td><td>${statusPill(d)}${paidDetails(d)}</td><td class="num"><b>${money(signForDoc(d)*toNum(d.totals?.gross))}</b></td>
-      <td class="num doc-actions"><button class="icon-btn" data-edit="${d.id}" title="${d.importedOriginal?'Pregled':'Uredi'}"><i class="fa-solid ${d.importedOriginal?'fa-eye':'fa-pen'}"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button>${d.type==='invoice'&&d.legalSnapshot&&!d.importedOriginal&&['Izdano','Plačano','Delno plačano','Poslano','Zapadlo'].includes(d.status)?`<button type="button" class="btn" data-ubl="${esc(d.id)}" title="Prenesi preverjeni XML UBL 2.1 brez pošiljanja">XML</button>`:''}${String(d.status||"").toLowerCase()==="osnutek"&&!d.importedOriginal&&(me?.roles||[]).some(r=>["Owner","CEO"].includes(r))?`<button class="icon-btn received-delete" data-delete-draft="${esc(d.id)}" title="Izbriši osnutek" aria-label="Izbriši osnutek"><i class="fa-solid fa-trash"></i></button>`:""}${normalizeType(d.type)!=="invoice"?`<button class="btn" data-chain="advance" data-doc="${d.id}" type="button">Avans</button>`:""}${normalizeType(d.type)==='offer'?`<button class="btn" data-chain="proforma" data-doc="${d.id}" type="button">Predračun</button>`:''}${!["invoice","credit"].includes(normalizeType(d.type))?`<button class="btn" data-chain="invoice" data-doc="${d.id}" type="button">Pretvori v račun</button>`:""}${normalizeType(d.type)==="invoice"&&!isCancelled(d)&&officialStatus(d.status)?`<button class="btn" data-chain="credit" data-doc="${d.id}" type="button">Dobropis</button>`:""}${!isPaid(d)&&!hasPartial(d)&&!isCancelled(d)&&officialStatus(d.status)&&["invoice","advance","proforma"].includes(normalizeType(d.type))?`<button class="icon-btn" data-paid="${d.id}" title="Označi kot plačano"><i class="fa-solid fa-check"></i></button>`:""}</td>
-    </tr>`).join(""):`<tr><td colspan="8" class="docs-empty"><b>Ni dokumentov</b><button type="button" class="btn btn-primary" id="docsEmptyNew">+ Nov dokument</button></td></tr>`;
+      <td class="num doc-actions"><button class="icon-btn" data-edit="${d.id}" title="${d.importedOriginal?'Pregled':'Uredi'}"><i class="fa-solid ${d.importedOriginal?'fa-eye':'fa-pen'}"></i></button><button class="icon-btn" data-server-pdf="${d.id}" title="PDF"><i class="fa-solid fa-file-pdf"></i></button>${xml?.download?`<button type="button" class="btn" data-ubl="${esc(d.id)}" title="UBL 2.1 · prenos brez pošiljanja">Prenesi e-račun XML</button>`:''}${String(d.status||"").toLowerCase()==="osnutek"&&!d.importedOriginal&&(me?.roles||[]).some(r=>["Owner","CEO"].includes(r))?`<button class="icon-btn received-delete" data-delete-draft="${esc(d.id)}" title="Izbriši osnutek" aria-label="Izbriši osnutek"><i class="fa-solid fa-trash"></i></button>`:""}${normalizeType(d.type)!=="invoice"?`<button class="btn" data-chain="advance" data-doc="${d.id}" type="button">Avans</button>`:""}${normalizeType(d.type)==='offer'?`<button class="btn" data-chain="proforma" data-doc="${d.id}" type="button">Predračun</button>`:''}${!["invoice","credit"].includes(normalizeType(d.type))?`<button class="btn" data-chain="invoice" data-doc="${d.id}" type="button">Pretvori v račun</button>`:""}${normalizeType(d.type)==="invoice"&&!isCancelled(d)&&officialStatus(d.status)?`<button class="btn" data-chain="credit" data-doc="${d.id}" type="button">Dobropis</button>`:""}${!isPaid(d)&&!hasPartial(d)&&!isCancelled(d)&&officialStatus(d.status)&&["invoice","advance","proforma"].includes(normalizeType(d.type))?`<button class="icon-btn" data-paid="${d.id}" title="Označi kot plačano"><i class="fa-solid fa-check"></i></button>`:""}</td>
+    </tr>`;}).join(""):`<tr><td colspan="8" class="docs-empty"><b>Ni dokumentov</b><button type="button" class="btn btn-primary" id="docsEmptyNew">+ Nov dokument</button></td></tr>`;
     $("#docsEmptyNew")?.addEventListener("click",()=>{if(state.items.some(i=>String(i.desc||"").trim())&&!confirm("Odpreš nov dokument? Trenutni osnutek bo zamenjan."))return;resetBuilder(contextualNewType(""));switchView("builder");});
     const filtersOn=["docFilterYear","docFilterType","docFilterStatus","docFilterCustomer","docFilterProject"].some(id=>$("#"+id)&&$("#"+id).value&&$("#"+id).value!=="all");
     $("#docFiltersClear")?.classList.toggle("hidden", !filtersOn);
@@ -905,19 +982,24 @@
     }catch(error){if(request===settlementRequest)toast(error.message,true);}
   });
   document.addEventListener('click',async e=>{
-    const button=e.target.closest('[data-ubl]');if(!button)return;
-    const d=state.docs.find(r=>r.id===button.dataset.ubl);if(!d)return;
+    const button=e.target.closest('[data-ubl],[data-invoice-xml]');if(!button||button.disabled)return;
+    const d=state.docs.find(r=>r.id===(button.dataset.ubl||button.dataset.invoiceXml));
+    if(!eInvoiceView(d)?.download)return;
     button.disabled=true;
     try{
       const response=await fetch('/finance/docs/'+encodeURIComponent(d.id)+'/ubl',{signal:session.signal,headers:{Authorization:'Bearer '+accessToken,'X-Finance-Token':financeToken},credentials:'include'});
-      if(!response.ok)throw Error((await response.json()).error||'Izvoz UBL ni uspel.');
+      if(!response.ok){
+        const detail=await response.json().catch(()=>({}));
+        throw Error(detail.message||detail.error||'Izvoz UBL ni uspel.');
+      }
       HTDocumentExport.save(await response.blob(),'Racun-'+d.no.replace(/[^A-Za-z0-9-]/g,'-')+'.xml');
       toast('XML UBL 2.1 je pripravljen za pregled. Dokument ni bil poslan.');
     }catch(error){toast(error.message,true);}finally{button.disabled=false;}
   });
   document.addEventListener('click',async e=>{const b=e.target.closest('[data-server-pdf]');if(!b)return;try{const headers={Authorization:'Bearer '+accessToken,'X-Finance-Token':financeToken},response=await fetch('/finance/docs/'+encodeURIComponent(b.dataset.serverPdf)+'/pdf',{signal:session.signal,headers,credentials:'include'});if(!response.ok)throw new Error('PDF ni mogoče prenesti.');const url=fileUrl(await response.blob()),a=document.createElement('a');a.href=url;const disposition=response.headers.get('Content-Disposition')||'',encoded=disposition.match(/filename\*=UTF-8''([^;]+)/i);let filename;try{if(encoded)filename=decodeURIComponent(encoded[1]);}catch{}a.download=filename||downloadName(state.docs.find(d=>d.id===b.dataset.serverPdf)||{});a.click();}catch(e){toast(e.message,true);}});
   function statusPill(d){
-    const s = isOverdue(d) ? "Zapadlo" : (d.status || "Osnutek");
+    const invoiceDraft=normalizeType(d.type)==='invoice'&&/^(osnutek|draft)$/i.test(d.status||'Osnutek');
+    const s = invoiceDraft ? "Osnutek" : isOverdue(d) ? "Zapadlo" : (d.status || "Osnutek");
     const cls = isPaid(d) ? "ok" : (s==="Zapadlo" ? "bad" : (s==="Osnutek" ? "warn" : ""));
     return `<span class="pill ${cls}">${esc(s)}</span>`;
   }
@@ -1667,6 +1749,11 @@ location.replace('./index.html');
     $("#newDocBtn").onclick = ()=>{if(canLeaveSettlement())resetBuilder($("#docType").value);};
     $("#saveDraftBtn").onclick = ()=>saveDocument({ issue:false });
     $("#issueDocBtn").onclick = ()=>saveDocument({ issue:true });
+    $('#eInvoiceRequested')?.addEventListener('change',()=>{
+      $('#eInvoiceError').classList.add('hidden');
+      scheduleDraft();
+      eInvoiceWarning();
+    });
     if(window.HTFinanceLegal){
       HTFinanceLegal.schedule=()=>{
         clearTimeout(legalTimer);
@@ -2059,6 +2146,7 @@ location.replace('./index.html');
     renderIssueChecks();
   }
   function renderIssueChecks(){
+    eInvoiceWarning();
     const host=$("#issueChecks"); if(!host) return;
     host.innerHTML=issueSections().map(section=>{
       if(section.score<70) return `<article class="issue-alert" data-check="${section.id}"><b>${esc(section.title)}</b><p>Manjkajo podatki. Dopolni razdelek pred izdajo.</p></article>`;

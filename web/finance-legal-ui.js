@@ -228,7 +228,7 @@
   if(!form) return;
   const locked=isImmutable(doc);
   form.querySelectorAll('input,select,textarea,button').forEach(el=>{
-    if(el.id==='pdfPreviewClose'||el.id==='previewDocBtn') return;
+    if(el.id==='pdfPreviewClose'||el.id==='previewDocBtn'||el.id==='eInvoiceDownload') return;
     el.disabled=locked;
   });
   if(locked){

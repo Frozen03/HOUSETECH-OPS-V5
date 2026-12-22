@@ -3353,11 +3353,12 @@ function ensureFinanceSearch(){
 }
 // Publish only after a successful write. Imports stage writeJSON in their own
 // transaction, while ordinary edits persist counters with the document list.
-function saveFinDocs(next=finDocs,{counters=false}={}){
+const electronicInvoice=require('./e-invoice');
+function saveFinDocs(next=finDocs,{counters=false,xmlFiles=new Map()}={}){
   if(counters){
     const settings=structuredClone(finSettings);
     syncFinanceCountersFromDocs(next,settings);
-    importTx.commit(DATA_DIR,new Map([[FIN.docs,next],[FIN.settings,settings]]),durable.recordGroup);
+    importTx.commit(DATA_DIR,new Map([[FIN.docs,next],[FIN.settings,settings],...xmlFiles]),durable.recordGroup);
     finSettings=settings;
   }else writeJSON(FIN.docs,next);
   finDocs=next;
@@ -3540,6 +3541,15 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
       if(old?.bankPayments?.length&&(d.status!==old.status||d.paidDate!==old.paidDate))
         return res.status(409).json({error:'Dokument ima bančna plačila. Osveži seznam in preveri zneske v Banki.'});
       if(!old||finDocDraft(old)){
+        delete d.eInvoice;
+        if(d.type!=='invoice')delete d.eInvoiceRequested;
+        else{
+          if(d.eInvoiceRequested===undefined&&old?.eInvoiceRequested)d.eInvoiceRequested=true;
+          if(d.eInvoiceRequested!==undefined&&typeof d.eInvoiceRequested!=='boolean')
+            return res.status(400).json({error:'Izberi način izdaje računa.'});
+          if(d.eInvoiceRequested&&(d.external||d.importedOriginal))
+            return res.status(422).json({error:'EINVOICE_INVALID',message:'Uvoženi dokument ne more postati nov izdan e-račun.'});
+        }
         for(const key of ['bankTransactionId','bankPayments','paymentMatch','paidAmount','remaining'])delete d[key];
       }
       if(old?.sourceSettlementRowIds){
@@ -3704,16 +3714,28 @@ app.put("/finance/docs", authRequired, financeAccess, (req,res,next)=>withFinanc
     issuedNumbers.add(key);
   }
   for(const d of incoming)if(String(d.status||'').toLowerCase()==='osnutek'&&(d.advanceDocIds||[]).length){try{const advanced=require('./v5-core').applyAdvances(d,incoming);d.items=advanced.items;d.advanceDocIds=advanced.advanceDocIds;}catch(e){return res.status(400).json({error:e.message});}}
+  const xmlFiles=new Map();
   for(const d of incoming){
     const old=finDocs.find(x=>x.id===d.id);
     if(lockedFiscal(old)||d.externalReferenceOnly)continue;
     try{prepareInvoiceDisplay(d,old);}catch(e){return res.status(e.status||400).json({error:e.message});}
+    if(d.type==='invoice'&&!finDocDraft(d)&&!d.importedOriginal&&(!old||finDocDraft(old))){
+      try{electronicInvoice.stage(d,DATA_DIR,xmlFiles);}
+      catch(error){
+        if(error.message==='COMPANY_SCOPE_MISMATCH')return res.status(403).json({error:'Napačno podjetje.'});
+        return res.status(422).json({error:'EINVOICE_INVALID',message:error.message});
+      }
+    }
+  }
+  for(const d of incoming){
+    const old=finDocs.find(x=>x.id===d.id);
+    if(lockedFiscal(old)||d.externalReferenceOnly)continue;
     if(!old||JSON.stringify(old)!==JSON.stringify(d)||!d.pdfArchive){
       const pdf=await archiveFinancePdf('document',d);
       if(!pdf&&d.legalSnapshot&&!d.importedOriginal)return res.status(400).json({error:'Izdaja ustavljena. Lokalnega PDF ni mogoče pripraviti.'});
     }
   }
-  saveFinDocs(incoming,{counters:true});
+  saveFinDocs(incoming,{counters:true,xmlFiles});
   logFinance("put_docs", { by:req.user.email, count: finDocs.length });
   res.json(finDocs);
 }).catch(next));
@@ -3909,11 +3931,14 @@ app.get('/finance/docs/:id/upn-qr.svg', authRequired, financeAccess, async (req,
 app.get('/finance/docs/:id/ubl',authRequired,financeAccess,(req,res)=>{
   const doc=finDocs.find(d=>d.id===req.params.id);
   if(!doc)return res.sendStatus(404);
-  if(!legalSnapshot.verifyDocumentSnapshot(doc).valid)return res.status(409).json({error:'UBL zahteva preverjen posnetek izdanega računa.'});
+  res.set('Cache-Control','private, no-store').set('X-Content-Type-Options','nosniff');
   try{
-    const xml=require('./ubl-invoice').invoice(doc);
-    res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff').attachment('Racun-'+doc.no.replace(/[^A-Za-z0-9-]/g,'-')+'.xml').type('application/xml').send(xml);
-  }catch(e){res.status(400).json({error:e.message});}
+    const xml=electronicInvoice.download(doc,DATA_DIR,readJSON);
+    res.attachment('Racun-'+doc.no.replace(/[^A-Za-z0-9-]/g,'-')+'.xml').type('application/xml').send(xml);
+  }catch(e){
+    if(e.message==='COMPANY_SCOPE_MISMATCH')return res.status(403).json({error:'Napačno podjetje.'});
+    res.status(e.status||409).json({error:e.message});
+  }
 });
 app.get('/finance/docs/:id/pdf',authRequired,financeAccess,async(req,res)=>{try{const d=finDocs.find(d=>d.id===req.params.id);if(!d)return res.sendStatus(404);if(d.importedOriginal){if(!/^[-a-f0-9]{36}\.pdf$/.test(d.importedOriginal))return res.sendStatus(404);const original=path.join(DATA_DIR,'inbound-originals',d.importedOriginal);if(!fs.existsSync(original)||!fs.lstatSync(original).isFile())return res.status(404).json({error:'Izvirni PDF ni dosegljiv.'});if(d.importHash&&crypto.createHash('sha256').update(fs.readFileSync(original)).digest('hex')!==d.importHash)throw Error('Kontrolna vsota izvirnika se ne ujema.');
 return res.type('application/pdf').set('Cache-Control','no-store').attachment(financePdfLib.downloadName(d)).sendFile(original);}const result=await financePdf.prepare('document',d);saveFinDocs();res.type('application/pdf').set('Content-Disposition',financePdfLib.contentDisposition(financePdfLib.downloadName(d))).sendFile(result.file);}catch(e){res.status(400).json({error:e.message});}});

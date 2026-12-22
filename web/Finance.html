@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./settlements.css?v=obr-prip" />
   <link rel="stylesheet" href="./billable-settlements.css?v=rac-pren" />
   <link rel="stylesheet" href="./project-finance.css?v=fin-proj" />
+  <link rel="stylesheet" href="./e-invoice.css?v=eracun" />
   <link rel="stylesheet" href="./import-review.css?v=io-02" />
 <link rel="stylesheet" href="./day-theme.css?v=sky-initial">
 <script src="./day-theme.js?v=sky-initial"></script>
@@ -234,6 +235,16 @@
         <div id="plannedExtras" class="row-actions" hidden></div><p id="builderPreparationQuestions" class="validation" role="status"></p><div class="builder-layout" id="builderEditor">
           <form id="docForm" class="panel builder-panel">
             <div class="panel-head"><h2 id="builderHeading">Nov dokument</h2><div class="row-actions"><button type="button" id="newDocBtn" class="btn"><i class="fa-solid fa-plus"></i> Nov</button><button type="button" id="previewDocBtn" class="btn"><i class="fa-solid fa-eye"></i> Predogled PDF</button><button type="button" id="saveDraftBtn" class="btn"><i class="fa-solid fa-floppy-disk"></i> Osnutek</button><button type="button" id="issueDocBtn" class="btn btn-primary"><i class="fa-solid fa-stamp"></i> Shrani/izdaj</button></div></div>
+            <section id="eInvoicePanel" class="hidden" aria-label="E-račun">
+              <div id="eInvoiceChoice">
+                <label><input type="checkbox" id="eInvoiceRequested" aria-describedby="eInvoiceHint eInvoiceWarning"> Izdaj kot e-račun</label>
+                <p id="eInvoiceHint">Ob izdaji se poleg PDF pripravi tudi XML UBL 2.1, kadar je to mogoče. Če označiš to možnost, je XML pogoj za izdajo. Pošiljanje je ročno.</p>
+                <p id="eInvoiceWarning" class="hidden" role="status"></p>
+              </div>
+              <p id="eInvoiceError" class="hidden" role="alert"></p>
+              <p id="eInvoiceStatus" class="hidden" role="status"></p>
+              <button type="button" class="btn hidden" id="eInvoiceDownload"><i class="fa-solid fa-download" aria-hidden="true"></i> Prenesi e-račun XML</button>
+            </section>
 <div class="builder-fields">
 <label class="field builder-customer"><span>Stranka / prejemnik</span><span class="input-group"><select id="customerSelect"></select><button type="button" id="quickCustomerBtn" class="icon-btn input-add" title="Nova stranka" aria-label="Nova stranka">+</button></span></label>
 <label class="field builder-project"><span>Projekt (neobvezno)</span><select id="projectSelect"></select><p id="projectChain" class="project-note"></p></label>
@@ -491,6 +502,6 @@
   <script src="./finance-calc.js"></script>
   <script src="./invoice-display.js?v=rac-pren"></script>
   <script src="./project-finance.js?v=fin-proj"></script>
-  <script src="./document-items.js?v=pro-dog"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=obr-prip"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./proforma-agreement.js?v=pro-dog"></script><script src="./finance.js?v=final-recovery"></script>
+  <script src="./document-items.js?v=pro-dog"></script><script src="./worklist.js"></script><script src="./document-workflow.js?v=obr-prip"></script><script src="./payroll-core.js"></script><script src="./payroll-draft.js?v=month-prep-20261219"></script><script src="./company-name.js"></script><script src="./finance-tips.js?v=mat-03"></script><script src="./finance-legal-ui.js?v=eracun"></script><script src="./obracun-editor.js?v=opt-03a"></script><script src="./proforma-agreement.js?v=pro-dog"></script><script src="./finance.js?v=eracun"></script>
 </body>
 </html>
